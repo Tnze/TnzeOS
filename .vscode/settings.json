@@ -1,0 +1,10 @@
+{
+    "cSpell.words": [
+        "bwrap",
+        "libexec",
+        "tmpfs"
+    ],
+    "files.watcherExclude": {
+        "target/**": true
+    }
+}
