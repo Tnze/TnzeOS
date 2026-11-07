@@ -2,6 +2,8 @@
     "cSpell.words": [
         "bwrap",
         "libexec",
+        "Pkgs",
+        "srcs",
         "tmpfs"
     ],
     "files.watcherExclude": {

@@ -4,7 +4,6 @@ import (
 	"crypto/sha3"
 
 	"github.com/Tnze/TnzeOS/deps"
-	"github.com/Tnze/TnzeOS/desc"
 )
 
 // Host:

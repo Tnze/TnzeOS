@@ -16,7 +16,7 @@ type JobServer struct {
 
 func NewJobServer() (*JobServer, error) {
 	tmp := os.TempDir()
-	path := filepath.Join(tmp, strconv.FormatUint(uint64(rand.Uint32()), 10))
+	path := filepath.Join(tmp, "js-"+strconv.FormatUint(uint64(rand.Uint32()), 10))
 
 	try := 0
 	for {

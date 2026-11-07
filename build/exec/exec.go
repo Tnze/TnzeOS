@@ -3,30 +3,35 @@ package exec
 import (
 	"context"
 	"crypto/sha3"
+	"encoding/hex"
 	"fmt"
+	"iter"
+	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 
-	"github.com/Tnze/TnzeOS/desc"
+	"github.com/Tnze/TnzeOS/build"
 )
 
 type Executor struct {
 	out string
 
-	completed     map[desc.TaskHash]<-chan struct{}
+	completed     map[[32]byte]<-chan struct{}
 	completedLock sync.Mutex
 }
 
 func NewExecutor(out string) *Executor {
 	return &Executor{
 		out:       out,
-		completed: make(map[desc.TaskHash]<-chan struct{}),
+		completed: make(map[[32]byte]<-chan struct{}),
 	}
 }
 
-func (e *Executor) Evaluate(ctx context.Context, jobServer *JobServer, task *desc.Task) error {
+func (e *Executor) Evaluate(ctx context.Context, jobServer *JobServer, task build.Task) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	select {
 	case <-e.exec(ctx, jobServer, task, cancel):
@@ -35,10 +40,10 @@ func (e *Executor) Evaluate(ctx context.Context, jobServer *JobServer, task *des
 	return context.Cause(ctx)
 }
 
-func (e *Executor) exec(ctx context.Context, jobServer *JobServer, task *desc.Task, onerror context.CancelCauseFunc) <-chan struct{} {
+func (e *Executor) exec(ctx context.Context, jobServer *JobServer, task build.Task, onerror context.CancelCauseFunc) <-chan struct{} {
 	h := sha3.New256()
 	task.Hash(h)
-	hash := desc.TaskHash(h.Sum(nil))
+	hash := [32]byte(h.Sum(nil))
 
 	e.completedLock.Lock()
 	if ch, ok := e.completed[hash]; ok {
@@ -54,8 +59,15 @@ func (e *Executor) exec(ctx context.Context, jobServer *JobServer, task *desc.Ta
 		defer close(ch)
 		// Build dependencies
 		var deps []<-chan struct{}
-		for _, dep := range task.Dependencies {
-			deps = append(deps, e.exec(ctx, jobServer, dep, onerror))
+		for _, depPkg := range task.Deps() {
+			if task := depPkg.Task(); task != nil {
+				deps = append(deps, e.exec(ctx, jobServer, task, onerror))
+			}
+		}
+		for _, depPkg := range task.HostDeps() {
+			if task := depPkg.Task(); task != nil {
+				deps = append(deps, e.exec(ctx, jobServer, task, onerror))
+			}
 		}
 
 		// Waiting dependencies built
@@ -68,92 +80,171 @@ func (e *Executor) exec(ctx context.Context, jobServer *JobServer, task *desc.Ta
 		}
 
 		// Run this task
-		if err := jobServer.execute(task, hash, e.out); err != nil {
-			onerror(fmt.Errorf("failed to run task %q: %w", task.Name, err))
+		if err := e.execute(jobServer, task, hash, e.out); err != nil {
+			onerror(fmt.Errorf("failed to run task %q: %w", task.Name(), err))
 		}
 	}()
 	return ch
 }
 
-func (j *JobServer) execute(task *desc.Task, hash desc.TaskHash, dir string) error {
+func (e *Executor) execute(j *JobServer, task build.Task, hash [32]byte, dir string) error {
+	logger := slog.With("task", task.Name())
+
+	// We run building in tmp/<pkg-out>
+	// And then only when successful, move it to out/<pkg-out>
+	// If out/<pkg-out> already exist, skip the task
+	pkgOut := task.Name() + "-" + hex.EncodeToString(hash[:])[:6]
+	outPath := filepath.Join(dir, "out", pkgOut)
+	if stat, err := os.Stat(outPath); err == nil {
+		logger.Debug("Skipping task, output exist", "name", stat.Name())
+		return nil
+	}
+	tmpPath := filepath.Join(dir, "tmp", pkgOut)
+	buildPath := filepath.Join(dir, "build", pkgOut)
+
 	args := []string{
+		"--unshare-all",
+		"--clearenv",
+		"--new-session",
+		"--die-with-parent",
+		"--cap-drop", "ALL",
+
+		// PATH
+		"--setenv", "PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"--setenv", "LD_LIBRARY_PATH", "/usr/lib64:/usr/lib",
+	}
+
+	// Host Environments
+	host := task.HostBuilder()
+	h := sha3.New256()
+	hostPkgs := make(map[[32]byte]build.Pkg)
+	summaryPkgs(hostPkgs, h, host.Pkgs())
+	summaryPkgs(hostPkgs, h, slices.Values(task.HostDeps()))
+
+	for hostPkg := range maps.Values(hostPkgs) {
+		args = append(args, "--overlay-src", hostPkg.Path())
+	}
+	args = append(args, "--tmp-overlay", "/")
+
+	for path, dst := range host.Symlinks() {
+		args = append(args, "--symlink", path, dst)
+	}
+
+	// Basic memory fs
+	args = append(args,
 		"--proc", "/proc",
 		"--tmpfs", "/tmp",
 		"--dev", "/dev",
-	}
-	overlays := make(map[string][]string)
-	overlaysTmp := make(map[string][]string)
+	)
 
-	for _, entry := range task.RootDir {
-		switch entry.Type {
-		case desc.RootDirEntryRO:
-			args = append(args, "--ro-bind", entry.Src, entry.Dst)
-		case desc.RootDirEntryTmp:
-			args = append(args, "--tmpfs", entry.Dst)
-		case desc.RootDirEntrySymLink:
-			args = append(args, "--symlink", entry.Src, entry.Dst)
-		case desc.RootDirEntryOverlay:
-			overlays[entry.Dst] = append(overlays[entry.Dst], entry.Src)
-		case desc.RootDirEntryTmpOverlay:
-			overlaysTmp[entry.Dst] = append(overlays[entry.Dst], entry.Src)
-		case desc.RootDirEntryOut:
-			args = append(args, "--bind", entry.Src, entry.Dst)
+	// JobServer
+	args = append(args,
+		"--bind", j.path, j.path,
+		"--setenv", "MAKEFLAGS", "--jobserver-auth=fifo:"+j.path,
+	)
+
+	// Sysroot
+	if deps := task.Deps(); len(deps) > 0 {
+		depPkgs := make(map[[32]byte]build.Pkg)
+		summaryPkgs(depPkgs, h, slices.Values(task.Deps()))
+
+		for depPkg := range maps.Values(depPkgs) {
+			args = append(args, "--overlay-src", depPkg.Path())
+		}
+		args = append(args, "--tmp-overlay", "/sysroot")
+	}
+
+	// Bind /source
+	if src := task.Source(); src != nil {
+		args = append(args, "--ro-bind", src.Path(), "/source")
+	}
+
+	// Bind /output
+	args = append(args, "--bind", filepath.Join("tmp", pkgOut), "/output")
+
+	// Bind /build
+	args = append(args,
+		"--bind", filepath.Join("build", pkgOut), "/build",
+		"--chdir", "/build",
+	)
+
+	logger.Debug("Task arguments prepared", "args", args)
+
+	// Prepare tmp/<pkg-out>
+	if _, err := os.Stat(tmpPath); !os.IsNotExist(err) {
+		logger.Warn("Temp path already exist, deleting it", "path", tmpPath)
+		if err := os.RemoveAll(tmpPath); err != nil {
+			return fmt.Errorf("failed to remove %q: %w", tmpPath, err)
 		}
 	}
 
-	for dst, sources := range overlays {
-		for _, src := range sources {
-			args = append(args, "--overlay-src", src)
+	logger.Info("Making temp output dir", "path", tmpPath)
+	if err := os.MkdirAll(tmpPath, 0o755); err != nil {
+		return fmt.Errorf("failed to mkdir %q: %q", tmpPath, err)
+	}
+
+	// Prepare build/<pkg-out>
+	if _, err := os.Stat(buildPath); !os.IsNotExist(err) {
+		logger.Warn("Build path already exist, deleting it", "path", buildPath)
+		if err := os.RemoveAll(buildPath); err != nil {
+			return fmt.Errorf("failed to clean build path: %q: %w", buildPath, err)
 		}
-		args = append(args, "--ro-overlay", dst)
 	}
-	for dst, sources := range overlaysTmp {
-		for _, src := range sources {
-			args = append(args, "--overlay-src", src)
+
+	logger.Info("Making building dir", "path", buildPath)
+	if err := os.MkdirAll(buildPath, 0o755); err != nil {
+		return fmt.Errorf("failed to mkdir %q: %q", buildPath, err)
+	}
+
+	logger.Info("Executing task")
+
+	// Command
+	for _, command := range task.Commands() {
+		args := append(args, "--")
+		args = append(args, command...)
+		logger.Info("Executing task command", "cmd", command)
+
+		cmd := exec.Command("bwrap", args...)
+		cmd.Dir = dir
+		cmd.Stdout = slog.NewLogLogger(logger.Handler(), slog.LevelInfo).Writer()
+		cmd.Stderr = slog.NewLogLogger(logger.Handler(), slog.LevelError).Writer()
+
+		token, err := j.Decrease()
+		if err != nil {
+			return err
 		}
-		args = append(args, "--tmp-overlay", dst)
+
+		err = cmd.Run()
+		if err != nil {
+			_ = j.Increase(token)
+			return err
+		}
+
+		err = j.Increase(token)
+		if err != nil {
+			return err
+		}
 	}
 
-	outPath := task.Name + "-" + hash.ShortString()
-	args = append(args, "--bind", filepath.Join("out", outPath), "/out")
-
-	args = append(args, "--unshare-all", "--clearenv", "--die-with-parent", "--new-session")
-	args = append(args, "--cap-drop", "ALL")
-	args = append(args, "--hostname", "tnze-os-host")
-
-	for key, val := range task.EnvVars {
-		args = append(args, "--setenv", key, val)
-	}
-
-	args = append(args, "--bind", j.path, j.path)
-	args = append(args, "--setenv", "MAKEFLAGS", "--jobserver-auth=fifo:"+j.path)
-
-	args = append(args, "--")
-	args = append(args, task.Command...)
-
-	cmd := exec.Command("bwrap", args...)
-	cmd.Dir = dir
-
-	token, err := j.Decrease()
-	if err != nil {
-		return err
-	}
-
-	if err := os.MkdirAll(filepath.Join(dir, "out", outPath), 0o755); err != nil {
-		return err
-	}
-
-	out, err := cmd.CombinedOutput()
-	fmt.Print(string(out))
-
-	if err != nil {
-		return err
-	}
-
-	err = j.Increase(token)
-	if err != nil {
-		return err
+	// Move tmp/<pkg-out> to out/<pkg-out>
+	logger.Info("Moving output dir", "src", tmpPath, "dst", outPath)
+	if err := os.Rename(tmpPath, outPath); err != nil {
+		return fmt.Errorf("failed to move %q to %q: %w", tmpPath, outPath, err)
 	}
 
 	return nil
+}
+
+func summaryPkgs(summary map[[32]byte]build.Pkg, h *sha3.SHA3, pkgs iter.Seq[build.Pkg]) {
+	for pkg := range pkgs {
+		pkg.Hash(h)
+		hash := [32]byte(h.Sum(nil))
+		h.Reset()
+
+		if _, ok := summary[hash]; ok {
+			continue
+		}
+		summary[hash] = pkg
+		summaryPkgs(summary, h, slices.Values(pkg.Deps()))
+	}
 }
