@@ -6,20 +6,20 @@ import (
 	"hash"
 	"iter"
 	"log/slog"
-	"maps"
 	"os"
-	"slices"
+
+	"github.com/Tnze/TnzeOS/build/ds"
 )
 
 type HostBuilder struct {
-	pkgs     map[string]Pkg
-	symlinks map[string]string
+	pkgs     *ds.BTreeMap[string, Pkg]
+	symlinks *ds.BTreeMap[string, string]
 }
 
 func NewHostBuilder() *HostBuilder {
 	return &HostBuilder{
-		pkgs:     make(map[string]Pkg),
-		symlinks: make(map[string]string),
+		pkgs:     ds.NewBTreeMap[string, Pkg](),
+		symlinks: ds.NewBTreeMap[string, string](),
 	}
 }
 
@@ -31,7 +31,7 @@ func (h *HostBuilder) AddHostPkgs(pkgs ...Pkg) {
 		}
 
 		pkgName := pkg.Name()
-		if prv, ok := h.pkgs[pkgName]; ok {
+		if prv, ok := h.pkgs.Get(pkgName); ok {
 			hash.Reset()
 			prv.Hash(hash)
 			h1 := [32]byte(hash.Sum(nil))
@@ -48,32 +48,34 @@ func (h *HostBuilder) AddHostPkgs(pkgs ...Pkg) {
 				os.Exit(1)
 			}
 		} else {
-			h.pkgs[pkgName] = pkg
+			h.pkgs.Put(pkgName, pkg)
 		}
 	}
 }
 
 func (h *HostBuilder) AddSymlink(path, dst string) {
-	h.symlinks[path] = dst
+	h.symlinks.Put(path, dst)
 }
 
 func (h *HostBuilder) Hash(hash hash.Hash) {
-	binary.Write(hash, binary.BigEndian, len(h.pkgs))
-	for _, name := range slices.Sorted(maps.Keys(h.pkgs)) {
-		h.pkgs[name].Hash(hash)
+	binary.Write(hash, binary.BigEndian, h.pkgs.Len())
+	for _, pkg := range h.pkgs.AscendAll() {
+		pkg.Hash(hash)
 	}
 
-	binary.Write(hash, binary.BigEndian, len(h.symlinks))
-	for _, name := range slices.Sorted(maps.Keys(h.symlinks)) {
-		hash.Write([]byte(name))
-		hash.Write([]byte(h.symlinks[name]))
+	binary.Write(hash, binary.BigEndian, h.symlinks.Len())
+	for path, dst := range h.symlinks.AscendAll() {
+		binary.Write(hash, binary.BigEndian, len(path))
+		hash.Write([]byte(path))
+		binary.Write(hash, binary.BigEndian, len(dst))
+		hash.Write([]byte(dst))
 	}
 }
 
 func (h *HostBuilder) Pkgs() iter.Seq[Pkg] {
-	return maps.Values(h.pkgs)
+	return h.pkgs.AscendValues()
 }
 
 func (h *HostBuilder) Symlinks() iter.Seq2[string, string] {
-	return maps.All(h.symlinks)
+	return h.symlinks.AscendAll()
 }

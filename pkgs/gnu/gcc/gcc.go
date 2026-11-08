@@ -1,133 +1,86 @@
 package gcc
 
-import (
-	"crypto/sha3"
+import "github.com/Tnze/TnzeOS/build"
 
-	"github.com/Tnze/TnzeOS/deps"
-)
+type Options struct {
+	HostCC, HostMake                    build.Pkg
+	HostFlex, HostBison, TargetBinUtils build.Pkg
+	HostM4, HostTar                     build.Pkg
 
-// Host:
-// libc, coreutils, binutils, findutils, bash, make
-// gmp, mpfr, mpc
-
-// Sysroot:
-// None
-
-type Config struct {
-	Build, Host, Target string
-
-	// Target Deps
-	TargetLibC        deps.LibC
-	TargetLinuxHeader CPackage
-	GMP, MPFR, MPC    CPackage
-
-	// HostDeps
-	HostLibC                                  deps.LibC
-	HostLinuxHeader                           CPackage
-	Bash, Sed, Awk, Grep, Tar, M4             CPackage
-	Flex, Bison                               CPackage
-	CoreUtils, BinUtils, DiffUtils, FindUtils CPackage
-	Make                                      CPackage
-
-	Compiler interface {
-		deps.CC
-		deps.CXX
-		CPackage
-	}
+	LibMPC build.Pkg
 }
 
-type CPackage interface {
-	deps.Pkg
-	Task() *desc.Task
+func NewGCCPkg(host *build.HostBuilder, source build.Pkg, options Options) build.Pkg {
+	pkg := build.NewGNUPkg("gcc", host, source)
+	pkg.AddHostDeps(
+		options.HostCC,
+		options.HostMake,
+		options.HostFlex,
+		options.HostBison,
+		options.TargetBinUtils,
+		options.HostM4,
+		options.HostTar,
+	)
+	pkg.AddDeps(options.LibMPC)
+	pkg.AddExtraConfigArgs(
+		"--prefix=/usr",
+		"--with-sysroot=/sysroot",
+		"--disable-multilib",
+	)
+	pkg.AddPostInstallCommands([]string{"mkdir", "/sysroot/lib"})
+	pkg.AddPostInstallCommands([]string{"ln", "-s", "/sysroot/lib/cpp", "/usr/bin/cpp"})
+	return pkg
 }
 
-func Build(src, build string, config *Config) GCCPackage {
-	var rootDir []desc.RootDirEntry
-	var deps []*desc.Task
-
-	targetPkgs := []CPackage{config.TargetLibC, config.TargetLinuxHeader, config.GMP, config.MPFR, config.MPC}
-	for _, pkg := range targetPkgs {
-		if task := pkg.Task(); task != nil {
-			deps = append(deps, task)
-		}
-		rootDir = append(rootDir, desc.RootDirEntry{Type: desc.RootDirEntryOverlay, Dst: "/sysroot/usr", Src: pkg.UsrDir()})
-	}
-	rootDir = append(rootDir,
-		desc.RootDirEntry{Type: desc.RootDirEntryTmpOverlay, Dst: "/sysroot/etc", Src: config.TargetLibC.EtcDir()},
-		desc.RootDirEntry{Type: desc.RootDirEntryRO, Dst: "/sysroot/var", Src: config.TargetLibC.VarDir()},
+func NewGCCCrossPkg(
+	host *build.HostBuilder,
+	sourceGCC, sourceGLibC build.Pkg,
+	target string, options Options,
+) build.Pkg {
+	initialGCC := build.NewGNUPkg("gcc-initial", host, sourceGCC)
+	initialGCC.AddHostDeps(
+		options.HostCC,
+		options.HostMake,
+		options.HostFlex,
+		options.HostBison,
+		options.TargetBinUtils,
+		options.HostM4,
+		options.HostTar,
 	)
+	initialGCC.AddDeps(options.LibMPC, options.TargetBinUtils)
+	initialGCC.AddExtraConfigArgs(
+		"--prefix=/usr",
+		"--with-build-sysroot=/sysroot",
+		"--target="+target,
 
-	hostPkgs := []CPackage{
-		config.HostLibC, config.HostLinuxHeader,
-		config.Bash, config.Sed, config.Awk, config.Grep, config.Tar, config.M4,
-		config.Flex, config.Bison, config.CoreUtils, config.BinUtils, config.DiffUtils, config.FindUtils,
-		config.Make, config.Compiler,
-	}
-	for _, pkg := range hostPkgs {
-		if task := pkg.Task(); task != nil {
-			deps = append(deps, task)
-		}
-		rootDir = append(rootDir, desc.RootDirEntry{Type: desc.RootDirEntryOverlay, Dst: "/usr", Src: pkg.UsrDir()})
-	}
-	rootDir = append(rootDir,
-		desc.RootDirEntry{Type: desc.RootDirEntryTmpOverlay, Dst: "/etc", Src: config.HostLibC.EtcDir()},
-		desc.RootDirEntry{Type: desc.RootDirEntryRO, Dst: "/var", Src: config.HostLibC.VarDir()},
+		"--with-newlib",
+		"--without-headers",
 
-		// hacking
-		desc.RootDirEntry{Type: desc.RootDirEntryOverlay, Dst: "/usr", Src: "out/mpc-1.4.0/usr"},
-		desc.RootDirEntry{Type: desc.RootDirEntryOverlay, Dst: "/usr", Src: "out/mpfr-4.2.2/usr"},
-		desc.RootDirEntry{Type: desc.RootDirEntryOverlay, Dst: "/usr", Src: "out/gmp-6.3.0/usr"},
+		"--enable-languages=c",
+		"--disable--bootstrap",
+		"--disable-multilib",
+		"--disable-nls",
+		"--disable-shared",
+		"--disable-threads",
+		"--disable-libatomic",
+		"--disable-libssp",
+		"--disable-libmudflap",
+		"--disable-libgomp",
+		"--disable-libquadmath",
+		"--disable-libcc1",
+		"--disable-libsanitizer",
+		"--disable-libstdcxx",
+		"--disable-gcov",
 	)
+	initialGCC.AddPostInstallCommands([]string{"mkdir", "-p", "/output/lib"})
+	initialGCC.AddPostInstallCommands([]string{"ln", "-s", "/usr/bin/cpp", "/output/lib/cpp"})
 
-	rootDir = append(rootDir,
-		desc.RootDirEntry{Type: desc.RootDirEntryOut, Dst: "/build", Src: build},
-		desc.RootDirEntry{Type: desc.RootDirEntryRO, Dst: "/src", Src: src},
+	initialGLibC := build.NewGNUPkg("glibc-initial", host, sourceGLibC)
+	initialGLibC.AddExtraConfigArgs(
+		"--prefix=/usr",
+		"CC="+target+"-gcc",
 	)
+	initialGLibC.AddHostDeps(initialGCC)
 
-	rootDir = append(
-		rootDir,
-		desc.RootDirEntry{Type: desc.RootDirEntrySymLink, Dst: "/bin", Src: "/usr/bin"},
-		desc.RootDirEntry{Type: desc.RootDirEntrySymLink, Dst: "/sbin", Src: "/usr/sbin"},
-		desc.RootDirEntry{Type: desc.RootDirEntrySymLink, Dst: "/lib", Src: "/usr/lib"},
-		desc.RootDirEntry{Type: desc.RootDirEntrySymLink, Dst: "/lib64", Src: "/usr/lib64"},
-	)
-
-	task := &desc.Task{
-		Name:         "gcc",
-		Dependencies: deps,
-		RootDir:      rootDir,
-		EnvVars: map[string]string{
-			"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin",
-		},
-		Command: []string{
-			"/usr/bin/bash", "-c", "ldconfig && ldconfig -r /sysroot && " +
-				"cd /build && /src/configure " +
-				"--prefix=/usr " +
-				"--with-sysroot=/sysroot " +
-				"--disable-multilib " +
-				"--build=" + config.Build + " " +
-				"--host=" + config.Host + " " +
-				"--target=" + config.Target + " " +
-				"CC=" + config.Compiler.CC() + " " +
-				"CXX=" + config.Compiler.CXX() + " && " +
-				"make && " +
-				"make install DESTDIR=/out",
-		},
-	}
-
-	h := sha3.New256()
-	task.Hash(h)
-	hash := desc.TaskHash(h.Sum(nil))
-
-	return GCCPackage{
-		path: task.Name + "-" + hash.ShortString(),
-		task: task,
-	}
+	return initialGLibC
 }
-
-type GCCPackage struct {
-	path string
-	task *desc.Task
-}
-
-func (g *GCCPackage) Task() *desc.Task { return g.task }

@@ -1,7 +1,5 @@
 package make
 
-import "github.com/Tnze/TnzeOS/desc"
-
 // https://ftp.gnu.org/gnu/make/make-4.4.1.tar.lz
 
 func Build() *desc.Task {

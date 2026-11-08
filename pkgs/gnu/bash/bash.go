@@ -1,7 +1,5 @@
 package bash
 
-import "github.com/Tnze/TnzeOS/desc"
-
 // tnze-os:version TODO
 const Version = "5.3"
 

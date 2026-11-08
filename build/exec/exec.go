@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"iter"
 	"log/slog"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync"
 
 	"github.com/Tnze/TnzeOS/build"
@@ -93,7 +93,7 @@ func (e *Executor) execute(j *JobServer, task build.Task, hash [32]byte, dir str
 	// We run building in tmp/<pkg-out>
 	// And then only when successful, move it to out/<pkg-out>
 	// If out/<pkg-out> already exist, skip the task
-	pkgOut := task.Name() + "-" + hex.EncodeToString(hash[:])[:6]
+	pkgOut := task.Name() + "-" + hex.EncodeToString(hash[:])
 	outPath := filepath.Join(dir, "out", pkgOut)
 	if stat, err := os.Stat(outPath); err == nil {
 		logger.Debug("Skipping task, output exist", "name", stat.Name())
@@ -117,11 +117,11 @@ func (e *Executor) execute(j *JobServer, task build.Task, hash [32]byte, dir str
 	// Host Environments
 	host := task.HostBuilder()
 	h := sha3.New256()
-	hostPkgs := make(map[[32]byte]build.Pkg)
-	summaryPkgs(hostPkgs, h, host.Pkgs())
-	summaryPkgs(hostPkgs, h, slices.Values(task.HostDeps()))
+	hostPkgs := newPkgSummary()
+	hostPkgs.add(h, host.Pkgs())
+	hostPkgs.add(h, slices.Values(task.HostDeps()))
 
-	for hostPkg := range maps.Values(hostPkgs) {
+	for hostPkg := range hostPkgs.all() {
 		args = append(args, "--overlay-src", hostPkg.Path())
 	}
 	args = append(args, "--tmp-overlay", "/")
@@ -145,10 +145,10 @@ func (e *Executor) execute(j *JobServer, task build.Task, hash [32]byte, dir str
 
 	// Sysroot
 	if deps := task.Deps(); len(deps) > 0 {
-		depPkgs := make(map[[32]byte]build.Pkg)
-		summaryPkgs(depPkgs, h, slices.Values(task.Deps()))
+		depPkgs := newPkgSummary()
+		depPkgs.add(h, slices.Values(task.Deps()))
 
-		for depPkg := range maps.Values(depPkgs) {
+		for depPkg := range depPkgs.all() {
 			args = append(args, "--overlay-src", depPkg.Path())
 		}
 		args = append(args, "--tmp-overlay", "/sysroot")
@@ -187,7 +187,7 @@ func (e *Executor) execute(j *JobServer, task build.Task, hash [32]byte, dir str
 	if _, err := os.Stat(buildPath); !os.IsNotExist(err) {
 		logger.Warn("Build path already exist, deleting it", "path", buildPath)
 		if err := os.RemoveAll(buildPath); err != nil {
-			return fmt.Errorf("failed to clean build path: %q: %w", buildPath, err)
+			return fmt.Errorf("failed to clean build path %q: %w", buildPath, err)
 		}
 	}
 
@@ -196,55 +196,104 @@ func (e *Executor) execute(j *JobServer, task build.Task, hash [32]byte, dir str
 		return fmt.Errorf("failed to mkdir %q: %q", buildPath, err)
 	}
 
+	// Prepare task logs
+	taskLogPath := filepath.Join(dir, "log", pkgOut)
+	if _, err := os.Stat(taskLogPath); !os.IsNotExist(err) {
+		logger.Warn("Task log path already exist, deleting it", "path", taskLogPath)
+		if err := os.RemoveAll(taskLogPath); err != nil {
+			return fmt.Errorf("failed to clean log path %q: %w", taskLogPath, err)
+		}
+	}
+	if err := os.MkdirAll(taskLogPath, 0o755); err != nil {
+		return fmt.Errorf("failed to mkdir %q: %w", taskLogPath, err)
+	}
+
 	logger.Info("Executing task")
 
 	// Command
-	for _, command := range task.Commands() {
+	for i, command := range task.Commands() {
 		args := append(args, "--")
 		args = append(args, command...)
 		logger.Info("Executing task command", "cmd", command)
 
-		cmd := exec.Command("bwrap", args...)
-		cmd.Dir = dir
-		cmd.Stdout = slog.NewLogLogger(logger.Handler(), slog.LevelInfo).Writer()
-		cmd.Stderr = slog.NewLogLogger(logger.Handler(), slog.LevelError).Writer()
-
-		token, err := j.Decrease()
-		if err != nil {
-			return err
-		}
-
-		err = cmd.Run()
-		if err != nil {
-			_ = j.Increase(token)
-			return err
-		}
-
-		err = j.Increase(token)
-		if err != nil {
+		logPath := filepath.Join(taskLogPath, strconv.Itoa(i)+".log")
+		if err := executeCommand(j, "bwrap", args, dir, logPath); err != nil {
+			logger.Error("Command failed", "cmdline", command, "dir", buildPath, "log", taskLogPath)
 			return err
 		}
 	}
 
 	// Move tmp/<pkg-out> to out/<pkg-out>
+	if err := os.MkdirAll(filepath.Join(dir, "out"), 0o755); err != nil {
+		return fmt.Errorf("failed to create output dir: %w", err)
+	}
 	logger.Info("Moving output dir", "src", tmpPath, "dst", outPath)
 	if err := os.Rename(tmpPath, outPath); err != nil {
 		return fmt.Errorf("failed to move %q to %q: %w", tmpPath, outPath, err)
 	}
 
+	logger.Info("Task successfully finished", "out", outPath)
 	return nil
 }
 
-func summaryPkgs(summary map[[32]byte]build.Pkg, h *sha3.SHA3, pkgs iter.Seq[build.Pkg]) {
+func executeCommand(j *JobServer, command string, args []string, workDir, logPath string) error {
+	taskLogFile, err := os.Create(logPath)
+	if err != nil {
+		return fmt.Errorf("failed to create log file %q: %w", logPath, err)
+	}
+	defer taskLogFile.Close()
+
+	cmd := exec.Command(command, args...)
+	cmd.Dir = workDir
+	cmd.Stdout = taskLogFile
+	cmd.Stderr = taskLogFile
+
+	token, err := j.Decrease()
+	if err != nil {
+		return err
+	}
+
+	err = cmd.Run()
+	if err != nil {
+		_ = j.Increase(token)
+		return err
+	}
+
+	err = j.Increase(token)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+type pkgSummary struct {
+	hashes map[[32]byte]build.Pkg
+	pkgs   []build.Pkg
+}
+
+func newPkgSummary() *pkgSummary {
+	return &pkgSummary{
+		hashes: make(map[[32]byte]build.Pkg),
+	}
+}
+
+func (p *pkgSummary) add(h *sha3.SHA3, pkgs iter.Seq[build.Pkg]) {
 	for pkg := range pkgs {
 		pkg.Hash(h)
 		hash := [32]byte(h.Sum(nil))
 		h.Reset()
 
-		if _, ok := summary[hash]; ok {
+		if _, ok := p.hashes[hash]; ok {
 			continue
 		}
-		summary[hash] = pkg
-		summaryPkgs(summary, h, slices.Values(pkg.Deps()))
+
+		p.hashes[hash] = pkg
+		p.pkgs = append(p.pkgs, pkg)
+		p.add(h, slices.Values(pkg.Deps()))
 	}
+}
+
+func (p *pkgSummary) all() iter.Seq[build.Pkg] {
+	return slices.Values(p.pkgs)
 }

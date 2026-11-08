@@ -41,13 +41,21 @@ func (g *GNUPkg) AddExtraConfigArgs(args ...string) {
 	g.buildTask.extraConfigArgs = append(g.buildTask.extraConfigArgs, args...)
 }
 
+func (g *GNUPkg) AddPostConfigureCommands(commands ...[]string) {
+	g.buildTask.postConfigureCommands = append(g.buildTask.postConfigureCommands, commands...)
+}
+
+func (g *GNUPkg) AddPostInstallCommands(commands ...[]string) {
+	g.buildTask.postInstallCommands = append(g.buildTask.postInstallCommands, commands...)
+}
+
 func (g *GNUPkg) Name() string { return g.name }
 
 func (g *GNUPkg) Path() string {
 	h := sha3.New256()
 	g.buildTask.Hash(h)
 	hash := h.Sum(nil)
-	return "out/" + g.buildTask.Name() + "-" + hex.EncodeToString(hash)[:6]
+	return "out/" + g.buildTask.Name() + "-" + hex.EncodeToString(hash)
 }
 
 func (g *GNUPkg) Task() Task { return &g.buildTask }
@@ -78,8 +86,10 @@ type gnuPkgBuildTask struct {
 	deps     []Pkg
 	source   Pkg
 
-	extraConfigArgs []string
-	builder         *HostBuilder
+	extraConfigArgs       []string
+	postConfigureCommands [][]string
+	postInstallCommands   [][]string
+	builder               *HostBuilder
 }
 
 func (g *gnuPkgBuildTask) Name() string { return g.name }
@@ -105,6 +115,15 @@ func (g *gnuPkgBuildTask) Hash(h hash.Hash) {
 		h.Write([]byte(arg))
 	}
 
+	binary.Write(h, binary.BigEndian, len(g.postInstallCommands))
+	for _, cmd := range g.postInstallCommands {
+		binary.Write(h, binary.BigEndian, len(cmd))
+		for _, v := range cmd {
+			binary.Write(h, binary.BigEndian, len(v))
+			h.Write([]byte(v))
+		}
+	}
+
 	g.builder.Hash(h)
 }
 func (g *gnuPkgBuildTask) HostDeps() []Pkg           { return g.hostDeps }
@@ -113,9 +132,11 @@ func (g *gnuPkgBuildTask) Source() Pkg               { return g.source }
 func (g *gnuPkgBuildTask) HostBuilder() *HostBuilder { return g.builder }
 
 func (g *gnuPkgBuildTask) Commands() [][]string {
-	return [][]string{
-		append([]string{"/source/configure", "--prefix=/usr", "--with-sysroot=/sysroot"}, g.extraConfigArgs...),
-		{"make"},
-		{"make", "install", "DESTDIR=/output"},
-	}
+	var cmds [][]string
+	cmds = append(cmds, append([]string{"/source/configure"}, g.extraConfigArgs...))
+	cmds = append(cmds, g.postConfigureCommands...)
+	cmds = append(cmds, []string{"make"})
+	cmds = append(cmds, []string{"make", "install", "DESTDIR=/output"})
+	cmds = append(cmds, g.postInstallCommands...)
+	return cmds
 }
