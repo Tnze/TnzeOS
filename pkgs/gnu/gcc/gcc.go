@@ -72,15 +72,19 @@ func NewGCCCrossPkg(
 		"--disable-libstdcxx",
 		"--disable-gcov",
 	)
-	initialGCC.AddPostInstallCommands([]string{"mkdir", "-p", "/output/lib"})
-	initialGCC.AddPostInstallCommands([]string{"ln", "-s", "/usr/bin/cpp", "/output/lib/cpp"})
+	// initialGCC.AddPostInstallCommands([]string{"mkdir", "-p", "/output/lib"})
+	// initialGCC.AddPostInstallCommands([]string{"ln", "-s", "/usr/bin/cpp", "/output/lib/cpp"})
+	initialGCC.AddPostInstallCommands([]string{"ln", "-s", "/usr/bin/" + target + "-as", "/output/usr/libexec/gcc/" + target + "/16.2.0/as"})
 
 	initialGLibC := build.NewGNUPkg("glibc-initial", host, sourceGLibC)
 	initialGLibC.AddExtraConfigArgs(
 		"--prefix=/usr",
 		"CC="+target+"-gcc",
 	)
-	initialGLibC.AddHostDeps(initialGCC)
+	initialGLibC.AddHostDeps(initialGCC, options.HostMake, options.HostBison)
+	initialGLibC.AddPreConfigureCommands(
+		[]string{"aarch64-linux-gnu-gcc", "-print-prog-name=as"},
+	)
 
 	return initialGLibC
 }

@@ -135,10 +135,10 @@ func rootPkg(host *build.HostBuilder, hostLibC, hostCC, hostMake build.Pkg) buil
 	hostTar := tar.NewTarPkg(host, hostCC, hostMake, build.NewPreloadSourcePkg("tar-1.35", "src/tar-1.35"))
 
 	target := "aarch64-linux-gnu"
-	targetBinUtils := build.NewGNUPkg("binutils", host, build.NewPreloadSourcePkg("binutils-2.47", "src/binutils-2.47"))
-	targetBinUtils.AddHostDeps(hostCC, hostMake)
-	targetBinUtils.AddDeps(hostLibC)
-	targetBinUtils.AddExtraConfigArgs("--target=" + target)
+	crossBinUtils := build.NewGNUPkg("binutils", host, build.NewPreloadSourcePkg("binutils-2.47", "src/binutils-2.47"))
+	crossBinUtils.AddHostDeps(hostCC, hostMake)
+	crossBinUtils.AddDeps(hostLibC)
+	crossBinUtils.AddExtraConfigArgs("--target="+target, "--prefix=/usr")
 
 	gcc := gcc.NewGCCCrossPkg(
 		host,
@@ -147,7 +147,7 @@ func rootPkg(host *build.HostBuilder, hostLibC, hostCC, hostMake build.Pkg) buil
 		target,
 		gcc.Options{
 			HostCC: hostCC, HostMake: hostMake,
-			HostFlex: hostFlex, HostBison: hostBison, TargetBinUtils: targetBinUtils,
+			HostFlex: hostFlex, HostBison: hostBison, TargetBinUtils: crossBinUtils,
 			HostM4: hostM4, HostTar: hostTar,
 
 			LibMPC: hostMPC,
