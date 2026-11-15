@@ -7,6 +7,8 @@ import (
 	"hash"
 	"iter"
 	"slices"
+
+	"github.com/Tnze/TnzeOS/build/ds"
 )
 
 type GNUPkg struct {
@@ -22,9 +24,10 @@ func NewGNUPkg(name string, host *HostBuilder, source Pkg) *GNUPkg {
 		name: name,
 
 		buildTask: gnuPkgBuildTask{
-			name:    name,
-			source:  source,
-			builder: host,
+			name:      name,
+			extraDeps: ds.NewBTreeMap[string, []Pkg](),
+			source:    source,
+			builder:   host,
 		},
 	}
 }
@@ -35,6 +38,10 @@ func (g *GNUPkg) AddHostDeps(deps ...Pkg) {
 
 func (g *GNUPkg) AddDeps(deps ...Pkg) {
 	g.buildTask.deps = append(g.buildTask.deps, deps...)
+}
+
+func (g *GNUPkg) AddExtraDep(path string, pkgs ...Pkg) {
+	g.buildTask.extraDeps.Put(path, pkgs)
 }
 
 func (g *GNUPkg) AddExtraConfigArgs(args ...string) {
@@ -85,10 +92,11 @@ func (g *GNUPkg) Dev() iter.Seq[string] { return slices.Values(g.devPaths) }
 func (g *GNUPkg) Rel() iter.Seq[string] { return slices.Values(g.relPaths) }
 
 type gnuPkgBuildTask struct {
-	name     string
-	hostDeps []Pkg
-	deps     []Pkg
-	source   Pkg
+	name      string
+	hostDeps  []Pkg
+	deps      []Pkg
+	extraDeps *ds.BTreeMap[string, []Pkg]
+	source    Pkg
 
 	extraConfigArgs       []string
 	preConfigureCommands  [][]string
@@ -110,6 +118,17 @@ func (g *gnuPkgBuildTask) Hash(h hash.Hash) {
 	binary.Write(h, binary.BigEndian, len(g.deps))
 	for _, dep := range g.deps {
 		dep.Hash(h)
+	}
+
+	binary.Write(h, binary.BigEndian, g.extraDeps.Len())
+	for path, pkgs := range g.extraDeps.AscendAll() {
+		binary.Write(h, binary.BigEndian, len(path))
+		h.Write([]byte(path))
+
+		binary.Write(h, binary.BigEndian, len(pkgs))
+		for _, pkg := range pkgs {
+			pkg.Hash(h)
+		}
 	}
 
 	g.source.Hash(h)
@@ -137,10 +156,11 @@ func (g *gnuPkgBuildTask) Hash(h hash.Hash) {
 
 	g.builder.Hash(h)
 }
-func (g *gnuPkgBuildTask) HostDeps() []Pkg           { return g.hostDeps }
-func (g *gnuPkgBuildTask) Deps() []Pkg               { return g.deps }
-func (g *gnuPkgBuildTask) Source() Pkg               { return g.source }
-func (g *gnuPkgBuildTask) HostBuilder() *HostBuilder { return g.builder }
+func (g *gnuPkgBuildTask) HostDeps() []Pkg                     { return g.hostDeps }
+func (g *gnuPkgBuildTask) Deps() []Pkg                         { return g.deps }
+func (g *gnuPkgBuildTask) ExtraDeps() iter.Seq2[string, []Pkg] { return g.extraDeps.AscendAll() }
+func (g *gnuPkgBuildTask) Source() Pkg                         { return g.source }
+func (g *gnuPkgBuildTask) HostBuilder() *HostBuilder           { return g.builder }
 
 func (g *gnuPkgBuildTask) Commands() [][]string {
 	var cmds [][]string

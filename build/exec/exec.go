@@ -69,6 +69,13 @@ func (e *Executor) exec(ctx context.Context, jobServer *JobServer, task build.Ta
 				deps = append(deps, e.exec(ctx, jobServer, task, onerror))
 			}
 		}
+		for _, depPkgs := range task.ExtraDeps() {
+			for _, depPkg := range depPkgs {
+				if task := depPkg.Task(); task != nil {
+					deps = append(deps, e.exec(ctx, jobServer, task, onerror))
+				}
+			}
+		}
 
 		// Waiting dependencies built
 		for i := range deps {
@@ -167,6 +174,18 @@ func (e *Executor) execute(j *JobServer, task build.Task, hash [32]byte, dir str
 		"--bind", filepath.Join("build", pkgOut), "/build",
 		"--chdir", "/build",
 	)
+
+	// Bind extra paths
+	for path, pkgs := range task.ExtraDeps() {
+		if len(pkgs) > 1 {
+			for _, pkg := range pkgs {
+				args = append(args, "--overlay-src", pkg.Path())
+			}
+			args = append(args, "--ro-overlay", path)
+		} else {
+			args = append(args, "--ro-bind", pkgs[0].Path(), path)
+		}
+	}
 
 	logger.Debug("Task arguments prepared", "args", args)
 
