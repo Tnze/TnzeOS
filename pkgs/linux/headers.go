@@ -56,7 +56,7 @@ func (h *headerPkg) ExtraDeps() iter.Seq2[string, []build.Pkg] {
 }
 func (h *headerPkg) Dev() iter.Seq[string] { return func(func(string) bool) {} }
 func (h *headerPkg) Rel() iter.Seq[string] { return func(func(string) bool) {} }
-func (h *headerPkg) Task() build.Task      { return h }
+func (h *headerPkg) Task() build.BuildTask      { return h }
 
 func (h *headerPkg) HostBuilder() *build.HostBuilder { return h.host }
 func (h *headerPkg) HostDeps() []build.Pkg           { return h.hostDeps }

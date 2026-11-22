@@ -71,7 +71,7 @@ func (p *PythonPkg) Deps() []build.Pkg {
 func (p *PythonPkg) Dev() iter.Seq[string] { return func(func(string) bool) { /* TODO */ } }
 func (p *PythonPkg) Rel() iter.Seq[string] { return func(func(string) bool) { /* TODO */ } }
 
-func (p *PythonPkg) Task() build.Task { return &p.buildTask }
+func (p *PythonPkg) Task() build.BuildTask { return &p.buildTask }
 
 type pythonBuildTask struct {
 	name string
