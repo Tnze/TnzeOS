@@ -31,17 +31,19 @@ func main() {
 }
 
 func helloWorldPkg() build.Pkg {
-	return &HelloWorldPkg{
-		CoreUtils: &prebuilt.PrebuiltPkg{
-			Name:    "coreutils",
-			Version: "9.12",
-			RuntimeDeps: []build.Pkg{
-				&prebuilt.PrebuiltPkg{
-					Name:    "glibc",
-					Version: "2.44",
-				},
-			},
+	glibc := &prebuilt.PrebuiltPkg{
+		Name:    "glibc",
+		Version: "2.44",
+	}
+	coreutils := &prebuilt.PrebuiltPkg{
+		Name:    "coreutils",
+		Version: "9.12",
+		RuntimeDeps: []build.Pkg{
+			glibc,
 		},
+	}
+	return &HelloWorldPkg{
+		CoreUtils: coreutils,
 	}
 }
 
@@ -56,6 +58,7 @@ func (h *HelloWorldPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (h *HelloWorldPkg) Evaluate(ctx build.BuildContext) error {
+	ctx.SetEnv("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
 	return ctx.Run("echo", "hello, world")
 }
 

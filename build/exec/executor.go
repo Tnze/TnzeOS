@@ -5,7 +5,7 @@ import (
 	"crypto/sha3"
 	"errors"
 	"fmt"
-	"hash"
+	"iter"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -106,46 +106,38 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, onerror func(error), tar
 		}()
 
 		var hostPkgs, targetPkgs []string
-		var hashBuffer [32]byte
-		for _, pkg := range desc.BuildDeps {
-			desc := pkg.Descriptor()
-			fullName := b.pkgOut(h, hashBuffer[:0], desc)
-			hostPkgs = append(hostPkgs, filepath.Join(desc.Category.Name(), fullName))
+		for pkgPath := range b.allPkgFullName(walkBuildPkgs, desc) {
+			hostPkgs = append(hostPkgs, pkgPath)
 		}
-		for _, pkg := range desc.RuntimeDeps {
-			desc := pkg.Descriptor()
-			fullName := b.pkgOut(h, hashBuffer[:0], desc)
-			targetPkgs = append(targetPkgs, filepath.Join(desc.Category.Name(), fullName))
+		for pkgPath := range b.allPkgFullName(walkRuntimePkgs, desc) {
+			targetPkgs = append(targetPkgs, pkgPath)
 		}
 
 		outputHost := filepath.Join("tmp", fullName)
-		workdirHost := filepath.Join("build", fullName)
+		workingDir := filepath.Join("build", fullName)
+		loggingDir := filepath.Join("log", fullName)
 
 		// Prepare tmp output dir at ${TARGET}/tmp/${name}
 		fullTmpOutDir := filepath.Join(b.targetDir, outputHost)
 		b.logger.Debug("Preparing tmp dir", "path", fullTmpOutDir)
-		if _, err := os.Stat(fullTmpOutDir); !errors.Is(err, os.ErrNotExist) {
-			if err := os.RemoveAll(fullTmpOutDir); err != nil {
-				onerror(fmt.Errorf("failed to cleanup tmp output dir %s: %w", fullTmpOutDir, err))
-				return
-			}
-		}
-		if err := os.MkdirAll(fullTmpOutDir, 0755); err != nil {
-			onerror(fmt.Errorf("failed to create tmp output dir %s: %w", fullTmpOutDir, err))
+		if err := cleanupDir(fullTmpOutDir); err != nil {
+			onerror(err)
 			return
 		}
 
 		// Prepare working dir at ${TARGET}/build/${name}
-		fullWorkDir := filepath.Join(b.targetDir, workdirHost)
+		fullWorkDir := filepath.Join(b.targetDir, workingDir)
 		b.logger.Debug("Preparing working dir", "path", fullWorkDir)
-		if _, err := os.Stat(fullWorkDir); !errors.Is(err, os.ErrNotExist) {
-			if err := os.RemoveAll(fullWorkDir); err != nil {
-				onerror(fmt.Errorf("failed to cleanup working dir %s: %w", fullWorkDir, err))
-				return
-			}
+		if err := cleanupDir(fullWorkDir); err != nil {
+			onerror(err)
+			return
 		}
-		if err := os.MkdirAll(fullWorkDir, 0755); err != nil {
-			onerror(fmt.Errorf("failed to create working dir %s: %w", fullWorkDir, err))
+
+		// Prepare logging dir at ${TARGET}/log/${name}
+		fullLoggingDir := filepath.Join(b.targetDir, loggingDir)
+		b.logger.Debug("Preparing logging dir", "path", fullLoggingDir)
+		if err := cleanupDir(fullLoggingDir); err != nil {
+			onerror(err)
 			return
 		}
 
@@ -154,8 +146,9 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, onerror func(error), tar
 			Context:  ctx,
 			logger:   b.logger.With("name", desc.Name, "version", desc.Version),
 
-			workdirHost: workdirHost,
-			outputHost:  outputHost,
+			workingDirHost: workingDir,
+			outputDirHost:  outputHost,
+			loggingDirHost: loggingDir,
 
 			name:       fullName,
 			hostPkgs:   hostPkgs,
@@ -181,12 +174,64 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, onerror func(error), tar
 	return ch
 }
 
-// pkgOut returns output path for pkg
-func (b *BubbleWrapExecutor) pkgOut(h hash.Hash, hashBuffer []byte, desc *build.PkgDesc) string {
-	h.Reset()
-	desc.Hash(h)
-	hash := [32]byte(h.Sum(hashBuffer))
-	return fmt.Sprintf("%s-%s-%02x", desc.Name, desc.Version, hash)
+func walkBuildPkgs(
+	desc *build.PkgDesc,
+	yield func(*build.PkgDesc) bool,
+) bool {
+	for _, pkg := range desc.BuildDeps {
+		desc := pkg.Descriptor()
+		if !walkRuntimePkgs(desc, yield) {
+			return false
+		}
+		if !yield(desc) {
+			return false
+		}
+	}
+	return true
+}
+
+func walkRuntimePkgs(
+	desc *build.PkgDesc,
+	yield func(*build.PkgDesc) bool,
+) bool {
+	for _, pkg := range desc.RuntimeDeps {
+		desc := pkg.Descriptor()
+		if !walkRuntimePkgs(desc, yield) {
+			return false
+		}
+		if !yield(desc) {
+			return false
+		}
+	}
+	return true
+}
+
+func (b *BubbleWrapExecutor) allPkgFullName(
+	walker func(
+		desc *build.PkgDesc,
+		yield func(*build.PkgDesc) bool,
+	) bool,
+	desc *build.PkgDesc,
+) iter.Seq[string] {
+	var hashBuffer [32]byte
+	h := sha3.New256()
+	done := make(map[[32]byte]struct{})
+	return func(yield func(string) bool) {
+		walker(desc, func(desc *build.PkgDesc) bool {
+			desc.Hash(h)
+			h.Sum(hashBuffer[:0])
+			h.Reset()
+
+			if _, ok := done[hashBuffer]; !ok {
+				done[hashBuffer] = struct{}{}
+				fullName := fmt.Sprintf("%s-%s-%02x", desc.Name, desc.Version, hashBuffer)
+				if !yield(filepath.Join(desc.Category.Name(), fullName)) {
+					return false
+				}
+			}
+			return true
+		})
+	}
 }
 
 var ErrUnsupportedInputPath = errors.New("UnsupportedInputPath")
@@ -196,8 +241,9 @@ type bubbleWrapContext struct {
 	context.Context
 	logger *slog.Logger
 
-	workdirHost string
-	outputHost  string
+	workingDirHost string
+	outputDirHost  string
+	loggingDirHost string
 
 	name       string
 	hostPkgs   []string // mount to "/"
@@ -210,6 +256,7 @@ type bubbleWrapContext struct {
 	envs     *ds.BTreeMap[string, string]
 	inputs   *ds.BTreeMap[string, string]
 	symlinks [][2]string
+	cmdCount int
 }
 
 // SetEnv implements [build.BuildContext].
@@ -258,6 +305,9 @@ func (b *bubbleWrapContext) JobServer() string {
 // Run implements [build.BuildContext].
 func (b *bubbleWrapContext) Run(command ...string) error {
 	var args []string
+	if len(command) == 0 {
+		return errors.New("invalid command")
+	}
 
 	if len(b.hostPkgs) > 0 {
 		for _, path := range b.hostPkgs {
@@ -270,9 +320,9 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 		"--proc", "/proc",
 		"--tmpfs", "/tmp",
 		"--dev", "/dev",
-		"--symlink", "/usr/bin", "/bin",
-		"--symlink", "/usr/lib", "/lib",
-		"--symlink", "/usr/lib64", "/lib64",
+		// "--symlink", "/usr/bin", "/bin",
+		// "--symlink", "/usr/lib", "/lib",
+		// "--symlink", "/usr/lib64", "/lib64",
 	)
 
 	for _, symlink := range b.symlinks {
@@ -290,8 +340,8 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 		args = append(args, "--ro-overlay", b.sysroot)
 	}
 
-	args = append(args, "--bind", b.outputHost, b.output)
-	args = append(args, "--bind", b.workdirHost, b.workdir)
+	args = append(args, "--bind", b.outputDirHost, b.output)
+	args = append(args, "--bind", b.workingDirHost, b.workdir)
 
 	args = append(args,
 		"--unshare-all",
@@ -310,10 +360,23 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 	args = append(args, "--")
 	args = append(args, command...)
 
+	// Create logging file
+	b.cmdCount++
+	logFilePath := filepath.Join(
+		b.executor.targetDir,
+		b.loggingDirHost,
+		fmt.Sprintf("%02d-%s.log", b.cmdCount, filepath.Base(command[0])),
+	)
+	f, err := os.Create(logFilePath)
+	if err != nil {
+		return fmt.Errorf("failed to create log file %q: %w", logFilePath, err)
+	}
+	defer f.Close()
+
 	cmd := exec.CommandContext(b.Context, "bwrap", args...)
 	cmd.Dir = b.executor.targetDir
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stdout = f
+	cmd.Stderr = f
 	b.logger.Debug("Prepared bwrap command-line", "command", cmd)
 
 	b.logger.Info("Run command", "command", command)
@@ -325,3 +388,16 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 }
 
 var _ build.BuildContext = (*bubbleWrapContext)(nil)
+
+// cleanupDir make sure a directory is created and empty.
+func cleanupDir(path string) error {
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		if err := os.RemoveAll(path); err != nil {
+			return fmt.Errorf("failed to remove dir %s: %w", path, err)
+		}
+	}
+	if err := os.MkdirAll(path, 0755); err != nil {
+		return fmt.Errorf("failed to create dir %s: %w", path, err)
+	}
+	return nil
+}
