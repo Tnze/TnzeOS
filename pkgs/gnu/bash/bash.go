@@ -77,13 +77,13 @@ func (b *BashPkg) Evaluate(ctx build.BuildContext) error {
 	args := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
-		"--host=" + b.Target,
-		"CC=" + b.Target + "-gcc",
 		"--disable-nls",
 	}
+	if b.Target != "" {
+		args = append(args, "--host="+b.Target, "CC="+b.Target+"-gcc")
+	}
 	if b.Build != "" {
-		args = append(args, "--build="+b.Build)
-		args = append(args, "CC_FOR_BUILD=gcc")
+		args = append(args, "--build="+b.Build, "CC_FOR_BUILD=gcc")
 	}
 
 	if err := ctx.Run(args...); err != nil {
@@ -92,7 +92,12 @@ func (b *BashPkg) Evaluate(ctx build.BuildContext) error {
 	if err := ctx.Run("make"); err != nil {
 		return err
 	}
-	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+	if err := ctx.Run("make", "install", "DESTDIR="+ctx.Output()); err != nil {
+		return err
+	}
+
+	// Provide the POSIX shell name alongside bash.
+	return ctx.Run("ln", "-sfn", "bash", filepath.Join(ctx.Output(), "usr", "bin", "sh"))
 }
 
 var _ build.Pkg = (*BashPkg)(nil)

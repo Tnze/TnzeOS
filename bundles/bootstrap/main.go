@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log/slog"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/Tnze/TnzeOS/build/exec"
 	"github.com/Tnze/TnzeOS/pkgs/clzip"
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/bash"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/binutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gcc"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/glibc"
@@ -34,6 +36,9 @@ type publication struct {
 func main() {
 	slog.SetLogLoggerLevel(slog.LevelInfo)
 
+	targetDir := flag.String("target", "target", "target directory")
+	flag.Parse()
+
 	prebuilts := prebuiltPkgs()
 	pubs, err := publications(&prebuilts)
 	if err != nil {
@@ -50,7 +55,7 @@ func main() {
 		j.Increase('+')
 	}
 
-	executor := exec.NewBubbleWrapExecutor(j, "target")
+	executor := exec.NewBubbleWrapExecutor(j, *targetDir)
 	ctx := context.Background()
 
 	// Pack every prebuilt package into one archive. Each built tree is renamed
@@ -71,7 +76,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	archive := filepath.Join("target", "out", build.FullName(pack), pack.Name+".tar.gz")
+	archive := filepath.Join(*targetDir, "out", build.FullName(pack), pack.Name+".tar.gz")
 	slog.Info("Packed prebuilts", "archive", archive, "count", len(items))
 }
 
@@ -119,8 +124,7 @@ func publications(prebuilts *HostPrebuiltPkgs) ([]publication, error) {
 	if err != nil {
 		return nil, err
 	}
-	bashPkg, err := newConfigure(providers, "bash", "5.3", "dl/bash-5.3.tar.gz",
-		"--prefix=/usr", "--disable-nls")
+	bashPkg, err := newBash(providers)
 	if err != nil {
 		return nil, err
 	}
@@ -318,6 +322,18 @@ func newGCC(
 	}
 	if err := build.Fill(pkg, providers...); err != nil {
 		return nil, fmt.Errorf("fill gcc: %w", err)
+	}
+	return pkg, nil
+}
+
+func newBash(providers []any) (*bash.BashPkg, error) {
+	src, err := fillSource("bash", "5.3", "dl/bash-5.3.tar.gz", providers)
+	if err != nil {
+		return nil, err
+	}
+	pkg := &bash.BashPkg{Source: src}
+	if err := build.Fill(pkg, providers...); err != nil {
+		return nil, fmt.Errorf("fill bash: %w", err)
 	}
 	return pkg, nil
 }

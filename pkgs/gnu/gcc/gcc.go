@@ -7,7 +7,13 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
-const Version = "16.2.0"
+const (
+	Version = "16.2.0"
+
+	// languages are the front ends enabled in the native compiler. C++ is
+	// required by build systems such as binutils' gprofng.
+	languages = "c,c++"
+)
 
 // https://gcc.gnu.org/pub/gcc/releases/gcc-16.2.0/gcc-16.2.0.tar.xz
 
@@ -38,7 +44,9 @@ type GCCPkg struct {
 
 // Descriptor implements [build.Pkg].
 func (g *GCCPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor(g.Source.Name, g.Source.Version, build.CategoryDefault, g)
+	desc := build.Descriptor(g.Source.Name, g.Source.Version, build.CategoryDefault, g)
+	desc.Config = languages
+	return desc
 }
 
 // Evaluate implements [build.Pkg].
@@ -54,7 +62,7 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 		"--disable-multilib",
 		"--disable-nls",
 		"--disable-bootstrap",
-		"--enable-languages=c",
+		"--enable-languages="+languages,
 		"--with-gmp=/sysroot/usr",
 		"--with-mpfr=/sysroot/usr",
 		"--with-mpc=/sysroot/usr",
