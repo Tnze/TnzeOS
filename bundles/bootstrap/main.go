@@ -7,24 +7,14 @@ import (
 	"os"
 	"runtime"
 
-	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/exec"
-	"github.com/Tnze/TnzeOS/pkgs/flex"
-	"github.com/Tnze/TnzeOS/pkgs/gnu/bison"
-	"github.com/Tnze/TnzeOS/pkgs/gnu/gcc"
-	"github.com/Tnze/TnzeOS/pkgs/gnu/gmp"
-	"github.com/Tnze/TnzeOS/pkgs/gnu/gzip"
-	"github.com/Tnze/TnzeOS/pkgs/gnu/m4"
-	"github.com/Tnze/TnzeOS/pkgs/gnu/mpc"
-	"github.com/Tnze/TnzeOS/pkgs/gnu/mpfr"
-	"github.com/Tnze/TnzeOS/pkgs/gnu/tar"
-	"github.com/Tnze/TnzeOS/pkgs/rsync"
 )
 
 func main() {
 	slog.SetLogLoggerLevel(slog.LevelDebug)
 
 	prebuilts := prebuiltPkgs()
+	toolchain := toolcahinPkgs(&prebuilts)
 
 	j, _ := exec.NewJobServer()
 	for i := 0; i < runtime.NumCPU(); i++ {
@@ -32,18 +22,23 @@ func main() {
 	}
 
 	executor := exec.NewBubbleWrapExecutor(j, "target")
-	targetPkg := rootPkg(prebuilts.GLibC, prebuilts.GCC, prebuilts.Make, prebuilts.Python)
+	targetPkg := toolchain.GMP
 
-	slog.Info("Start building pkg", "name", targetPkg.Name())
-	err := executor.Evaluate(context.Background(), j, targetPkg.Task())
+	slog.Info("Start building pkg", "name", targetPkg.Descriptor().Name)
+	err := executor.Build(context.Background(), targetPkg)
 	if err != nil {
 		slog.Error("Failed to evaluate task", "err", err)
 		os.Exit(1)
 	}
 }
 
-func rootPkg(host *build.HostBuilder, hostLibC, hostCC, hostMake, hostPython build.Pkg) build.Pkg {
-	hostGMP := gmp.NewGMPPkg(host, hostCC, hostMake, build.NewPreloadSourcePkg("gmp-6.3.0", "src/gmp-6.3.0"), hostLibC)
+/*
+func rootPkg(prebuilts *HostPrebuiltPkgs) build.Pkg {
+	hostGMP := gmp.GMPPkg{
+		Source: source.SourcePkg{Name: "gmp", Version: "6.3.0", Path: "dl/gmp-6.3.0.tar.xz"},
+		CC:     &prebuilts.GCC, Make: &prebuilts.Make,
+		LibC: &prebuilts.GLibC,
+	}
 	hostMPFR := mpfr.NewMPFRPkg(host, hostCC, hostMake, hostGMP, build.NewPreloadSourcePkg("mpfr-4.2.2", "src/mpfr-4.2.2"))
 	hostMPC := mpc.NewMPCPkg(host, hostCC, hostMake, hostMPFR, build.NewPreloadSourcePkg("mpc-1.4.0", "src/mpc-1.4.0"))
 
@@ -83,3 +78,4 @@ func rootPkg(host *build.HostBuilder, hostLibC, hostCC, hostMake, hostPython bui
 	)
 	return gcc
 }
+*/

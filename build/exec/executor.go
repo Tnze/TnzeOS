@@ -113,6 +113,11 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, onerror func(error), tar
 			targetPkgs = append(targetPkgs, pkgPath)
 		}
 
+		var sourcePkg string
+		if desc.Source != nil {
+			sourcePkg = filepath.Join("src", b.pkgFullName(desc.Source.Descriptor()))
+		}
+
 		outputHost := filepath.Join("tmp", fullName)
 		workingDir := filepath.Join("build", fullName)
 		loggingDir := filepath.Join("log", fullName)
@@ -153,8 +158,10 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, onerror func(error), tar
 			name:       fullName,
 			hostPkgs:   hostPkgs,
 			targetPkgs: targetPkgs,
+			sourcePkg:  sourcePkg,
 			output:     "/output",
 			workdir:    "/build",
+			sourcedir:  "/source",
 			sysroot:    "/sysroot",
 
 			envs:   ds.NewBTreeMap[string, string](),
@@ -234,6 +241,14 @@ func (b *BubbleWrapExecutor) allPkgFullName(
 	}
 }
 
+func (b *BubbleWrapExecutor) pkgFullName(desc *build.PkgDesc) string {
+	var hashBuffer [32]byte
+	h := sha3.New256()
+	desc.Hash(h)
+	h.Sum(hashBuffer[:0])
+	return fmt.Sprintf("%s-%s-%02x", desc.Name, desc.Version, hashBuffer)
+}
+
 var ErrUnsupportedInputPath = errors.New("UnsupportedInputPath")
 
 type bubbleWrapContext struct {
@@ -248,8 +263,10 @@ type bubbleWrapContext struct {
 	name       string
 	hostPkgs   []string // mount to "/"
 	targetPkgs []string // mount to sysroot
+	sourcePkg  string   // mount to sourcedir
 	output     string
 	workdir    string
+	sourcedir  string
 	sysroot    string
 	category   string
 
@@ -287,6 +304,11 @@ func (b *bubbleWrapContext) Input(path string) (string, error) {
 
 	b.inputs.Put(dst, path)
 	return dst, nil
+}
+
+// Source implements [build.BuildContext].
+func (b *bubbleWrapContext) Source() string {
+	return b.sourcedir
 }
 
 // Output implements [build.BuildContext].
@@ -340,6 +362,10 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 		args = append(args, "--ro-overlay", b.sysroot)
 	}
 
+	if len(b.sourcePkg) > 0 {
+		args = append(args, "--bind", b.sourcePkg, b.sourcedir)
+	}
+
 	args = append(args, "--bind", b.outputDirHost, b.output)
 	args = append(args, "--bind", b.workingDirHost, b.workdir)
 
@@ -381,6 +407,7 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 
 	b.logger.Info("Run command", "command", command)
 	if err := cmd.Run(); err != nil {
+		b.logger.Error("failed to execute command", "err", err, "log", logFilePath)
 		return fmt.Errorf("failed to execute command: %w", err)
 	}
 

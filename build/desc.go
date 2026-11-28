@@ -20,10 +20,10 @@ func Descriptor(name, version string, cate PkgCategory, v any) *PkgDesc {
 	desc.Category = cate
 
 	for field, value := range val.Fields() {
-		if field.Type != reflect.TypeFor[Pkg]() {
+		val, ok := reflect.TypeAssert[Pkg](value)
+		if !ok {
 			continue
 		}
-		val := value.Interface().(Pkg)
 		if typ, ok := field.Tag.Lookup("dep-type"); ok {
 			switch typ {
 			case "source":

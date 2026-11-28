@@ -32,6 +32,10 @@ type BuildContext interface {
 	// in the container.
 	Input(path string) (string, error)
 
+	// Source returns the path in the container to the source code of this package.
+	// If this package has no source, return empty string.
+	Source() string
+
 	// Output returns the path in the container the package
 	// should installed to.
 	//
