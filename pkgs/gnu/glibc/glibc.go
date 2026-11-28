@@ -1,6 +1,7 @@
 package glibc
 
 import (
+	"fmt"
 	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
@@ -10,7 +11,7 @@ import (
 const Version = "2.44"
 
 type GLibCPkg struct {
-	Source *source.SourcePkg `dep-type:"source"`
+	Source *source.SourcePkg `dep-type:"input"`
 
 	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
@@ -43,6 +44,10 @@ type GLibCPkg struct {
 	Build string
 	// KernelVersion is the oldest supported kernel, e.g. "7.3.1".
 	KernelVersion string
+	// LibDir overrides where shared libraries and the loader are installed.
+	// It defaults to /usr/lib64 for a native x86_64 build and /usr/lib when
+	// cross compiling.
+	LibDir string
 	// Name overrides the package name used in the output path.
 	Name string
 }
@@ -55,21 +60,29 @@ func (g *GLibCPkg) Descriptor() *build.PkgDesc {
 	}
 	desc := build.Descriptor(name, g.Source.Version, build.CategoryDefault, g)
 	desc.Config = g.Target + " " + g.Build + " " + g.KernelVersion
+	if g.LibDir != "" {
+		desc.Config += " " + g.LibDir
+	}
 	return desc
 }
 
 // Evaluate implements [build.Pkg].
 func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
+	src, err := g.Source.Input(ctx)
+	if err != nil {
+		return err
+	}
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	args := []string{
-		filepath.Join(ctx.Source(), "configure"),
+		filepath.Join(src, "configure"),
 		"--prefix=/usr",
 		"--with-headers=/sysroot/usr/include",
-		"--host=" + g.Target,
-		"CC=" + g.Target + "-gcc",
+	}
+	if g.Target != "" {
+		args = append(args, "--host="+g.Target, "CC="+g.Target+"-gcc")
 	}
 	if g.Build != "" {
 		args = append(args, "--build="+g.Build)
@@ -85,12 +98,19 @@ func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
 		return err
 	}
 
-	// Keep a conventional aarch64 layout: libraries and the loader in
-	// /usr/lib, reachable through the /lib symlink created below.
-	if err := ctx.Run(
-		"bash", "-c",
-		"echo -e 'slibdir=/usr/lib\\nrtlddir=/usr/lib\\nrootsbindir=/usr/bin' > configparms",
-	); err != nil {
+	libDir := g.LibDir
+	if libDir == "" {
+		if g.Target == "" {
+			libDir = "/usr/lib64"
+		} else {
+			libDir = "/usr/lib"
+		}
+	}
+	configparms := fmt.Sprintf(
+		"printf 'slibdir=%s\\nrtlddir=%s\\nrootsbindir=/usr/bin\\n' > configparms",
+		libDir, libDir,
+	)
+	if err := ctx.Run("bash", "-c", configparms); err != nil {
 		return err
 	}
 
@@ -109,7 +129,7 @@ func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
 		{"lib", "./usr/lib"},
 		{"lib64", "./usr/lib64"},
 	}
-	if err := ctx.Run("mkdir", "-p", filepath.Join(out, "usr", "lib")); err != nil {
+	if err := ctx.Run("mkdir", "-p", filepath.Join(out, "usr", "lib"), filepath.Join(out, "usr", "lib64")); err != nil {
 		return err
 	}
 	for _, link := range links {

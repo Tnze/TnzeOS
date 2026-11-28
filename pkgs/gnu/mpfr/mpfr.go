@@ -12,7 +12,7 @@ const Version = "4.2.2"
 // https://www.mpfr.org/mpfr-current/mpfr-4.2.2.tar.xz
 
 type MPFRPkg struct {
-	Source *source.SourcePkg `dep-type:"source"`
+	Source *source.SourcePkg `dep-type:"input"`
 
 	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
@@ -28,7 +28,7 @@ type MPFRPkg struct {
 
 	LibC         build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 	LinuxHeaders build.Pkg `dep-type:"runtime" dep-name:"linux-headers"`
-	GMP          build.Pkg `dep-type:"runtime" dep-name:"gmp"`
+	GMP          build.Pkg `dep-type:"build" dep-name:"gmp"`
 }
 
 // Descriptor implements [build.Pkg].
@@ -38,15 +38,19 @@ func (m *MPFRPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (m *MPFRPkg) Evaluate(ctx build.BuildContext) error {
+	src, err := m.Source.Input(ctx)
+	if err != nil {
+		return err
+	}
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	// Configuration
 	if err := ctx.Run(
-		filepath.Join(ctx.Source(), "configure"),
+		filepath.Join(src, "configure"),
 		"--prefix=/usr",
-		"CFLAGS=--sysroot=/sysroot",
+		"--with-gmp=/usr",
 	); err != nil {
 		return err
 	}

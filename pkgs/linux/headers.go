@@ -11,7 +11,7 @@ const Version = "7.3.1"
 
 // HeaderPkg installs the userspace view of the kernel headers, e.g. for glibc.
 type HeaderPkg struct {
-	Source *source.SourcePkg `dep-type:"source"`
+	Source *source.SourcePkg `dep-type:"input"`
 
 	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
@@ -48,13 +48,17 @@ func (h *HeaderPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (h *HeaderPkg) Evaluate(ctx build.BuildContext) error {
+	src, err := h.Source.Input(ctx)
+	if err != nil {
+		return err
+	}
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	return ctx.Run(
 		"make",
-		"-C", ctx.Source(),
+		"-C", src,
 		"ARCH="+h.Arch,
 		"O=/build",
 		"INSTALL_HDR_PATH="+filepath.Join(ctx.Output(), "usr"),

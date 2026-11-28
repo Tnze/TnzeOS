@@ -11,7 +11,7 @@ const Version = "5.6.4"
 
 // XZPkg builds xz/liblzma, used to decompress .tar.xz source archives.
 type XZPkg struct {
-	Source *source.SourcePkg `dep-type:"source"`
+	Source *source.SourcePkg `dep-type:"input"`
 
 	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
@@ -35,12 +35,16 @@ func (p *XZPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (p *XZPkg) Evaluate(ctx build.BuildContext) error {
+	src, err := p.Source.Input(ctx)
+	if err != nil {
+		return err
+	}
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	if err := ctx.Run(
-		filepath.Join(ctx.Source(), "configure"),
+		filepath.Join(src, "configure"),
 		"--prefix=/usr",
 		"--disable-nls",
 		"--disable-doc",

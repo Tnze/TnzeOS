@@ -62,7 +62,7 @@ func Fill(target any, providers ...any) error {
 		return fmt.Errorf("build.Fill: target must be a struct or a pointer to a struct")
 	}
 
-	pkgType := reflect.TypeOf((*Pkg)(nil)).Elem()
+	pkgType := reflect.TypeFor[Pkg]()
 	t := v.Type()
 
 fields:
@@ -87,7 +87,7 @@ fields:
 			continue
 		}
 
-		for _, name := range strings.Split(names, "|") {
+		for name := range strings.SplitSeq(names, "|") {
 			name = strings.TrimSpace(name)
 			for _, provider := range providers {
 				if pkg, ok := Provide(provider, name); ok {
@@ -110,7 +110,7 @@ func pkgOfField(fv reflect.Value) (Pkg, bool) {
 		if fv.IsNil() {
 			return nil, false
 		}
-		pkg, ok := fv.Interface().(Pkg)
+		pkg, ok := reflect.TypeAssert[Pkg](fv)
 		if !ok || isNilPkg(pkg) {
 			return nil, false
 		}
@@ -120,14 +120,14 @@ func pkgOfField(fv reflect.Value) (Pkg, bool) {
 	// Concrete fields (such as prebuilt.PrebuiltPkg) usually implement Pkg
 	// through a pointer receiver, so take the address of the field.
 	if fv.CanAddr() {
-		if pkg, ok := fv.Addr().Interface().(Pkg); ok {
+		if pkg, ok := reflect.TypeAssert[Pkg](fv.Addr()); ok {
 			return pkg, true
 		}
 	}
 
 	// Concrete fields implementing Pkg directly.
 	if fv.CanInterface() {
-		if pkg, ok := fv.Interface().(Pkg); ok {
+		if pkg, ok := reflect.TypeAssert[Pkg](fv); ok {
 			return pkg, true
 		}
 	}

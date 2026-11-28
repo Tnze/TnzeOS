@@ -2,14 +2,29 @@ package build
 
 import (
 	"context"
+	"crypto/sha3"
 	"encoding/binary"
+	"fmt"
 	"hash"
 	"iter"
+	"path/filepath"
 )
 
+// Pkg is a package that the executor can build and that can appear in the
+// dependency graph. The executor schedules Pkgs and mounts their dependencies
+// according to the dep-type tags.
 type Pkg interface {
 	Descriptor() *PkgDesc
 	Evaluate(ctx BuildContext) error
+}
+
+// FullName returns the on-disk name of pkg's output, e.g.
+// "bash-5.3-<hash>". It is derived entirely from the package descriptor.
+func FullName(pkg Pkg) string {
+	desc := pkg.Descriptor()
+	h := sha3.New256()
+	desc.Hash(h)
+	return fmt.Sprintf("%s-%s-%02x", desc.Name, desc.Version, h.Sum(nil))
 }
 
 type BuildContext interface {
@@ -31,10 +46,6 @@ type BuildContext interface {
 	// Multiple calls of [BuildContext.Input] on same path returns different paths
 	// in the container.
 	Input(path string) (string, error)
-
-	// Source returns the path in the container to the source code of this package.
-	// If this package has no source, return empty string.
-	Source() string
 
 	// Output returns the path in the container the package
 	// should installed to.
@@ -75,10 +86,10 @@ func (p PkgCategory) Name() string {
 type depType uint8
 
 const (
-	depSource depType = 1 << iota
-	depBuild
+	depBuild depType = 1 << iota
 	depRuntime
 	depSysroot
+	depInput
 )
 
 func (t depType) has(other depType) bool { return t&other != 0 }
@@ -95,7 +106,6 @@ type PkgDesc struct {
 	// settings.
 	Config string
 
-	Source      Pkg
 	BuildDeps   []Pkg
 	RuntimeDeps []Pkg
 	// SysrootDeps are target packages that are only needed in /sysroot while
@@ -103,12 +113,17 @@ type PkgDesc struct {
 	// needed at runtime should use "runtime" instead: runtime deps are mounted
 	// in the sysroot as well, and they are what a rootfs packager installs.
 	SysrootDeps []Pkg
+	// InputDeps are built before this package runs but are not mounted
+	// automatically. The package can expose their outputs explicitly with
+	// [BuildContext.Input]. Inputs whose descriptor has category
+	// [CategorySourceCode] are mounted at /source for the build.
+	InputDeps []Pkg
 }
 
 func (p *PkgDesc) Dependencies() iter.Seq[Pkg] {
 	return func(yield func(pkg Pkg) bool) {
-		if p.Source != nil {
-			if !yield(p.Source) {
+		for _, pkg := range p.InputDeps {
+			if !yield(pkg) {
 				return
 			}
 		}
@@ -128,6 +143,14 @@ func (p *PkgDesc) Dependencies() iter.Seq[Pkg] {
 			}
 		}
 	}
+}
+
+// OutputPath returns the on-disk path of pkg's output relative to the
+// executor's target directory, e.g. "src/gcc-16.2.0-<hash>". Packages use it
+// to expose their inputs through [BuildContext.Input].
+func OutputPath(pkg Pkg) string {
+	desc := pkg.Descriptor()
+	return filepath.Join(desc.Category.Name(), FullName(pkg))
 }
 
 // Hash writes the full package identity. Every field that affects the output

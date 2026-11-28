@@ -71,7 +71,7 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, onerror func(error), tar
 		return ch
 	}
 
-	deps := make([]<-chan struct{}, 0, 1+len(desc.BuildDeps)+len(desc.RuntimeDeps)+len(desc.SysrootDeps))
+	deps := make([]<-chan struct{}, 0, 1+len(desc.BuildDeps)+len(desc.RuntimeDeps)+len(desc.SysrootDeps)+len(desc.InputDeps))
 	for dep := range desc.Dependencies() {
 		ch := b.build(ctx, onerror, dep)
 		deps = append(deps, ch)
@@ -111,11 +111,6 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, onerror func(error), tar
 		}
 		for pkgPath := range b.allPkgFullName(walkTargetPkgs, desc) {
 			targetPkgs = append(targetPkgs, pkgPath)
-		}
-
-		var sourcePkg string
-		if desc.Source != nil {
-			sourcePkg = filepath.Join("src", b.pkgFullName(desc.Source.Descriptor()))
 		}
 
 		outputHost := filepath.Join("tmp", fullName)
@@ -158,10 +153,8 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, onerror func(error), tar
 			name:       fullName,
 			hostPkgs:   hostPkgs,
 			targetPkgs: targetPkgs,
-			sourcePkg:  sourcePkg,
 			output:     "/output",
 			workdir:    "/build",
-			sourcedir:  "/source",
 			sysroot:    "/sysroot",
 
 			envs:   ds.NewBTreeMap[string, string](),
@@ -292,10 +285,8 @@ type bubbleWrapContext struct {
 	name       string
 	hostPkgs   []string // mount to "/"
 	targetPkgs []string // mount to sysroot
-	sourcePkg  string   // mount to sourcedir
 	output     string
 	workdir    string
-	sourcedir  string
 	sysroot    string
 	category   string
 
@@ -333,11 +324,6 @@ func (b *bubbleWrapContext) Input(path string) (string, error) {
 
 	b.inputs.Put(dst, path)
 	return dst, nil
-}
-
-// Source implements [build.BuildContext].
-func (b *bubbleWrapContext) Source() string {
-	return b.sourcedir
 }
 
 // Output implements [build.BuildContext].
@@ -395,10 +381,6 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 			args = append(args, "--overlay-src", path)
 		}
 		args = append(args, "--ro-overlay", b.sysroot)
-	}
-
-	if len(b.sourcePkg) > 0 {
-		args = append(args, "--bind", b.sourcePkg, b.sourcedir)
 	}
 
 	args = append(args, "--bind", b.outputDirHost, b.output)

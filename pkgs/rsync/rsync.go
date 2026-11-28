@@ -12,7 +12,7 @@ const Version = "3.5.2"
 // RsyncPkg builds a minimal rsync, used by some build systems (e.g. the Linux
 // kernel's headers_install) to copy files.
 type RsyncPkg struct {
-	Source *source.SourcePkg `dep-type:"source"`
+	Source *source.SourcePkg `dep-type:"input"`
 
 	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
@@ -36,12 +36,16 @@ func (r *RsyncPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (r *RsyncPkg) Evaluate(ctx build.BuildContext) error {
+	src, err := r.Source.Input(ctx)
+	if err != nil {
+		return err
+	}
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	if err := ctx.Run(
-		filepath.Join(ctx.Source(), "configure"),
+		filepath.Join(src, "configure"),
 		"--prefix=/usr",
 		"--disable-openssl",
 		"--disable-xxhash",

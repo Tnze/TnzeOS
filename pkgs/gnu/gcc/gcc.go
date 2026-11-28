@@ -13,7 +13,7 @@ const Version = "16.2.0"
 
 // GCCPkg builds a native GCC.
 type GCCPkg struct {
-	Source *source.SourcePkg `dep-type:"source"`
+	Source *source.SourcePkg `dep-type:"input"`
 
 	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
@@ -31,7 +31,9 @@ type GCCPkg struct {
 
 	LibC         build.Pkg `dep-type:"sysroot,runtime" dep-name:"glibc|musl"`
 	LinuxHeaders build.Pkg `dep-type:"sysroot" dep-name:"linux-headers"`
-	MPC          build.Pkg `dep-type:"sysroot,runtime" dep-name:"mpc"`
+	GMP          build.Pkg `dep-type:"sysroot" dep-name:"gmp"`
+	MPFR         build.Pkg `dep-type:"sysroot" dep-name:"mpfr"`
+	MPC          build.Pkg `dep-type:"sysroot" dep-name:"mpc"`
 }
 
 // Descriptor implements [build.Pkg].
@@ -42,8 +44,12 @@ func (g *GCCPkg) Descriptor() *build.PkgDesc {
 // Evaluate implements [build.Pkg].
 func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 	setupEnv(ctx)
+	src, err := g.Source.Input(ctx)
+	if err != nil {
+		return err
+	}
 	return configureBuild(ctx,
-		filepath.Join(ctx.Source(), "configure"),
+		filepath.Join(src, "configure"),
 		"--prefix=/usr",
 		"--disable-multilib",
 		"--disable-nls",
@@ -58,7 +64,7 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 // GCCInitialPkg builds a temporary cross compiler that has no target libc.
 // It is used to bootstrap the target glibc.
 type GCCInitialPkg struct {
-	Source *source.SourcePkg `dep-type:"source"`
+	Source *source.SourcePkg `dep-type:"input"`
 
 	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
@@ -100,9 +106,13 @@ func (g *GCCInitialPkg) Descriptor() *build.PkgDesc {
 // Evaluate implements [build.Pkg].
 func (g *GCCInitialPkg) Evaluate(ctx build.BuildContext) error {
 	setupEnv(ctx)
+	src, err := g.Source.Input(ctx)
+	if err != nil {
+		return err
+	}
 
 	if err := configureBuild(ctx,
-		filepath.Join(ctx.Source(), "configure"),
+		filepath.Join(src, "configure"),
 		"--prefix=/usr",
 		"--target="+g.Target,
 		"--with-build-sysroot=/sysroot",
@@ -138,7 +148,7 @@ func (g *GCCInitialPkg) Evaluate(ctx build.BuildContext) error {
 // GCCTargetPkg builds the final cross compiler, linking against the target
 // libc provided in the sysroot.
 type GCCTargetPkg struct {
-	Source *source.SourcePkg `dep-type:"source"`
+	Source *source.SourcePkg `dep-type:"input"`
 
 	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
@@ -176,8 +186,12 @@ func (g *GCCTargetPkg) Descriptor() *build.PkgDesc {
 // Evaluate implements [build.Pkg].
 func (g *GCCTargetPkg) Evaluate(ctx build.BuildContext) error {
 	setupEnv(ctx)
+	src, err := g.Source.Input(ctx)
+	if err != nil {
+		return err
+	}
 	return configureBuild(ctx,
-		filepath.Join(ctx.Source(), "configure"),
+		filepath.Join(src, "configure"),
 		"--prefix=/usr",
 		"--target="+g.Target,
 		"--with-build-sysroot=/sysroot",

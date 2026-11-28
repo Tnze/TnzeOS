@@ -5,11 +5,12 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/prebuilt"
 )
 
+// HostPrebuiltPkgs holds the prebuilt host tools that bootstrap this build and
+// defines the identities that the bootstrap bundle publishes.
 type HostPrebuiltPkgs struct {
 	LinuxHeaders, GLibC, Bash                 prebuilt.PrebuiltPkg
 	CoreUtils, BinUtils, FindUtils, DiffUtils prebuilt.PrebuiltPkg
-	Sed, Awk, Grep, M4                        prebuilt.PrebuiltPkg
-	Bison                                     prebuilt.PrebuiltPkg
+	Sed, Awk, Grep, M4, Bison                 prebuilt.PrebuiltPkg
 
 	Tar, GZip, LZip, XZ prebuilt.PrebuiltPkg
 

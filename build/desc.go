@@ -43,21 +43,20 @@ func descriptor(name, version string, cate PkgCategory, v any) *PkgDesc {
 		for typ := range strings.SplitSeq(tag, ",") {
 			switch strings.TrimSpace(typ) {
 			case "source":
-				deps |= depSource
+				panic(`dep-type "source" was removed; use "input"`)
 			case "build":
 				deps |= depBuild
 			case "runtime":
 				deps |= depRuntime
 			case "sysroot":
 				deps |= depSysroot
+			case "input":
+				deps |= depInput
 			}
 		}
 
-		if deps.has(depSource) {
-			if desc.Source != nil {
-				panic("only support single source")
-			}
-			desc.Source = val
+		if deps.has(depInput) {
+			desc.InputDeps = append(desc.InputDeps, val)
 			continue
 		}
 		if deps.has(depBuild) {
