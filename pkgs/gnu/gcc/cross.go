@@ -31,13 +31,30 @@ type CrossToolchainOptions struct {
 	Rsync    *source.SourcePkg
 }
 
+// CrossToolchain holds the packages produced while building a cross
+// toolchain. They are exposed so that callers can use the intermediate
+// results, for example the target libc or the kernel headers, as
+// dependencies of target packages.
+type CrossToolchain struct {
+	// Binutils is the cross binutils (assembler, linker, ...).
+	Binutils build.Pkg
+	// Headers installs the target kernel headers.
+	Headers build.Pkg
+	// GCCInitial is the bootstrap compiler without a target libc.
+	GCCInitial build.Pkg
+	// GLibC is the target C library.
+	GLibC build.Pkg
+	// GCC is the final cross compiler built against GLibC.
+	GCC build.Pkg
+}
+
 // NewCrossToolchain builds a complete cross toolchain:
 //
 //	binutils (cross) -> linux headers -> gcc-initial -> glibc (cross) -> gcc
 //
 // gcc-initial is a temporary cross compiler without a libc, used to build the
 // target glibc. The final gcc is then built against that glibc.
-func NewCrossToolchain(opts CrossToolchainOptions) (build.Pkg, error) {
+func NewCrossToolchain(opts CrossToolchainOptions) (*CrossToolchain, error) {
 	providers := opts.Providers
 
 	// Resolve the extractor tools (tar/gzip/xz/lzip) for the source packages.
@@ -106,5 +123,11 @@ func NewCrossToolchain(opts CrossToolchainOptions) (build.Pkg, error) {
 		return nil, err
 	}
 
-	return crossGCC, nil
+	return &CrossToolchain{
+		Binutils:   crossBinutils,
+		Headers:    headers,
+		GCCInitial: initial,
+		GLibC:      crossGLibC,
+		GCC:        crossGCC,
+	}, nil
 }

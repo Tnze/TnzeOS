@@ -41,7 +41,9 @@ func (h *HeaderPkg) Descriptor() *build.PkgDesc {
 	if name == "" {
 		name = "linux-headers"
 	}
-	return build.Descriptor(name, h.Source.Version, build.CategoryDefault, h)
+	desc := build.Descriptor(name, h.Source.Version, build.CategoryDefault, h)
+	desc.Config = h.Arch
+	return desc
 }
 
 // Evaluate implements [build.Pkg].

@@ -13,6 +13,8 @@ type HostPrebuiltPkgs struct {
 
 	Tar, GZip, LZip, XZ prebuilt.PrebuiltPkg
 
+	GMP, MPFR, MPC prebuilt.PrebuiltPkg
+
 	GCC, Make prebuilt.PrebuiltPkg
 	Python    prebuilt.PrebuiltPkg
 }
@@ -36,14 +38,14 @@ func prebuiltPkgs() (pkgs HostPrebuiltPkgs) {
 	pkgs.LZip = prebuilt.PrebuiltPkg{Name: "lzip", Version: "1.16", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
 
 	pkgs.LinuxHeaders = prebuilt.PrebuiltPkg{Name: "linux-headers", Version: "7.3.1"}
-	libgmp := prebuilt.PrebuiltPkg{Name: "gmp", Version: "6.3.0"}
-	libmpfr := prebuilt.PrebuiltPkg{Name: "mpfr", Version: "4.2.2", RuntimeDeps: []build.Pkg{&libgmp}}
-	libmpc := prebuilt.PrebuiltPkg{Name: "mpc", Version: "1.4.0", RuntimeDeps: []build.Pkg{&libmpfr}}
+	pkgs.GMP = prebuilt.PrebuiltPkg{Name: "gmp", Version: "6.3.0"}
+	pkgs.MPFR = prebuilt.PrebuiltPkg{Name: "mpfr", Version: "4.2.2", RuntimeDeps: []build.Pkg{&pkgs.GMP}}
+	pkgs.MPC = prebuilt.PrebuiltPkg{Name: "mpc", Version: "1.4.0", RuntimeDeps: []build.Pkg{&pkgs.MPFR}}
 	pkgs.GCC = prebuilt.PrebuiltPkg{
 		Name: "gcc", Version: "16.2.0",
 		RuntimeDeps: []build.Pkg{
 			&pkgs.GLibC, &pkgs.LinuxHeaders,
-			&libgmp, &libmpfr, &libmpc,
+			&pkgs.GMP, &pkgs.MPFR, &pkgs.MPC,
 		},
 	}
 	pkgs.Make = prebuilt.PrebuiltPkg{Name: "make", Version: "4.4.1", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}

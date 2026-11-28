@@ -29,9 +29,9 @@ type GCCPkg struct {
 	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
 	Make     build.Pkg `dep-type:"build" dep-name:"make"`
 
-	LibC         build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
-	LinuxHeaders build.Pkg `dep-type:"runtime" dep-name:"linux-headers"`
-	MPC          build.Pkg `dep-type:"runtime" dep-name:"mpc"`
+	LibC         build.Pkg `dep-type:"sysroot,runtime" dep-name:"glibc|musl"`
+	LinuxHeaders build.Pkg `dep-type:"sysroot" dep-name:"linux-headers"`
+	MPC          build.Pkg `dep-type:"sysroot,runtime" dep-name:"mpc"`
 }
 
 // Descriptor implements [build.Pkg].
@@ -78,7 +78,7 @@ type GCCInitialPkg struct {
 	// TargetBinUtils provides the target assembler and linker.
 	TargetBinUtils build.Pkg `dep-type:"build"`
 	// LinuxHeaders makes the target sysroot available while it is used.
-	LinuxHeaders build.Pkg `dep-type:"runtime"`
+	LinuxHeaders build.Pkg `dep-type:"sysroot"`
 
 	// Target is the GNU triplet of the produced compiler.
 	Target string
@@ -92,7 +92,9 @@ func (g *GCCInitialPkg) Descriptor() *build.PkgDesc {
 	if name == "" {
 		name = "gcc-initial"
 	}
-	return build.Descriptor(name, g.Source.Version, build.CategoryDefault, g)
+	desc := build.Descriptor(name, g.Source.Version, build.CategoryDefault, g)
+	desc.Config = g.Target
+	return desc
 }
 
 // Evaluate implements [build.Pkg].
@@ -153,8 +155,8 @@ type GCCTargetPkg struct {
 	Make     build.Pkg `dep-type:"build" dep-name:"make"`
 
 	TargetBinUtils build.Pkg `dep-type:"build"`
-	LibC           build.Pkg `dep-type:"runtime"`
-	LinuxHeaders   build.Pkg `dep-type:"runtime"`
+	LibC           build.Pkg `dep-type:"sysroot"`
+	LinuxHeaders   build.Pkg `dep-type:"sysroot"`
 
 	Target string
 	Name   string
@@ -166,7 +168,9 @@ func (g *GCCTargetPkg) Descriptor() *build.PkgDesc {
 	if name == "" {
 		name = "gcc"
 	}
-	return build.Descriptor(name, g.Source.Version, build.CategoryDefault, g)
+	desc := build.Descriptor(name, g.Source.Version, build.CategoryDefault, g)
+	desc.Config = g.Target
+	return desc
 }
 
 // Evaluate implements [build.Pkg].

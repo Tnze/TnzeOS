@@ -40,7 +40,9 @@ func (p *BinutilsPkg) Descriptor() *build.PkgDesc {
 	if name == "" {
 		name = "binutils"
 	}
-	return build.Descriptor(name, p.Source.Version, build.CategoryDefault, p)
+	desc := build.Descriptor(name, p.Source.Version, build.CategoryDefault, p)
+	desc.Config = p.Target
+	return desc
 }
 
 // Evaluate implements [build.Pkg].

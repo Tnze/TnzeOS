@@ -35,7 +35,7 @@ type GLibCPkg struct {
 	// TargetBinUtils provides the target assembler/linker.
 	TargetBinUtils build.Pkg `dep-type:"build"`
 	// KernelHeaders provides the target kernel headers, mounted in sysroot.
-	KernelHeaders build.Pkg `dep-type:"runtime"`
+	KernelHeaders build.Pkg `dep-type:"sysroot"`
 
 	// Target is the GNU triplet of the produced libc.
 	Target string
@@ -53,7 +53,9 @@ func (g *GLibCPkg) Descriptor() *build.PkgDesc {
 	if name == "" {
 		name = "glibc"
 	}
-	return build.Descriptor(name, g.Source.Version, build.CategoryDefault, g)
+	desc := build.Descriptor(name, g.Source.Version, build.CategoryDefault, g)
+	desc.Config = g.Target + " " + g.Build + " " + g.KernelVersion
+	return desc
 }
 
 // Evaluate implements [build.Pkg].

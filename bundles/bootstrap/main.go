@@ -18,10 +18,10 @@ const (
 )
 
 func main() {
-	slog.SetLogLoggerLevel(slog.LevelDebug)
+	slog.SetLogLoggerLevel(slog.LevelInfo)
 
 	prebuilts := prebuiltPkgs()
-	targetPkg, err := gcc.NewCrossToolchain(gcc.CrossToolchainOptions{
+	toolchain, err := gcc.NewCrossToolchain(gcc.CrossToolchainOptions{
 		Target:     crossTarget,
 		KernelArch: crossArch,
 		Build:      crossBuild,
@@ -36,6 +36,7 @@ func main() {
 		slog.Error("Failed to prepare cross toolchain packages", "err", err)
 		os.Exit(1)
 	}
+	targetPkg := toolchain.GCC
 
 	j, _ := exec.NewJobServer()
 	for i := 0; i < runtime.NumCPU(); i++ {

@@ -71,7 +71,7 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, onerror func(error), tar
 		return ch
 	}
 
-	deps := make([]<-chan struct{}, 0, 1+len(desc.BuildDeps)+len(desc.RuntimeDeps))
+	deps := make([]<-chan struct{}, 0, 1+len(desc.BuildDeps)+len(desc.RuntimeDeps)+len(desc.SysrootDeps))
 	for dep := range desc.Dependencies() {
 		ch := b.build(ctx, onerror, dep)
 		deps = append(deps, ch)
@@ -109,7 +109,7 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, onerror func(error), tar
 		for pkgPath := range b.allPkgFullName(walkBuildPkgs, desc) {
 			hostPkgs = append(hostPkgs, pkgPath)
 		}
-		for pkgPath := range b.allPkgFullName(walkRuntimePkgs, desc) {
+		for pkgPath := range b.allPkgFullName(walkTargetPkgs, desc) {
 			targetPkgs = append(targetPkgs, pkgPath)
 		}
 
@@ -216,6 +216,30 @@ func walkRuntimePkgs(
 		}
 	}
 	return true
+}
+
+// walkTargetPkgs walks the target packages that must be mounted at /sysroot
+// while building desc: its runtime deps (which define the target system) and
+// its build-only sysroot deps. Each dep's own runtime closure is included, but
+// its sysroot-only deps are not, so a rootfs packager does not accidentally
+// install build-only packages such as kernel headers.
+func walkTargetPkgs(
+	desc *build.PkgDesc,
+	yield func(*build.PkgDesc) bool,
+) bool {
+	walk := func(deps []build.Pkg) bool {
+		for _, pkg := range deps {
+			desc := pkg.Descriptor()
+			if !walkRuntimePkgs(desc, yield) {
+				return false
+			}
+			if !yield(desc) {
+				return false
+			}
+		}
+		return true
+	}
+	return walk(desc.RuntimeDeps) && walk(desc.SysrootDeps)
 }
 
 func (b *BubbleWrapExecutor) allPkgFullName(

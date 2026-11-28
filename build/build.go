@@ -70,14 +70,39 @@ func (p PkgCategory) Name() string {
 	}
 }
 
+// depType is a bitmask of dependency roles, as declared by a `dep-type` tag.
+// A field may have several roles at once, e.g. `dep-type:"sysroot,runtime"`.
+type depType uint8
+
+const (
+	depSource depType = 1 << iota
+	depBuild
+	depRuntime
+	depSysroot
+)
+
+func (t depType) has(other depType) bool { return t&other != 0 }
+
 type PkgDesc struct {
 	Name     string
 	Version  string
 	Category PkgCategory
 
+	// Config distinguishes packages with the same name and version but a
+	// different build configuration, such as the target triplet or the kernel
+	// arch. It contributes to Hash, so packages with different Config are
+	// different packages. It is empty when the output does not depend on such
+	// settings.
+	Config string
+
 	Source      Pkg
 	BuildDeps   []Pkg
 	RuntimeDeps []Pkg
+	// SysrootDeps are target packages that are only needed in /sysroot while
+	// this package is built, such as kernel headers. Packages that are also
+	// needed at runtime should use "runtime" instead: runtime deps are mounted
+	// in the sysroot as well, and they are what a rootfs packager installs.
+	SysrootDeps []Pkg
 }
 
 func (p *PkgDesc) Dependencies() iter.Seq[Pkg] {
@@ -92,6 +117,11 @@ func (p *PkgDesc) Dependencies() iter.Seq[Pkg] {
 				return
 			}
 		}
+		for _, pkg := range p.SysrootDeps {
+			if !yield(pkg) {
+				return
+			}
+		}
 		for _, pkg := range p.RuntimeDeps {
 			if !yield(pkg) {
 				return
@@ -100,10 +130,16 @@ func (p *PkgDesc) Dependencies() iter.Seq[Pkg] {
 	}
 }
 
+// Hash writes the full package identity. Every field that affects the output
+// must be part of the descriptor, so two packages with the same hash are
+// interchangeable.
 func (p *PkgDesc) Hash(h hash.Hash) {
 	hashString(h, p.Name)
 	hashString(h, p.Version)
 	binary.Write(h, binary.BigEndian, p.Category)
+	if p.Config != "" {
+		hashString(h, p.Config)
+	}
 	for dep := range p.Dependencies() {
 		dep.Descriptor().Hash(h)
 	}

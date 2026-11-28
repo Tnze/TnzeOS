@@ -2,9 +2,19 @@ package build
 
 import (
 	"reflect"
+	"strings"
 )
 
+// Descriptor builds the default [PkgDesc] for a package by reflecting over
+// its fields. The descriptor carries the package name, version, category and
+// dependencies. Packages whose output depends on build configuration set
+// [PkgDesc.Config] after calling this function.
 func Descriptor(name, version string, cate PkgCategory, v any) *PkgDesc {
+	desc := descriptor(name, version, cate, v)
+	return desc
+}
+
+func descriptor(name, version string, cate PkgCategory, v any) *PkgDesc {
 	val := reflect.ValueOf(v)
 	if val.Kind() == reflect.Pointer && !val.IsNil() {
 		val = val.Elem()
@@ -24,18 +34,41 @@ func Descriptor(name, version string, cate PkgCategory, v any) *PkgDesc {
 		if !ok {
 			continue
 		}
-		if typ, ok := field.Tag.Lookup("dep-type"); ok {
-			switch typ {
+		tag, ok := field.Tag.Lookup("dep-type")
+		if !ok {
+			continue
+		}
+
+		var deps depType
+		for typ := range strings.SplitSeq(tag, ",") {
+			switch strings.TrimSpace(typ) {
 			case "source":
-				if desc.Source != nil {
-					panic("only support single source")
-				}
-				desc.Source = val
+				deps |= depSource
 			case "build":
-				desc.BuildDeps = append(desc.BuildDeps, val)
+				deps |= depBuild
 			case "runtime":
-				desc.RuntimeDeps = append(desc.RuntimeDeps, val)
+				deps |= depRuntime
+			case "sysroot":
+				deps |= depSysroot
 			}
+		}
+
+		if deps.has(depSource) {
+			if desc.Source != nil {
+				panic("only support single source")
+			}
+			desc.Source = val
+			continue
+		}
+		if deps.has(depBuild) {
+			desc.BuildDeps = append(desc.BuildDeps, val)
+		}
+		if deps.has(depRuntime) {
+			// Runtime deps are target packages, so they are also mounted in
+			// the build sysroot. "sysroot" only marks build-only packages.
+			desc.RuntimeDeps = append(desc.RuntimeDeps, val)
+		} else if deps.has(depSysroot) {
+			desc.SysrootDeps = append(desc.SysrootDeps, val)
 		}
 	}
 
