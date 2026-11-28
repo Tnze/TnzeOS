@@ -4,7 +4,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -21,7 +20,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu/mpc"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/mpfr"
 	"github.com/Tnze/TnzeOS/pkgs/linux"
-	"github.com/Tnze/TnzeOS/pkgs/prebuilt"
 	"github.com/Tnze/TnzeOS/pkgs/rsync"
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
@@ -55,100 +53,27 @@ func main() {
 	executor := exec.NewBubbleWrapExecutor(j, "target")
 	ctx := context.Background()
 
-	// One pack package per prebuilt identity. Each one consumes exactly one
-	// built package through BuildContext.Input and writes a separate tarball,
-	// so the prebuilt packages stay independent.
-	packs := make([]build.Pkg, len(pubs))
-	for i, p := range pubs {
-		task := &prebuilt.PackPkg{Built: p.Built, As: p.As}
-		if err := build.Fill(task, &prebuilts); err != nil {
-			slog.Error("Failed to prepare pack task", "name", p.As.Descriptor().Name, "err", err)
-			os.Exit(1)
-		}
-		packs[i] = task
+	// Pack every prebuilt package into one archive. Each built tree is renamed
+	// to its prebuilt identity inside the archive.
+	items := make([]Item, 0, len(pubs))
+	for _, p := range pubs {
+		items = append(items, Item{Built: p.Built, As: p.As})
+	}
+	pack := &PackPkg{Packages: items, Name: "bootstrap"}
+	if err := build.Fill(pack, &prebuilts); err != nil {
+		slog.Error("Failed to prepare pack package", "err", err)
+		os.Exit(1)
 	}
 
-	// Build and pack the whole bootstrap set as one dependency graph so the
-	// executor can schedule independent tasks in parallel.
-	all := &bootstrapPkg{pkgs: packs}
-	// The aggregate package has no output of its own. Remove its marker so each
-	// run walks the dependency graph and re-checks every task, instead of
-	// skipping the whole set when only the aggregate output exists.
-	os.RemoveAll(filepath.Join("target", all.Descriptor().Category.Name(), build.FullName(all)))
-
-	slog.Info("Building and packing bootstrap packages", "count", len(packs))
-	if err := executor.Build(ctx, all); err != nil {
+	slog.Info("Building and packing bootstrap packages", "count", len(items))
+	if err := executor.Build(ctx, pack); err != nil {
 		slog.Error("Failed to build bootstrap packages", "err", err)
 		os.Exit(1)
 	}
 
-	if err := os.MkdirAll("target/dist", 0o755); err != nil {
-		slog.Error("Failed to create dist dir", "err", err)
-		os.Exit(1)
-	}
-	for i, p := range pubs {
-		name := build.FullName(p.As)
-		src := filepath.Join("target", "out", build.FullName(packs[i]), name+".tar.gz")
-		dst := filepath.Join("target", "dist", name+".tar.gz")
-		if err := publishFile(src, dst); err != nil {
-			slog.Error("Failed to publish tarball", "name", p.As.Descriptor().Name, "err", err)
-			os.Exit(1)
-		}
-		slog.Info("Packed prebuilt", "name", p.As.Descriptor().Name, "archive", dst)
-	}
+	archive := filepath.Join("target", "out", build.FullName(pack), pack.Name+".tar.gz")
+	slog.Info("Packed prebuilts", "archive", archive, "count", len(items))
 }
-
-// publishFile exposes a packed tarball in the dist directory without removing
-// it from the pack task output, so a cached rerun still finds it.
-func publishFile(src, dst string) error {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	if err := os.Remove(dst); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	if err := os.Link(src, dst); err == nil {
-		return nil
-	}
-
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
-}
-
-// bootstrapPkg is a synthetic package whose runtime dependencies are the whole
-// bootstrap set. Building it lets the executor schedule every package in one
-// dependency graph instead of building them one by one.
-type bootstrapPkg struct {
-	pkgs []build.Pkg
-}
-
-// Descriptor implements [build.Pkg].
-func (b *bootstrapPkg) Descriptor() *build.PkgDesc {
-	return &build.PkgDesc{
-		Name:        "bootstrap",
-		Version:     "1.0.0",
-		Category:    build.CategoryDefault,
-		RuntimeDeps: b.pkgs,
-	}
-}
-
-// Evaluate implements [build.Pkg].
-func (b *bootstrapPkg) Evaluate(build.BuildContext) error { return nil }
-
-var _ build.Pkg = (*bootstrapPkg)(nil)
 
 // publications builds the package graph for the bootstrap set. Packages are
 // built with the existing prebuilts as the host toolchain and are published
