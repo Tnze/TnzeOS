@@ -19,10 +19,13 @@ type GMPPkg struct {
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
 	Sed       build.Pkg `dep-type:"build" dep-name:"sed"`
 	Grep      build.Pkg `dep-type:"build" dep-name:"grep"`
+	Awk       build.Pkg `dep-type:"build" dep-name:"gawk|awk"`
+	M4        build.Pkg `dep-type:"build" dep-name:"m4"`
 
-	CC   build.Pkg `dep-type:"build"`
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
-	LibC build.Pkg `dep-type:"runtime"`
+	CC       build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
+	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
+	Make     build.Pkg `dep-type:"build" dep-name:"make"`
+	LibC     build.Pkg `dep-type:"runtime"`
 }
 
 // Descriptor implements [build.Pkg].
@@ -32,6 +35,8 @@ func (g *GMPPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (g *GMPPkg) Evaluate(ctx build.BuildContext) error {
+	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	// Configuration
@@ -50,7 +55,7 @@ func (g *GMPPkg) Evaluate(ctx build.BuildContext) error {
 	}
 
 	// Install
-	if err := ctx.Run("make", "DESTDIR="+ctx.Output()); err != nil {
+	if err := ctx.Run("make", "install", "DESTDIR="+ctx.Output()); err != nil {
 		return err
 	}
 	return nil

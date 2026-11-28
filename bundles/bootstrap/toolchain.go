@@ -20,7 +20,10 @@ func toolcahinPkgs(prebuilts *HostPrebuiltPkgs) (pkgs ToolchainPkgs) {
 		CoreUtils: &prebuilts.CoreUtils,
 		Sed:       &prebuilts.Sed,
 		Grep:      &prebuilts.Grep,
+		Awk:       &prebuilts.Awk,
+		M4:        &prebuilts.M4,
 		CC:        &prebuilts.GCC,
+		BinUtils:  &prebuilts.BinUtils,
 		Make:      &prebuilts.Make,
 		LibC:      &prebuilts.GLibC,
 	}
