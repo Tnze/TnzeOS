@@ -9,6 +9,7 @@ type HostPrebuiltPkgs struct {
 	LinuxHeaders, GLibC, Bash                 prebuilt.PrebuiltPkg
 	CoreUtils, BinUtils, FindUtils, DiffUtils prebuilt.PrebuiltPkg
 	Sed, Awk, Grep, M4                        prebuilt.PrebuiltPkg
+	Bison                                     prebuilt.PrebuiltPkg
 
 	Tar, GZip, LZip, XZ prebuilt.PrebuiltPkg
 
@@ -27,8 +28,12 @@ func prebuiltPkgs() (pkgs HostPrebuiltPkgs) {
 	pkgs.Awk = prebuilt.PrebuiltPkg{Name: "gawk", Version: "5.4.1", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
 	pkgs.Grep = prebuilt.PrebuiltPkg{Name: "grep", Version: "3.12", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
 	pkgs.M4 = prebuilt.PrebuiltPkg{Name: "m4", Version: "1.4.21", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
+	pkgs.Bison = prebuilt.PrebuiltPkg{Name: "bison", Version: "3.8", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
 
 	pkgs.Tar = prebuilt.PrebuiltPkg{Name: "tar", Version: "1.35", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
+	pkgs.GZip = prebuilt.PrebuiltPkg{Name: "gzip", Version: "1.15", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
+	pkgs.XZ = prebuilt.PrebuiltPkg{Name: "xz", Version: "5.6.4", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
+	pkgs.LZip = prebuilt.PrebuiltPkg{Name: "lzip", Version: "1.16", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
 
 	pkgs.LinuxHeaders = prebuilt.PrebuiltPkg{Name: "linux-headers", Version: "7.3.1"}
 	libgmp := prebuilt.PrebuiltPkg{Name: "gmp", Version: "6.3.0"}

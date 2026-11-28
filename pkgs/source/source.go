@@ -21,11 +21,14 @@ func (s *SourcePkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (s *SourcePkg) Evaluate(ctx build.BuildContext) error {
+	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
+
 	path, err := ctx.Input(s.Path)
 	if err != nil {
 		return err
 	}
-	err = ctx.Run("tar", "xvf", path, "-C", ctx.Output())
+	err = ctx.Run("tar", "xvf", path, "-C", ctx.Output(), "--strip-components=1")
 	if err != nil {
 		return err
 	}

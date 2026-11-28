@@ -173,6 +173,11 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, onerror func(error), tar
 			return
 		}
 
+		if err := os.MkdirAll(filepath.Dir(fullOutputDir), 0o755); err != nil {
+			onerror(err)
+			return
+		}
+
 		if err := os.Rename(fullTmpOutDir, fullOutputDir); err != nil {
 			onerror(err)
 			return
@@ -374,6 +379,12 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 
 	args = append(args, "--bind", b.outputDirHost, b.output)
 	args = append(args, "--bind", b.workingDirHost, b.workdir)
+
+	// Expose files registered through [BuildContext.Input] inside the workdir.
+	// This must come after /build is bound so the nested mounts apply.
+	for dst, src := range b.inputs.AscendAll() {
+		args = append(args, "--ro-bind", src, filepath.Join(b.workdir, dst))
+	}
 
 	args = append(args,
 		"--unshare-all",

@@ -1,76 +1,63 @@
 package linux
 
 import (
-	"crypto/sha3"
-	"encoding/binary"
-	"encoding/hex"
-	"hash"
-	"iter"
+	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
-func NewLinuxHeaderPkg(
-	host *build.HostBuilder,
-	arch string,
-	source build.Pkg,
-	hostCC, hostMake, hostRsync build.Pkg,
-) build.Pkg {
-	return &headerPkg{
-		host:     host,
-		arch:     arch,
-		source:   source,
-		hostDeps: []build.Pkg{hostCC, hostMake, hostRsync},
+const Version = "7.3.1"
+
+// HeaderPkg installs the userspace view of the kernel headers, e.g. for glibc.
+type HeaderPkg struct {
+	Source *source.SourcePkg `dep-type:"source"`
+
+	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
+	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	Sed       build.Pkg `dep-type:"build" dep-name:"sed"`
+	Grep      build.Pkg `dep-type:"build" dep-name:"grep"`
+	Awk       build.Pkg `dep-type:"build" dep-name:"gawk|awk"`
+	M4        build.Pkg `dep-type:"build" dep-name:"m4"`
+	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
+	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
+
+	CC       build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
+	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
+	Make     build.Pkg `dep-type:"build" dep-name:"make"`
+
+	// Rsync is used by the kernel's headers_install target.
+	Rsync build.Pkg `dep-type:"build"`
+
+	// Arch is the kernel arch name, for example "arm64".
+	Arch string
+	// Name overrides the package name used in the output path.
+	Name string
+}
+
+// Descriptor implements [build.Pkg].
+func (h *HeaderPkg) Descriptor() *build.PkgDesc {
+	name := h.Name
+	if name == "" {
+		name = "linux-headers"
 	}
+	return build.Descriptor(name, h.Source.Version, build.CategoryDefault, h)
 }
 
-type headerPkg struct {
-	host     *build.HostBuilder
-	arch     string
-	source   build.Pkg
-	hostDeps []build.Pkg
+// Evaluate implements [build.Pkg].
+func (h *HeaderPkg) Evaluate(ctx build.BuildContext) error {
+	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
+	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+
+	return ctx.Run(
+		"make",
+		"-C", ctx.Source(),
+		"ARCH="+h.Arch,
+		"O=/build",
+		"INSTALL_HDR_PATH="+filepath.Join(ctx.Output(), "usr"),
+		"headers_install",
+	)
 }
 
-func (h *headerPkg) Name() string { return "linux-headers" }
-
-func (h *headerPkg) Path() string {
-	hash := sha3.New256()
-	h.Hash(hash)
-	return "out/" + h.Name() + "-" + hex.EncodeToString(hash.Sum(nil))
-}
-
-func (h *headerPkg) Hash(hash hash.Hash) {
-	binary.Write(hash, binary.BigEndian, len(h.arch))
-	hash.Write([]byte(h.arch))
-	h.source.Hash(hash)
-
-	binary.Write(hash, binary.BigEndian, len(h.hostDeps))
-	for _, dep := range h.hostDeps {
-		dep.Hash(hash)
-	}
-}
-
-func (h *headerPkg) Deps() []build.Pkg { return []build.Pkg{h.source} }
-func (h *headerPkg) ExtraDeps() iter.Seq2[string, []build.Pkg] {
-	return func(func(string, []build.Pkg) bool) {}
-}
-func (h *headerPkg) Dev() iter.Seq[string] { return func(func(string) bool) {} }
-func (h *headerPkg) Rel() iter.Seq[string] { return func(func(string) bool) {} }
-func (h *headerPkg) Task() build.BuildTask      { return h }
-
-func (h *headerPkg) HostBuilder() *build.HostBuilder { return h.host }
-func (h *headerPkg) HostDeps() []build.Pkg           { return h.hostDeps }
-func (h *headerPkg) Source() build.Pkg               { return h.source }
-
-func (h *headerPkg) Commands() [][]string {
-	return [][]string{
-		{
-			"make",
-			"-C", "/source",
-			"ARCH=" + h.arch,
-			"O=/build",
-			"INSTALL_HDR_PATH=/output/usr",
-			"headers_install",
-		},
-	}
-}
+var _ build.Pkg = (*HeaderPkg)(nil)
