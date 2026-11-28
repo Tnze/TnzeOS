@@ -1,138 +1,74 @@
 package gcc
 
 import (
+	"path/filepath"
+
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/pkgs/linux"
+	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
-type Options struct {
-	HostCC, HostMake                     build.Pkg
-	HostFlex, HostBison, TargetBinUtils  build.Pkg
-	HostM4, HostTar, HostRsync, HostGZip build.Pkg
-	HostPython                           build.Pkg
+const Version = "16.2.0"
 
-	LibMPC build.Pkg
+// https://gcc.gnu.org/pub/gcc/releases/gcc-16.2.0/gcc-16.2.0.tar.xz
+
+type GCCPkg struct {
+	Source *source.SourcePkg `dep-type:"source"`
+
+	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
+	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	Sed       build.Pkg `dep-type:"build" dep-name:"sed"`
+	Grep      build.Pkg `dep-type:"build" dep-name:"grep"`
+	Awk       build.Pkg `dep-type:"build" dep-name:"gawk|awk"`
+	M4        build.Pkg `dep-type:"build" dep-name:"m4"`
+	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
+	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
+	Tar       build.Pkg `dep-type:"build" dep-name:"tar"`
+
+	CC       build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
+	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
+	Make     build.Pkg `dep-type:"build" dep-name:"make"`
+
+	LibC         build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+	LinuxHeaders build.Pkg `dep-type:"runtime" dep-name:"linux-headers"`
+	MPC          build.Pkg `dep-type:"runtime" dep-name:"mpc"`
 }
 
-func NewGCCPkg(host *build.HostBuilder, source build.Pkg, options Options) build.Pkg {
-	pkg := build.NewGNUPkg("gcc", host, source)
-	pkg.AddHostDeps(
-		options.HostCC,
-		options.HostMake,
-		options.HostFlex,
-		options.HostBison,
-		options.TargetBinUtils,
-		options.HostM4,
-		options.HostTar,
-	)
-	pkg.AddDeps(options.LibMPC)
-	pkg.AddExtraConfigArgs(
-		"--prefix=/usr",
-		"--with-sysroot=/sysroot",
-		"--disable-multilib",
-	)
-	pkg.AddPostInstallCommands([]string{"mkdir", "/sysroot/lib"})
-	pkg.AddPostInstallCommands([]string{"ln", "-s", "/sysroot/lib/cpp", "/usr/bin/cpp"})
-	return pkg
+// Descriptor implements [build.Pkg].
+func (g *GCCPkg) Descriptor() *build.PkgDesc {
+	return build.Descriptor(g.Source.Name, g.Source.Version, build.CategoryDefault, g)
 }
 
-func NewGCCCrossPkg(
-	host *build.HostBuilder,
-	sourceGCC, sourceGLibC, sourceKernel build.Pkg,
-	target string, options Options,
-) build.Pkg {
-	initialGCC := build.NewGNUPkg("gcc-initial", host, sourceGCC)
-	initialGCC.AddHostDeps(
-		options.HostCC,
-		options.HostMake,
-		options.HostFlex,
-		options.HostBison,
-		options.TargetBinUtils,
-		options.HostM4,
-		options.HostTar,
-	)
-	initialGCC.AddDeps(options.LibMPC, options.TargetBinUtils)
-	initialGCC.AddExtraConfigArgs(
+// Evaluate implements [build.Pkg].
+func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
+	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
+	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+
+	// Configuration
+	if err := ctx.Run(
+		filepath.Join(ctx.Source(), "configure"),
 		"--prefix=/usr",
-		"--with-build-sysroot=/sysroot",
-		"--target="+target,
-
-		"--with-newlib",
-		"--without-headers",
-
-		"--enable-languages=c",
-		"--disable-bootstrap",
 		"--disable-multilib",
 		"--disable-nls",
-		"--disable-shared",
-		"--disable-threads",
-		"--disable-libatomic",
-		"--disable-libssp",
-		"--disable-libmudflap",
-		"--disable-libgomp",
-		"--disable-libquadmath",
-		"--disable-libcc1",
-		"--disable-libsanitizer",
-		"--disable-libstdcxx",
-		"--disable-gcov",
-	)
-	initialGCC.AddPostInstallCommands([]string{"ln", "-s", "/usr/bin/" + target + "-as", "/output/usr/libexec/gcc/" + target + "/16.2.0/as"})
+		"--disable-bootstrap",
+		"--enable-languages=c",
+		"--with-gmp=/sysroot/usr",
+		"--with-mpfr=/sysroot/usr",
+		"--with-mpc=/sysroot/usr",
+	); err != nil {
+		return err
+	}
 
-	targetLinuxHeaders := linux.NewLinuxHeaderPkg(
-		host, "arm64", sourceKernel,
-		options.HostCC, options.HostMake, options.HostRsync,
-	)
+	// Build
+	if err := ctx.Run("make"); err != nil {
+		return err
+	}
 
-	initialGLibC := build.NewGNUPkg("glibc-initial", host, sourceGLibC)
-	initialGLibC.AddExtraConfigArgs(
-		"--prefix=/usr",
-		"--with-headers=/sysroot/usr/include",
-		"--host="+target,
-		"CC="+target+"-gcc",
-	)
-	initialGLibC.AddPostConfigureCommands(
-		[]string{"bash", "-c", "echo -e 'slibdir=/usr/lib64\nrtlddir=/usr/lib64\nrootsbindir=/usr/bin' > configparms"},
-	)
-	initialGLibC.AddHostDeps(
-		initialGCC,
-		options.HostMake,
-		options.HostBison,
-		options.HostPython,
-		options.HostGZip,
-	)
-	initialGLibC.AddDeps(
-		targetLinuxHeaders,
-	)
-	initialGLibC.AddPostInstallCommands(
-		[]string{"mkdir", "-p", "/output/usr/lib"},
-		[]string{"ln", "-s", "./usr/bin", "/output/bin"},
-		[]string{"ln", "-s", "./usr/sbin", "/output/sbin"},
-		[]string{"ln", "-s", "./usr/lib", "/output/lib"},
-		[]string{"ln", "-s", "./usr/lib64", "/output/lib64"},
-	)
-
-	crossGCC := build.NewGNUPkg("gcc", host, sourceGCC)
-	crossGCC.AddHostDeps(
-		options.HostCC,
-		options.HostMake,
-		options.HostFlex,
-		options.HostBison,
-		options.TargetBinUtils,
-		options.HostM4,
-		options.HostTar,
-	)
-	crossGCC.AddDeps(options.LibMPC, options.TargetBinUtils)
-	crossGCC.AddExtraDep("/target-sysroot", targetLinuxHeaders, initialGLibC)
-	crossGCC.AddExtraConfigArgs(
-		"--prefix=/usr",
-		"--with-build-sysroot=/target-sysroot",
-		"--with-sysroot=/target-sysroot",
-		"--with-gmp=/sysroot",
-		"--with-mpfr=/sysroot",
-		"--with-mpc=/sysroot",
-		"--target="+target,
-
-		"--disable-multilib",
-	)
-	return crossGCC
+	// Install
+	if err := ctx.Run("make", "install", "DESTDIR="+ctx.Output()); err != nil {
+		return err
+	}
+	return nil
 }
+
+var _ build.Pkg = (*GCCPkg)(nil)

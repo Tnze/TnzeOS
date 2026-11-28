@@ -1,20 +1,66 @@
 package mpfr
 
-import "github.com/Tnze/TnzeOS/build"
+import (
+	"path/filepath"
+
+	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/pkgs/source"
+)
 
 const Version = "4.2.2"
 
 // https://www.mpfr.org/mpfr-current/mpfr-4.2.2.tar.xz
 
-func NewMPFRPkg(
-	host *build.HostBuilder,
-	hostCC, hostMake build.Pkg,
-	gmp build.Pkg,
-	source build.Pkg,
-) build.Pkg {
-	pkg := build.NewGNUPkg("mpfr", host, source)
-	pkg.AddHostDeps(hostCC, hostMake)
-	pkg.AddDeps(gmp)
-	pkg.AddExtraConfigArgs("--prefix=/usr", "--with-sysroot=/sysroot")
-	return pkg
+type MPFRPkg struct {
+	Source *source.SourcePkg `dep-type:"source"`
+
+	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
+	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	Sed       build.Pkg `dep-type:"build" dep-name:"sed"`
+	Grep      build.Pkg `dep-type:"build" dep-name:"grep"`
+	Awk       build.Pkg `dep-type:"build" dep-name:"gawk|awk"`
+	M4        build.Pkg `dep-type:"build" dep-name:"m4"`
+	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
+
+	CC       build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
+	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
+	Make     build.Pkg `dep-type:"build" dep-name:"make"`
+
+	LibC         build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+	LinuxHeaders build.Pkg `dep-type:"runtime" dep-name:"linux-headers"`
+	GMP          build.Pkg `dep-type:"runtime" dep-name:"gmp"`
 }
+
+// Descriptor implements [build.Pkg].
+func (m *MPFRPkg) Descriptor() *build.PkgDesc {
+	return build.Descriptor(m.Source.Name, m.Source.Version, build.CategoryDefault, m)
+}
+
+// Evaluate implements [build.Pkg].
+func (m *MPFRPkg) Evaluate(ctx build.BuildContext) error {
+	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
+	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+
+	// Configuration
+	if err := ctx.Run(
+		filepath.Join(ctx.Source(), "configure"),
+		"--prefix=/usr",
+		"CFLAGS=--sysroot=/sysroot",
+	); err != nil {
+		return err
+	}
+
+	// Build
+	if err := ctx.Run("make"); err != nil {
+		return err
+	}
+
+	// Install
+	if err := ctx.Run("make", "install", "DESTDIR="+ctx.Output()); err != nil {
+		return err
+	}
+	return nil
+}
+
+var _ build.Pkg = (*MPFRPkg)(nil)

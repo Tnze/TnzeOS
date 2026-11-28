@@ -25,7 +25,7 @@ type GMPPkg struct {
 	CC       build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
 	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
 	Make     build.Pkg `dep-type:"build" dep-name:"make"`
-	LibC     build.Pkg `dep-type:"runtime"`
+	LibC     build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }
 
 // Descriptor implements [build.Pkg].

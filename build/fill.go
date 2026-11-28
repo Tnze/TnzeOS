@@ -1,0 +1,141 @@
+package build
+
+import (
+	"fmt"
+	"reflect"
+	"strings"
+)
+
+// Provide looks up a package by name from a provider struct.
+//
+// A provider is a struct (or pointer to a struct) whose fields hold build.Pkg
+// values, either as interface fields or as concrete types implementing Pkg on
+// a pointer receiver. Provide matches name against each package's
+// [PkgDesc.Name]. Zero-valued entries simply never match.
+func Provide(provider any, name string) (Pkg, bool) {
+	v := reflect.ValueOf(provider)
+	if !v.IsValid() {
+		return nil, false
+	}
+	if v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return nil, false
+		}
+		v = v.Elem()
+	}
+	if v.Kind() != reflect.Struct {
+		return nil, false
+	}
+
+	t := v.Type()
+	for i := 0; i < t.NumField(); i++ {
+		pkg, ok := pkgOfField(v.Field(i))
+		if !ok {
+			continue
+		}
+		if pkg.Descriptor().Name == name {
+			return pkg, true
+		}
+	}
+	return nil, false
+}
+
+// Fill fills the dependency fields of target with packages from providers.
+//
+// target must be a pointer to a package struct. For every build.Pkg field
+// that carries a `dep-name` tag, Fill resolves the tag against the providers
+// and assigns the result. A `dep-name` may list multiple alternatives
+// separated by '|', in which case the first one that can be resolved wins.
+// Fields that already hold a value are left untouched.
+//
+// Each provider is a struct (or pointer to struct) holding packages; see
+// [Provide].
+func Fill(target any, providers ...any) error {
+	v := reflect.ValueOf(target)
+	if v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return fmt.Errorf("build.Fill: nil target")
+		}
+		v = v.Elem()
+	}
+	if v.Kind() != reflect.Struct {
+		return fmt.Errorf("build.Fill: target must be a struct or a pointer to a struct")
+	}
+
+	pkgType := reflect.TypeOf((*Pkg)(nil)).Elem()
+	t := v.Type()
+
+fields:
+	for i := 0; i < t.NumField(); i++ {
+		field := t.Field(i)
+
+		depType := field.Tag.Get("dep-type")
+		if depType == "" || depType == "source" {
+			continue
+		}
+		if field.Type != pkgType {
+			continue
+		}
+
+		names := field.Tag.Get("dep-name")
+		if names == "" {
+			continue
+		}
+
+		val := v.Field(i)
+		if !val.CanSet() || !val.IsNil() {
+			continue
+		}
+
+		for _, name := range strings.Split(names, "|") {
+			name = strings.TrimSpace(name)
+			for _, provider := range providers {
+				if pkg, ok := Provide(provider, name); ok {
+					val.Set(reflect.ValueOf(pkg))
+					continue fields
+				}
+			}
+		}
+
+		return fmt.Errorf("build.Fill: cannot resolve dependency %q for field %s", names, field.Name)
+	}
+
+	return nil
+}
+
+// pkgOfField extracts a build.Pkg from a struct field.
+func pkgOfField(fv reflect.Value) (Pkg, bool) {
+	// Interface fields (such as build.Pkg) hold the package directly.
+	if fv.Kind() == reflect.Interface {
+		if fv.IsNil() {
+			return nil, false
+		}
+		pkg, ok := fv.Interface().(Pkg)
+		if !ok || isNilPkg(pkg) {
+			return nil, false
+		}
+		return pkg, true
+	}
+
+	// Concrete fields (such as prebuilt.PrebuiltPkg) usually implement Pkg
+	// through a pointer receiver, so take the address of the field.
+	if fv.CanAddr() {
+		if pkg, ok := fv.Addr().Interface().(Pkg); ok {
+			return pkg, true
+		}
+	}
+
+	// Concrete fields implementing Pkg directly.
+	if fv.CanInterface() {
+		if pkg, ok := fv.Interface().(Pkg); ok {
+			return pkg, true
+		}
+	}
+
+	return nil, false
+}
+
+func isNilPkg(pkg Pkg) bool {
+	v := reflect.ValueOf(pkg)
+	return v.Kind() == reflect.Pointer && v.IsNil()
+}

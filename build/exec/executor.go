@@ -347,6 +347,12 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 		// "--symlink", "/usr/lib64", "/lib64",
 	)
 
+	// Expose the JobServer fifo to the container. This must come after the
+	// /tmp tmpfs is mounted, otherwise the fifo would be hidden by it.
+	if j := b.executor.j; j != nil {
+		args = append(args, "--bind", j.path, j.path)
+	}
+
 	for _, symlink := range b.symlinks {
 		args = append(args, "--symlink", symlink[0], symlink[1])
 	}

@@ -14,7 +14,11 @@ func main() {
 	slog.SetLogLoggerLevel(slog.LevelDebug)
 
 	prebuilts := prebuiltPkgs()
-	toolchain := toolcahinPkgs(&prebuilts)
+	toolchain, err := toolcahinPkgs(&prebuilts)
+	if err != nil {
+		slog.Error("Failed to prepare toolchain packages", "err", err)
+		os.Exit(1)
+	}
 
 	j, _ := exec.NewJobServer()
 	for i := 0; i < runtime.NumCPU(); i++ {
@@ -22,10 +26,10 @@ func main() {
 	}
 
 	executor := exec.NewBubbleWrapExecutor(j, "target")
-	targetPkg := toolchain.GMP
+	targetPkg := toolchain.GCC
 
 	slog.Info("Start building pkg", "name", targetPkg.Descriptor().Name)
-	err := executor.Build(context.Background(), targetPkg)
+	err = executor.Build(context.Background(), targetPkg)
 	if err != nil {
 		slog.Error("Failed to evaluate task", "err", err)
 		os.Exit(1)
