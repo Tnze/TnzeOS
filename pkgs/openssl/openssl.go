@@ -17,9 +17,6 @@ var configureArgs = []string{
 	"--prefix=/usr",
 	"--openssldir=/etc/ssl",
 	"--libdir=lib",
-	"shared",
-	"no-tests",
-	"no-docs",
 }
 
 // OpenSSLPkg builds OpenSSL for the host platform. The _ssl and _hashlib

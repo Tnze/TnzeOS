@@ -17,9 +17,6 @@ var configureArgs = []string{
 	"-des",
 	"-Dprefix=/usr",
 	"-Dcc=gcc",
-	"-Dman1dir=none",
-	"-Dman3dir=none",
-	"-Dusenm=false",
 }
 
 // PerlPkg builds Perl for the host platform. It is needed to run OpenSSL's

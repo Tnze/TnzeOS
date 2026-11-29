@@ -13,14 +13,16 @@ const Version = "8.3"
 // https://ftp.gnu.org/gnu/readline/readline-8.3.tar.gz
 
 // configureArgs are the flags for ./configure.
+//
+// --with-curses makes configure use the ncurses library it finds on the system.
+// --with-shared-termcap-library links libreadline.so itself against it; the
+// upstream default is to leave the termcap symbols undefined, but CPython only
+// links against -lreadline.
 var configureArgs = []string{
 	"--prefix=/usr",
 	"--with-curses",
+	"--with-shared-termcap-library",
 }
-
-// shlibLibs makes libreadline.so link its termcap dependencies itself. CPython
-// only links against -lreadline and expects the shared library to be complete.
-const shlibLibs = "-lcurses"
 
 // ReadlinePkg builds GNU readline for the host platform.
 type ReadlinePkg struct {
@@ -54,7 +56,7 @@ func (r *ReadlinePkg) Descriptor() *build.PkgDesc {
 		name = "readline"
 	}
 	desc := build.Descriptor(name, r.Source.Version, build.CategoryDefault, r)
-	desc.Config = strings.Join(configureArgs, " ") + " SHLIB_LIBS=" + shlibLibs
+	desc.Config = strings.Join(configureArgs, " ")
 	return desc
 }
 
@@ -72,10 +74,10 @@ func (r *ReadlinePkg) Evaluate(ctx build.BuildContext) error {
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make", "SHLIB_LIBS="+shlibLibs); err != nil {
+	if err := ctx.Run("make"); err != nil {
 		return err
 	}
-	return ctx.Run("make", "install", "SHLIB_LIBS="+shlibLibs, "DESTDIR="+ctx.Output())
+	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*ReadlinePkg)(nil)
