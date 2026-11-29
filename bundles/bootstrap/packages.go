@@ -15,13 +15,19 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gmp"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/mpc"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/mpfr"
+	"github.com/Tnze/TnzeOS/pkgs/jinja2"
 	"github.com/Tnze/TnzeOS/pkgs/linux"
+	"github.com/Tnze/TnzeOS/pkgs/markupsafe"
+	"github.com/Tnze/TnzeOS/pkgs/meson"
+	"github.com/Tnze/TnzeOS/pkgs/ninja"
 	"github.com/Tnze/TnzeOS/pkgs/openssl"
 	"github.com/Tnze/TnzeOS/pkgs/perl"
+	"github.com/Tnze/TnzeOS/pkgs/pkgconf"
 	"github.com/Tnze/TnzeOS/pkgs/python"
 	"github.com/Tnze/TnzeOS/pkgs/readline"
 	"github.com/Tnze/TnzeOS/pkgs/rsync"
 	"github.com/Tnze/TnzeOS/pkgs/source"
+	"github.com/Tnze/TnzeOS/pkgs/systemd"
 	"github.com/Tnze/TnzeOS/pkgs/zlib"
 	"github.com/Tnze/TnzeOS/pkgs/zstd"
 )
@@ -42,6 +48,14 @@ type publication struct {
 type Packages struct {
 	// Rsync is an internal build tool for linux-headers and is not published.
 	Rsync *rsync.RsyncPkg `pkg-name:"rsync" pkg-ver:"3.5.2" pkg-src:"dl/rsync-3.5.2.tar.gz"`
+
+	// Build tools for systemd. These are internal and are not published.
+	Gperf      *gnu.AutoconfPkg          `pkg-name:"gperf" pkg-ver:"3.3" pkg-src:"dl/gperf-3.3.tar.gz"`
+	Meson      *meson.MesonPkg           `pkg-name:"meson" pkg-ver:"1.12.1" pkg-src:"dl/meson-1.12.1.tar.gz"`
+	Ninja      *ninja.NinjaPkg           `pkg-name:"ninja" pkg-ver:"1.13.2" pkg-src:"dl/ninja-1.13.2.tar.gz"`
+	MarkupSafe *markupsafe.MarkupSafePkg `pkg-name:"markupsafe" pkg-ver:"3.0.4" pkg-src:"dl/markupsafe-3.0.4.tar.gz"`
+	Jinja2     *jinja2.Jinja2Pkg         `pkg-name:"jinja2" pkg-ver:"3.1.6" pkg-src:"dl/jinja2-3.1.6.tar.gz"`
+	PkgConf    *pkgconf.PkgconfPkg       `pkg-name:"pkgconf" pkg-ver:"3.0.11" pkg-src:"dl/pkgconf-3.0.11.tar.xz"`
 
 	LinuxHeaders *linux.HeaderPkg      `pkg-name:"linux" pkg-ver:"7.3.1" pkg-src:"dl/linux-7.3.1.tar.xz"`
 	BinUtils     *binutils.BinutilsPkg `pkg-name:"binutils" pkg-ver:"2.47" pkg-src:"dl/binutils-2.47.tar.lz"`
@@ -80,6 +94,8 @@ type Packages struct {
 	OpenSSL   *openssl.OpenSSLPkg   `pkg-name:"openssl" pkg-ver:"4.1.0" pkg-src:"dl/openssl-4.1.0.tar.gz"`
 
 	Python *python.PythonPkg `pkg-name:"python" pkg-ver:"3.15.2" pkg-src:"dl/Python-3.15.2.tar.xz"`
+
+	Systemd *systemd.SystemdPkg `pkg-name:"systemd" pkg-ver:"262.2" pkg-src:"dl/systemd-262.2.tar.gz"`
 }
 
 // newPackages constructs the package list with the options that are not
@@ -92,6 +108,12 @@ func newPackages() *Packages {
 	nls := []string{"--prefix=/usr", "--disable-nls"}
 	p := &Packages{
 		Rsync:        &rsync.RsyncPkg{},
+		Gperf:        configure("--prefix=/usr"),
+		Meson:        &meson.MesonPkg{},
+		Ninja:        &ninja.NinjaPkg{},
+		MarkupSafe:   &markupsafe.MarkupSafePkg{},
+		Jinja2:       &jinja2.Jinja2Pkg{},
+		PkgConf:      &pkgconf.PkgconfPkg{},
 		LinuxHeaders: &linux.HeaderPkg{Arch: "x86"},
 		BinUtils:     &binutils.BinutilsPkg{},
 		GMP:          &gmp.GMPPkg{},
@@ -126,6 +148,7 @@ func newPackages() *Packages {
 		Perl:    &perl.PerlPkg{},
 		OpenSSL: &openssl.OpenSSLPkg{},
 		Python:  &python.PythonPkg{},
+		Systemd: &systemd.SystemdPkg{},
 	}
 
 	// These libraries are new to the bootstrap and have no usable prebuilt
@@ -142,6 +165,7 @@ func newPackages() *Packages {
 	p.Python.GDBM = p.GDBM
 	p.Python.UtilLinux = p.UtilLinux
 	p.Python.OpenSSL = p.OpenSSL
+	p.Systemd.PkgConf = p.PkgConf
 	return p
 }
 
@@ -260,5 +284,6 @@ func (p *Packages) publications(prebuilts *HostPrebuiltPkgs) []publication {
 		{Built: p.Perl, As: &prebuilts.Perl},
 		{Built: p.OpenSSL, As: &prebuilts.OpenSSL},
 		{Built: p.Python, As: &prebuilts.Python},
+		{Built: p.Systemd, As: &prebuilts.Systemd},
 	}
 }

@@ -23,6 +23,8 @@ type HostPrebuiltPkgs struct {
 	LibFFI, NCurses, Readline, SQLite prebuilt.PrebuiltPkg
 	BZip2, Zstd, GDBM, UtilLinux      prebuilt.PrebuiltPkg
 	Perl, OpenSSL                     prebuilt.PrebuiltPkg
+
+	Systemd prebuilt.PrebuiltPkg
 }
 
 func prebuiltPkgs() (pkgs HostPrebuiltPkgs) {
@@ -67,6 +69,16 @@ func prebuiltPkgs() (pkgs HostPrebuiltPkgs) {
 	pkgs.UtilLinux = prebuilt.PrebuiltPkg{Name: "util-linux", Version: "2.42", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
 	pkgs.Perl = prebuilt.PrebuiltPkg{Name: "perl", Version: "5.44.0", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
 	pkgs.OpenSSL = prebuilt.PrebuiltPkg{Name: "openssl", Version: "4.1.0", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
+
+	// The compression and crypto libraries are loaded with dlopen at runtime:
+	// they are optional for booting, but journal compression and signature
+	// verification need them.
+	pkgs.Systemd = prebuilt.PrebuiltPkg{
+		Name: "systemd", Version: "262.2",
+		RuntimeDeps: []build.Pkg{
+			&pkgs.GLibC, &pkgs.ZLib, &pkgs.XZ, &pkgs.Zstd, &pkgs.BZip2, &pkgs.OpenSSL,
+		},
+	}
 
 	pkgs.Python = prebuilt.PrebuiltPkg{
 		Name: "python", Version: "3.15.2",

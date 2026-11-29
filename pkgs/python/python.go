@@ -10,6 +10,10 @@ import (
 
 const Version = "3.15.2"
 
+// SitePackages is where the installed interpreter looks for third-party
+// modules. It is kept in sync with --prefix=/usr and the Python version.
+const SitePackages = "/usr/lib/python3.15/site-packages"
+
 // https://www.python.org/ftp/python/3.15.2/Python-3.15.2.tar.xz
 
 // PythonPkg builds CPython for the host platform.

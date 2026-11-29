@@ -5,6 +5,7 @@ import (
 	"crypto/sha3"
 	"errors"
 	"fmt"
+	"io"
 	"iter"
 	"log/slog"
 	"os"
@@ -26,6 +27,10 @@ type BubbleWrapExecutor struct {
 
 	cache     map[[32]byte]<-chan struct{}
 	cacheLock sync.Mutex
+
+	// merged caches the flattened roots built by [BubbleWrapExecutor.mergedRoot].
+	merged    map[string]struct{}
+	mergeLock sync.Mutex
 }
 
 func NewBubbleWrapExecutor(jobServer *JobServer, target string) *BubbleWrapExecutor {
@@ -34,6 +39,7 @@ func NewBubbleWrapExecutor(jobServer *JobServer, target string) *BubbleWrapExecu
 		logger:    slog.Default(),
 		targetDir: target,
 		cache:     make(map[[32]byte]<-chan struct{}),
+		merged:    make(map[string]struct{}),
 	}
 }
 
@@ -346,11 +352,19 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 		return errors.New("invalid command")
 	}
 
-	if len(b.hostPkgs) > 0 {
-		for _, path := range b.hostPkgs {
-			args = append(args, "--overlay-src", path)
+	// bwrap passes every --overlay-src as part of the lowerdir= mount option,
+	// which the kernel limits to a single page. Flatten the layers into one
+	// cached directory instead of passing one argument per package.
+	switch len(b.hostPkgs) {
+	case 0:
+	case 1:
+		args = append(args, "--overlay-src", b.hostPkgs[0], "--tmp-overlay", "/")
+	default:
+		merged, err := b.executor.mergedRoot(b.hostPkgs)
+		if err != nil {
+			return fmt.Errorf("failed to merge host packages: %w", err)
 		}
-		args = append(args, "--tmp-overlay", "/")
+		args = append(args, "--overlay-src", merged, "--tmp-overlay", "/")
 	}
 
 	args = append(args,
@@ -377,10 +391,11 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 	case 1:
 		args = append(args, "--ro-bind", b.targetPkgs[0], b.sysroot)
 	default:
-		for _, path := range b.targetPkgs {
-			args = append(args, "--overlay-src", path)
+		merged, err := b.executor.mergedRoot(b.targetPkgs)
+		if err != nil {
+			return fmt.Errorf("failed to merge target packages: %w", err)
 		}
-		args = append(args, "--ro-overlay", b.sysroot)
+		args = append(args, "--ro-bind", merged, b.sysroot)
 	}
 
 	args = append(args, "--bind", b.outputDirHost, b.output)
@@ -438,6 +453,143 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 }
 
 var _ build.BuildContext = (*bubbleWrapContext)(nil)
+
+// mergedRoot returns a directory, relative to the executor's target dir, that
+// contains the union of the given package trees.
+//
+// The trees are merged in the order given, with later entries taking
+// precedence, which matches the priority bwrap gives to multiple
+// --overlay-src arguments. The result is cached under ${TARGET}/merged, keyed by
+// the ordered list of inputs, so it is built once per dependency set.
+//
+// The merged directory only hardlinks the package files; builds still run on an
+// overlay of it, so writes are copied up and the packages stay untouched.
+func (b *BubbleWrapExecutor) mergedRoot(pkgs []string) (string, error) {
+	h := sha3.New256()
+	for _, pkg := range pkgs {
+		h.Write([]byte(pkg))
+		h.Write([]byte{0})
+	}
+
+	name := fmt.Sprintf("%x", h.Sum(nil))
+	rel := filepath.Join("merged", name)
+
+	b.mergeLock.Lock()
+	defer b.mergeLock.Unlock()
+
+	if _, ok := b.merged[name]; ok {
+		return rel, nil
+	}
+
+	dir := filepath.Join(b.targetDir, rel)
+	if _, err := os.Stat(dir); err == nil {
+		b.merged[name] = struct{}{}
+		return rel, nil
+	}
+
+	b.logger.Debug("Merging package trees", "path", dir, "pkgs", len(pkgs))
+	tmp := dir + ".tmp"
+	if err := os.RemoveAll(tmp); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(tmp, 0o755); err != nil {
+		return "", err
+	}
+	for _, pkg := range pkgs {
+		if err := mergeTree(tmp, filepath.Join(b.targetDir, pkg)); err != nil {
+			return "", fmt.Errorf("merge %s: %w", pkg, err)
+		}
+	}
+	if err := os.Rename(tmp, dir); err != nil {
+		return "", err
+	}
+
+	b.merged[name] = struct{}{}
+	return rel, nil
+}
+
+// mergeTree merges src into dst, with entries from src taking precedence over
+// existing entries in dst.
+func mergeTree(dst, src string) error {
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		srcPath := filepath.Join(src, entry.Name())
+		dstPath := filepath.Join(dst, entry.Name())
+
+		srcInfo, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		dstInfo, err := os.Lstat(dstPath)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+		case err != nil:
+			return err
+		case dstInfo.IsDir() && srcInfo.IsDir():
+			if err := mergeTree(dstPath, srcPath); err != nil {
+				return err
+			}
+			continue
+		default:
+			if err := os.RemoveAll(dstPath); err != nil {
+				return err
+			}
+		}
+
+		if err := linkEntry(dstPath, srcPath, srcInfo); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// linkEntry recreates srcPath at dstPath, sharing file contents with a hardlink
+// when the filesystem allows it.
+func linkEntry(dstPath, srcPath string, info os.FileInfo) error {
+	switch mode := info.Mode(); {
+	case mode.IsDir():
+		if err := os.MkdirAll(dstPath, mode.Perm()|0o700); err != nil {
+			return err
+		}
+		return mergeTree(dstPath, srcPath)
+	case mode&os.ModeSymlink != 0:
+		target, err := os.Readlink(srcPath)
+		if err != nil {
+			return err
+		}
+		return os.Symlink(target, dstPath)
+	case mode.IsRegular():
+		if err := os.Link(srcPath, dstPath); err == nil {
+			return nil
+		}
+		return copyFile(dstPath, srcPath, mode)
+	default:
+		// Device nodes, fifos and sockets cannot be recreated by an
+		// unprivileged process; skip them.
+		return nil
+	}
+}
+
+func copyFile(dstPath, srcPath string, mode os.FileMode) error {
+	src, err := os.Open(srcPath)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+
+	dst, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode.Perm())
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		dst.Close()
+		return err
+	}
+	return dst.Close()
+}
 
 // cleanupDir make sure a directory is created and empty.
 func cleanupDir(path string) error {
