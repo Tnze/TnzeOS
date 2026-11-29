@@ -13,20 +13,7 @@ const Version = "3.5.2"
 // kernel's headers_install) to copy files.
 type RsyncPkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
-
-	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	Sed       build.Pkg `dep-type:"build" dep-name:"sed"`
-	Grep      build.Pkg `dep-type:"build" dep-name:"grep"`
-	Awk       build.Pkg `dep-type:"build" dep-name:"gawk|awk"`
-	M4        build.Pkg `dep-type:"build" dep-name:"m4"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	Tar       build.Pkg `dep-type:"build" dep-name:"tar"`
-
-	CC       build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
-	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
-	Make     build.Pkg `dep-type:"build" dep-name:"make"`
+	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
 }
 
 // Descriptor implements [build.Pkg].

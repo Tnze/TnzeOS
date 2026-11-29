@@ -20,20 +20,7 @@ const (
 // GCCPkg builds a native GCC.
 type GCCPkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
-
-	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	Sed       build.Pkg `dep-type:"build" dep-name:"sed"`
-	Grep      build.Pkg `dep-type:"build" dep-name:"grep"`
-	Awk       build.Pkg `dep-type:"build" dep-name:"gawk|awk"`
-	M4        build.Pkg `dep-type:"build" dep-name:"m4"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	Tar       build.Pkg `dep-type:"build" dep-name:"tar"`
-
-	CC       build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
-	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
-	Make     build.Pkg `dep-type:"build" dep-name:"make"`
+	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
 
 	LibC         build.Pkg `dep-type:"sysroot,runtime" dep-name:"glibc|musl"`
 	LinuxHeaders build.Pkg `dep-type:"sysroot" dep-name:"linux-headers"`
@@ -73,21 +60,7 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 // It is used to bootstrap the target glibc.
 type GCCInitialPkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
-
-	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	Sed       build.Pkg `dep-type:"build" dep-name:"sed"`
-	Grep      build.Pkg `dep-type:"build" dep-name:"grep"`
-	Awk       build.Pkg `dep-type:"build" dep-name:"gawk|awk"`
-	M4        build.Pkg `dep-type:"build" dep-name:"m4"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	Tar       build.Pkg `dep-type:"build" dep-name:"tar"`
-
-	// CC and BinUtils are host tools that build the compiler itself.
-	CC       build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
-	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
-	Make     build.Pkg `dep-type:"build" dep-name:"make"`
+	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
 
 	// TargetBinUtils provides the target assembler and linker.
 	TargetBinUtils build.Pkg `dep-type:"build"`
@@ -157,20 +130,7 @@ func (g *GCCInitialPkg) Evaluate(ctx build.BuildContext) error {
 // libc provided in the sysroot.
 type GCCTargetPkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
-
-	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	Sed       build.Pkg `dep-type:"build" dep-name:"sed"`
-	Grep      build.Pkg `dep-type:"build" dep-name:"grep"`
-	Awk       build.Pkg `dep-type:"build" dep-name:"gawk|awk"`
-	M4        build.Pkg `dep-type:"build" dep-name:"m4"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	Tar       build.Pkg `dep-type:"build" dep-name:"tar"`
-
-	CC       build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
-	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
-	Make     build.Pkg `dep-type:"build" dep-name:"make"`
+	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
 
 	TargetBinUtils build.Pkg `dep-type:"build"`
 	LibC           build.Pkg `dep-type:"sysroot"`

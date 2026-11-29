@@ -21,25 +21,10 @@ const Version = "3.15.2"
 // extension modules load their shared libraries at runtime.
 type PythonPkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
+	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
 
-	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	Sed       build.Pkg `dep-type:"build" dep-name:"sed"`
-	Grep      build.Pkg `dep-type:"build" dep-name:"grep"`
-	Awk       build.Pkg `dep-type:"build" dep-name:"gawk|awk"`
-	M4        build.Pkg `dep-type:"build" dep-name:"m4"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	Tar       build.Pkg `dep-type:"build" dep-name:"tar"`
-
-	CC       build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
-	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
-	Make     build.Pkg `dep-type:"build" dep-name:"make"`
-
-	LibC         build.Pkg `dep-type:"sysroot,runtime" dep-name:"glibc|musl"`
-	LinuxHeaders build.Pkg `dep-type:"sysroot" dep-name:"linux-headers"`
-	ZLib         build.Pkg `dep-type:"build,runtime" dep-name:"zlib"`
-	XZ           build.Pkg `dep-type:"build,runtime" dep-name:"xz"`
+	ZLib build.Pkg `dep-type:"build,runtime" dep-name:"zlib"`
+	XZ   build.Pkg `dep-type:"build,runtime" dep-name:"xz"`
 
 	// Optional extension modules and the libraries they need at build time and
 	// at runtime (the shared modules link against them by soname).

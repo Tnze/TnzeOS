@@ -97,8 +97,8 @@ type MyPackage struct {
 
 `build.Descriptor` reflects over these tags and produces a `PkgDesc`.
 `build.Fill` resolves the `dep-name` tags against one or more providers. A
-provider is a struct whose fields hold packages; `bundles/bootstrap` uses this
-to fill its package list from a prebuilt host toolchain.
+provider is a struct whose fields hold packages; `bundles/common` uses this to
+fill its package list from a prebuilt host toolchain.
 
 The `PkgDesc` is the identity of a package. Its name, version, category,
 configuration and full dependency tree are hashed, so two packages with the
@@ -159,3 +159,12 @@ order given, so a later member overrides files from an earlier one just as a
 higher overlay layer would. This is deliberately manual: only bundle packages
 where the layer count is a real problem, because a bundle hides its members
 from consumers and makes rebuilds coarser.
+
+The predefined bundles live in `./bundles` as ordinary library packages; the
+executables that run them live in `./cmd`. `bundles/common` defines the
+prebuilt host package set and the `base` bundle, which merges the basic build
+tools into one layer. Packages depend on it with:
+
+```go
+Base build.Pkg `dep-type:"build" dep-name:"base"`
+```

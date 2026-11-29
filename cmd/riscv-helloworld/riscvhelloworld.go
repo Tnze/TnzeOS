@@ -1,15 +1,10 @@
-// Build a riscv64 cross toolchain and a minimal riscv64 target environment.
 package main
 
 import (
-	"context"
-	"log/slog"
-	"os"
 	"path/filepath"
-	"runtime"
 
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/build/exec"
+	"github.com/Tnze/TnzeOS/bundles/common"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/bash"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/coreutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gcc"
@@ -22,11 +17,10 @@ const (
 	buildTriplet  = "x86_64-pc-linux-gnu"
 )
 
-func main() {
-	slog.SetLogLoggerLevel(slog.LevelInfo)
-
-	prebuilts := prebuiltPkgs()
-	providers := []any{&prebuilts}
+// newRISCVHelloWorld builds a riscv64 cross toolchain and a minimal riscv64
+// target rootfs.
+func newRISCVHelloWorld(prebuilts *common.HostPrebuiltPkgs) (build.Pkg, error) {
+	providers := []any{prebuilts}
 
 	// Cross toolchain: binutils -> headers -> gcc-initial -> glibc -> gcc.
 	toolchain, err := gcc.NewCrossToolchain(gcc.CrossToolchainOptions{
@@ -41,8 +35,7 @@ func main() {
 		Rsync:      sourcePkg("rsync", "3.5.2", "dl/rsync-3.5.2.tar.gz"),
 	})
 	if err != nil {
-		slog.Error("Failed to prepare cross toolchain packages", "err", err)
-		os.Exit(1)
+		return nil, err
 	}
 
 	// Build a few target programs with the cross compiler.
@@ -50,8 +43,7 @@ func main() {
 	bashSrc := sourcePkg("bash", "5.3", "dl/bash-5.3.tar.gz")
 	for _, src := range []*source.SourcePkg{coreutilsSrc, bashSrc} {
 		if err := build.Fill(src, providers...); err != nil {
-			slog.Error("Failed to fill source package", "name", src.Name, "err", err)
-			os.Exit(1)
+			return nil, err
 		}
 	}
 
@@ -65,8 +57,7 @@ func main() {
 		KernelHeaders:  toolchain.Headers,
 	}
 	if err := build.Fill(targetCoreutils, providers...); err != nil {
-		slog.Error("Failed to prepare coreutils package", "err", err)
-		os.Exit(1)
+		return nil, err
 	}
 
 	targetBash := &bash.BashPkg{
@@ -79,8 +70,7 @@ func main() {
 		KernelHeaders:  toolchain.Headers,
 	}
 	if err := build.Fill(targetBash, providers...); err != nil {
-		slog.Error("Failed to prepare bash package", "err", err)
-		os.Exit(1)
+		return nil, err
 	}
 
 	hello := &HelloPkg{
@@ -91,11 +81,9 @@ func main() {
 		KernelHeaders:  toolchain.Headers,
 	}
 	if err := build.Fill(hello, providers...); err != nil {
-		slog.Error("Failed to prepare hello package", "err", err)
-		os.Exit(1)
+		return nil, err
 	}
 
-	// Compose the built target packages into a single root filesystem.
 	rootfs := &RootfsPkg{
 		LibC:            toolchain.GLibC,
 		TargetCoreUtils: targetCoreutils,
@@ -103,26 +91,9 @@ func main() {
 		Hello:           hello,
 	}
 	if err := build.Fill(rootfs, providers...); err != nil {
-		slog.Error("Failed to prepare rootfs package", "err", err)
-		os.Exit(1)
+		return nil, err
 	}
-
-	j, err := exec.NewJobServer()
-	if err != nil {
-		slog.Error("Failed to create job server", "err", err)
-		os.Exit(1)
-	}
-	for i := 0; i < runtime.NumCPU(); i++ {
-		j.Increase('+')
-	}
-
-	executor := exec.NewBubbleWrapExecutor(j, "target")
-
-	slog.Info("Start building pkg", "name", rootfs.Descriptor().Name)
-	if err := executor.Build(context.Background(), rootfs); err != nil {
-		slog.Error("Failed to evaluate task", "err", err)
-		os.Exit(1)
-	}
+	return rootfs, nil
 }
 
 func sourcePkg(name, version, path string) *source.SourcePkg {
@@ -133,11 +104,7 @@ func sourcePkg(name, version, path string) *source.SourcePkg {
 
 // HelloPkg cross compiles a small test program for the target.
 type HelloPkg struct {
-	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	// HostMPC provides the host GMP/MPFR/MPC libraries needed by the cross
-	// compiler's cc1 at runtime.
-	HostMPC build.Pkg `dep-type:"build" dep-name:"mpc"`
+	Base build.Pkg `dep-type:"build" dep-name:"base"`
 
 	CC             build.Pkg `dep-type:"build"`
 	TargetBinUtils build.Pkg `dep-type:"build"`
@@ -178,8 +145,7 @@ var _ build.Pkg = (*HelloPkg)(nil)
 
 // RootfsPkg merges the target runtime packages into one root directory.
 type RootfsPkg struct {
-	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	Base build.Pkg `dep-type:"build" dep-name:"base"`
 
 	// These are the packages that make up the final target system.
 	LibC            build.Pkg `dep-type:"runtime"`

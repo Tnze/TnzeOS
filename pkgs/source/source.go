@@ -5,13 +5,8 @@ import "github.com/Tnze/TnzeOS/build"
 type SourcePkg struct {
 	Name, Version, Path string
 
-	// Required
-	Tar build.Pkg `dep-type:"build" dep-name:"tar"`
-
-	// Optional
-	GZip build.Pkg `dep-type:"build" dep-name:"gzip"`
-	LZip build.Pkg `dep-type:"build" dep-name:"lzip"`
-	XZ   build.Pkg `dep-type:"build" dep-name:"xz"`
+	// Base provides the extraction tools (tar, gzip, lzip, xz).
+	Base build.Pkg `dep-type:"build" dep-name:"base"`
 }
 
 // Descriptor implements [build.Pkg].

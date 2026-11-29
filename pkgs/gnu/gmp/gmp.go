@@ -14,18 +14,7 @@ var download = fmt.Sprintf("https://gmplib.org/download/gmp/gmp-%s.tar.xz", Vers
 
 type GMPPkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
-
-	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	Sed       build.Pkg `dep-type:"build" dep-name:"sed"`
-	Grep      build.Pkg `dep-type:"build" dep-name:"grep"`
-	Awk       build.Pkg `dep-type:"build" dep-name:"gawk|awk"`
-	M4        build.Pkg `dep-type:"build" dep-name:"m4"`
-
-	CC       build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
-	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
-	Make     build.Pkg `dep-type:"build" dep-name:"make"`
-	LibC     build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
 }
 
 // Descriptor implements [build.Pkg].

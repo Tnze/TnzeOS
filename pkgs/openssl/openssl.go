@@ -23,24 +23,7 @@ var configureArgs = []string{
 // extension modules of Python link against it.
 type OpenSSLPkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
-
-	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	Sed       build.Pkg `dep-type:"build" dep-name:"sed"`
-	Grep      build.Pkg `dep-type:"build" dep-name:"grep"`
-	Awk       build.Pkg `dep-type:"build" dep-name:"gawk|awk"`
-	M4        build.Pkg `dep-type:"build" dep-name:"m4"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	Tar       build.Pkg `dep-type:"build" dep-name:"tar"`
-
-	CC       build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
-	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
-	Make     build.Pkg `dep-type:"build" dep-name:"make"`
-
-	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
-	// Perl runs OpenSSL's Configure script.
-	Perl build.Pkg `dep-type:"build" dep-name:"perl"`
+	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
 
 	Name string
 }

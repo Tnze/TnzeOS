@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/pkgs/autoconf"
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
@@ -11,28 +12,32 @@ const Version = "9.12"
 
 // https://ftp.gnu.org/gnu/coreutils/coreutils-9.12.tar.xz
 
+// HostPkg builds GNU coreutils for the host platform.
+type HostPkg struct {
+	Source *source.SourcePkg `dep-type:"input"`
+	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+}
+
+var hostConfigureArgs = []string{"--prefix=/usr", "--disable-nls"}
+
+// Descriptor implements [build.Pkg].
+func (c *HostPkg) Descriptor() *build.PkgDesc {
+	desc := build.Descriptor("coreutils", c.Source.Version, build.CategoryDefault, c)
+	desc.Config = autoconf.Config(hostConfigureArgs, nil)
+	return desc
+}
+
+// Evaluate implements [build.Pkg].
+func (c *HostPkg) Evaluate(ctx build.BuildContext) error {
+	return autoconf.Build(ctx, c.Source, hostConfigureArgs, nil)
+}
+
+var _ build.Pkg = (*HostPkg)(nil)
+
 // CoreutilsPkg builds GNU coreutils for the target platform.
 type CoreutilsPkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
-
-	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	Sed       build.Pkg `dep-type:"build" dep-name:"sed"`
-	Grep      build.Pkg `dep-type:"build" dep-name:"grep"`
-	Awk       build.Pkg `dep-type:"build" dep-name:"gawk|awk"`
-	M4        build.Pkg `dep-type:"build" dep-name:"m4"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	Tar       build.Pkg `dep-type:"build" dep-name:"tar"`
-
-	// HostCC compiles the build-time helpers (BUILD_CC) when cross compiling.
-	HostCC build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
-	// HostBinUtils provides the host assembler/linker for HostCC.
-	HostBinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
-	// HostMPC provides the host GMP/MPFR/MPC libraries needed by the cross
-	// compiler's cc1 at runtime.
-	HostMPC build.Pkg `dep-type:"build" dep-name:"mpc"`
-	Make    build.Pkg `dep-type:"build" dep-name:"make"`
+	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
 
 	// CC is the (cross) compiler that produces the target binaries.
 	CC build.Pkg `dep-type:"build"`

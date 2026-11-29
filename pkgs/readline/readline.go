@@ -27,22 +27,8 @@ var configureArgs = []string{
 // ReadlinePkg builds GNU readline for the host platform.
 type ReadlinePkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
+	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
 
-	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	Sed       build.Pkg `dep-type:"build" dep-name:"sed"`
-	Grep      build.Pkg `dep-type:"build" dep-name:"grep"`
-	Awk       build.Pkg `dep-type:"build" dep-name:"gawk|awk"`
-	M4        build.Pkg `dep-type:"build" dep-name:"m4"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	Tar       build.Pkg `dep-type:"build" dep-name:"tar"`
-
-	CC       build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
-	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
-	Make     build.Pkg `dep-type:"build" dep-name:"make"`
-
-	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 	// NCurses provides the termcap functions used by readline.
 	NCurses build.Pkg `dep-type:"build,runtime" dep-name:"ncurses"`
 

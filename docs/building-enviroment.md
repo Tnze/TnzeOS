@@ -56,3 +56,8 @@ executor 为每个依赖生成一个 `--overlay-src`。systemd 这类依赖很�
 `build/bundle.Bundle` 可以把一组软件包及其运行时闭包合并成一个输出目录，
 executor 只会看到这一个普通包。哪些包需要合并由 Go 代码手工决定，不会自动
 进行；参见 [DESIGN.md](../DESIGN.md) 的 “Bundling overlay layers” 一节。
+
+基础的 host 工具已经由 `bundles/common` 的 `base` bundle 合并。软件包通过
+`Base build.Pkg \`dep-type:"build" dep-name:"base"\`` 声明它，即可用单个
+overlay 层获得完整的构建环境。预定义的 bundle 位于 `./bundles`，可执行入口
+位于 `./cmd`。

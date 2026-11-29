@@ -14,27 +14,7 @@ const Version = "5.3"
 // BashPkg builds GNU bash for the target platform.
 type BashPkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
-
-	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	Sed       build.Pkg `dep-type:"build" dep-name:"sed"`
-	Grep      build.Pkg `dep-type:"build" dep-name:"grep"`
-	Awk       build.Pkg `dep-type:"build" dep-name:"gawk|awk"`
-	M4        build.Pkg `dep-type:"build" dep-name:"m4"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	Tar       build.Pkg `dep-type:"build" dep-name:"tar"`
-	Bison     build.Pkg `dep-type:"build" dep-name:"bison"`
-
-	// HostCC compiles the build-time helpers (CC_FOR_BUILD) and is also the
-	// fallback compiler when not cross compiling.
-	HostCC build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
-	// HostBinUtils provides the host assembler/linker for HostCC.
-	HostBinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
-	// HostMPC provides the host GMP/MPFR/MPC libraries needed by the cross
-	// compiler's cc1 at runtime.
-	HostMPC build.Pkg `dep-type:"build" dep-name:"mpc"`
-	Make    build.Pkg `dep-type:"build" dep-name:"make"`
+	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
 
 	// CC is the (cross) compiler that produces the target binaries.
 	CC build.Pkg `dep-type:"build"`

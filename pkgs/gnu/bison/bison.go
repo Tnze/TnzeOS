@@ -1,16 +1,33 @@
 package bison
 
-import "github.com/Tnze/TnzeOS/build"
+import (
+	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/pkgs/autoconf"
+	"github.com/Tnze/TnzeOS/pkgs/source"
+)
 
-// https://ftp.gnu.org/gnu/bison/bison-3.8.tar.xz
+const Version = "3.8"
 
-func NewBisonPkg(
-	host *build.HostBuilder,
-	hostCC, hostMake build.Pkg,
-	source build.Pkg,
-) build.Pkg {
-	pkg := build.NewGNUPkg("bison", host, source)
-	pkg.AddHostDeps(hostCC, hostMake)
-	pkg.AddExtraConfigArgs("--prefix=/usr", "--with-sysroot=/sysroot")
-	return pkg
+// https://ftp.gnu.org/gnu/bison/bison-3.8.tar.lz
+
+var configureArgs = []string{"--prefix=/usr", "--disable-nls"}
+
+// BisonPkg builds GNU bison for the host platform.
+type BisonPkg struct {
+	Source *source.SourcePkg `dep-type:"input"`
+	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
 }
+
+// Descriptor implements [build.Pkg].
+func (p *BisonPkg) Descriptor() *build.PkgDesc {
+	desc := build.Descriptor("bison", p.Source.Version, build.CategoryDefault, p)
+	desc.Config = autoconf.Config(configureArgs, nil)
+	return desc
+}
+
+// Evaluate implements [build.Pkg].
+func (p *BisonPkg) Evaluate(ctx build.BuildContext) error {
+	return autoconf.Build(ctx, p.Source, configureArgs, nil)
+}
+
+var _ build.Pkg = (*BisonPkg)(nil)

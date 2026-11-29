@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/pkgs/autoconf"
 )
 
 // Item pairs a package built from source with the prebuilt identity it is
@@ -23,9 +24,7 @@ type Item struct {
 // but does not mount them. Evaluate exposes each one explicitly with
 // [build.BuildContext.Input].
 type PackPkg struct {
-	Shell build.Pkg `dep-type:"build" dep-name:"bash|sh"`
-	Tar   build.Pkg `dep-type:"build" dep-name:"tar"`
-	GZip  build.Pkg `dep-type:"build" dep-name:"gzip"`
+	Base build.Pkg `dep-type:"build" dep-name:"base"`
 
 	// Packages are the items to pack, in archive order.
 	Packages []Item
@@ -58,8 +57,7 @@ func (t *PackPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (t *PackPkg) Evaluate(ctx build.BuildContext) error {
-	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
-	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
+	autoconf.Setup(ctx)
 
 	archive := filepath.Join(ctx.Output(), t.archiveName()+".tar.gz")
 	args := []string{"czf", archive}

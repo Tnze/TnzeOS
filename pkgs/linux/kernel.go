@@ -19,37 +19,15 @@ import (
 // fill CrossCC and CrossBinUtils with the target compiler and binutils.
 type KernelPkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
+	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
 
-	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	Sed       build.Pkg `dep-type:"build" dep-name:"sed"`
-	Grep      build.Pkg `dep-type:"build" dep-name:"grep"`
-	Awk       build.Pkg `dep-type:"build" dep-name:"gawk|awk"`
-	M4        build.Pkg `dep-type:"build" dep-name:"m4"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	Tar       build.Pkg `dep-type:"build" dep-name:"tar"`
-	// GZip compresses the kernel image on arches whose image target is
-	// compressed, such as x86's bzImage.
-	GZip build.Pkg `dep-type:"build" dep-name:"gzip"`
-	// XZ is used when the kernel is configured with CONFIG_KERNEL_XZ.
-	XZ    build.Pkg `dep-type:"build" dep-name:"xz"`
-	Bison build.Pkg `dep-type:"build" dep-name:"bison"`
 	// Flex and BC generate the Kconfig parser and the time conversion
 	// constants. The kernel source tarball does not ship those generated files.
 	Flex build.Pkg `dep-type:"build" dep-name:"flex"`
 	BC   build.Pkg `dep-type:"build" dep-name:"bc"`
-	Perl build.Pkg `dep-type:"build" dep-name:"perl"`
-
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
-
-	// HostCC and HostBinUtils build the kernel's host-side helpers. In a native
-	// build they also compile and link the kernel itself.
-	HostCC       build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
-	HostBinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
 
 	// CrossCC and CrossBinUtils are the target compiler and binutils used when
-	// Target is set. The kernel still uses HostCC/HostBinUtils for its helpers.
+	// Target is set. The host tools come from the common base bundle.
 	CrossCC       build.Pkg `dep-type:"build"`
 	CrossBinUtils build.Pkg `dep-type:"build"`
 

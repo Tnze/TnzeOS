@@ -13,18 +13,7 @@ const Version = "1.6.0"
 // configure script; the top-level Makefile supports PREFIX and DESTDIR.
 type ZstdPkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
-
-	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	Sed       build.Pkg `dep-type:"build" dep-name:"sed"`
-	Grep      build.Pkg `dep-type:"build" dep-name:"grep"`
-	Awk       build.Pkg `dep-type:"build" dep-name:"gawk|awk"`
-
-	CC       build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
-	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
-	Make     build.Pkg `dep-type:"build" dep-name:"make"`
-
-	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
 
 	Name string
 }

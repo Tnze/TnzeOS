@@ -31,7 +31,9 @@ lib/modules/<release>/
 
 内核源码 tarball 不包含 Kconfig 生成的解析器，也不包含
 `include/generated/timeconst.h`，因此构建环境需要 `flex`、`bison` 和 `bc`。
-`bundles/linuxkernel` 会用 prebuilt 编译器先从源码构建 `flex` 和 `bc`，再构建内核。
+`cmd/linuxkernel` 会用 prebuilt 编译器先从源码构建 `flex` 和 `bc`，再构建内核。
+
+预定义 bundle 位于 `./bundles`，可执行入口位于 `./cmd`。
 
 运行前需要把以下源码 tarball 放到 `${TARGET}/dl`：
 
@@ -45,13 +47,13 @@ bc-1.08.2.tar.gz
 
 ```sh
 # 快速冒烟测试：默认使用 tinyconfig，不构建模块
-go run ./bundles/linuxkernel
+go run ./cmd/linuxkernel
 
 # 构建模块
-go run ./bundles/linuxkernel -modules
+go run ./cmd/linuxkernel -modules
 
 # 使用完整一点的配置
-go run ./bundles/linuxkernel -config defconfig
+go run ./cmd/linuxkernel -config defconfig
 ```
 
 可用参数：

@@ -12,24 +12,10 @@ const Version = "2.44"
 
 type GLibCPkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
+	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
 
-	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	Sed       build.Pkg `dep-type:"build" dep-name:"sed"`
-	Grep      build.Pkg `dep-type:"build" dep-name:"grep"`
-	Awk       build.Pkg `dep-type:"build" dep-name:"gawk|awk"`
-	M4        build.Pkg `dep-type:"build" dep-name:"m4"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	Tar       build.Pkg `dep-type:"build" dep-name:"tar"`
-	GZip      build.Pkg `dep-type:"build" dep-name:"gzip"`
-	Bison     build.Pkg `dep-type:"build" dep-name:"bison"`
-	Python    build.Pkg `dep-type:"build" dep-name:"python"`
-
-	// HostCC and HostBinUtils are the host tools needed to run the build.
-	HostCC       build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
-	HostBinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
-	Make         build.Pkg `dep-type:"build" dep-name:"make"`
+	// Python is used by glibc's build scripts.
+	Python build.Pkg `dep-type:"build" dep-name:"python"`
 
 	// CC is the (cross) compiler that produces the target libc.
 	CC build.Pkg `dep-type:"build"`
