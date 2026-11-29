@@ -141,6 +141,7 @@ func newPackages() *Packages {
 	// Link the packages that are built in this run and have no usable
 	// prebuilt counterpart yet.
 	p.Readline.NCurses = p.NCurses
+	p.GLibC.Python = p.Python
 	p.Python.LibFFI = p.LibFFI
 	p.Python.NCurses = p.NCurses
 	p.Python.Readline = p.Readline
