@@ -12,22 +12,32 @@ const Version = "4.10"
 
 var configureArgs = []string{"--prefix=/usr", "--disable-nls"}
 
-// SedPkg builds GNU sed for the host platform.
+// SedPkg builds GNU sed.
+//
+// The compiler, libc and shell come from the base bundle; Target only selects
+// the triplet. An empty Target builds for the native environment.
 type SedPkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+	Source  *source.SourcePkg `dep-type:"input"`
+	Base    build.Pkg         `dep-type:"build" dep-name:"base"`
+	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
+
+	Target string
+}
+
+func (p *SedPkg) args() []string {
+	return append(append([]string{}, configureArgs...), autoconf.TargetArgs(p.Target)...)
 }
 
 // Descriptor implements [build.Pkg].
 func (p *SedPkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor("sed", p.Source.Version, build.CategoryDefault, p)
-	desc.Config = autoconf.Config(configureArgs, nil)
+	desc.Config = autoconf.Config(p.args(), nil)
 	return desc
 }
 
 // Evaluate implements [build.Pkg].
 func (p *SedPkg) Evaluate(ctx build.BuildContext) error {
-	return autoconf.Build(ctx, p.Source, configureArgs, nil)
+	return autoconf.Build(ctx, p.Source, p.args(), nil)
 }
 
 var _ build.Pkg = (*SedPkg)(nil)

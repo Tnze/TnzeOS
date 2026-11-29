@@ -27,6 +27,20 @@ func Setup(ctx build.BuildContext) {
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 }
 
+// TargetArgs returns the configure arguments that select a cross compiler for
+// target. The compiler comes from the base bundle, so packages only need the
+// triplet. An empty target means a native build and returns nil.
+//
+// The compiler driver name is the GCC convention (<target>-gcc). A base that
+// provides a different driver, such as clang, will replace this helper with a
+// base-provided CC.
+func TargetArgs(target string) []string {
+	if target == "" {
+		return nil
+	}
+	return []string{"--host=" + target, "CC=" + target + "-gcc"}
+}
+
 // Build extracts src and runs its configure script, make and make install.
 //
 // configureArgs are passed after the configure path. makeArgs are passed to

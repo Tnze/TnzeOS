@@ -58,6 +58,11 @@ executor 只会看到这一个普通包。哪些包需要合并由 Go 代码手�
 进行；参见 [DESIGN.md](../DESIGN.md) 的 “Bundling overlay layers” 一节。
 
 基础的 host 工具已经由 `bundles/common` 的 `base` bundle 合并。软件包通过
-`Base build.Pkg \`dep-type:"build" dep-name:"base"\`` 声明它，即可用单个
-overlay 层获得完整的构建环境。预定义的 bundle 位于 `./bundles`，可执行入口
-位于 `./cmd`。
+`Base build.Pkg \`dep-type:"build" dep-name:"base"\`` 声明它，同时用
+`Sysroot build.Pkg \`dep-type:"sysroot" dep-name:"sysroot"\`` 声明目标
+sysroot。预定义的 bundle 位于 `./bundles`，可执行入口位于 `./cmd`。
+
+`bundles/base` 把这两个 bundle 组合成一个目标环境 `Base`：host bundle 挂载到
+`/`，提供构建工具和目标编译器；sysroot bundle 挂载到 `/sysroot`，提供目标
+libc 和内核头文件。`Base` 实现了 `build.Provider`，所以 `build.Fill(pkg, base)`
+会同时解析 `base` 和 `sysroot`，并填入包的 `Target` 字段。

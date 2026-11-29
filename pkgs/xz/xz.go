@@ -12,22 +12,29 @@ const Version = "5.8.4"
 
 var configureArgs = []string{"--prefix=/usr", "--disable-nls", "--disable-doc"}
 
-// XZPkg builds xz/liblzma for the host platform.
+// XZPkg builds xz/liblzma.
 type XZPkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+	Source  *source.SourcePkg `dep-type:"input"`
+	Base    build.Pkg         `dep-type:"build" dep-name:"base"`
+	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
+
+	Target string
+}
+
+func (p *XZPkg) args() []string {
+	return append(append([]string{}, configureArgs...), autoconf.TargetArgs(p.Target)...)
 }
 
 // Descriptor implements [build.Pkg].
 func (p *XZPkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor("xz", p.Source.Version, build.CategoryDefault, p)
-	desc.Config = autoconf.Config(configureArgs, nil)
+	desc.Config = autoconf.Config(p.args(), nil)
 	return desc
 }
 
 // Evaluate implements [build.Pkg].
 func (p *XZPkg) Evaluate(ctx build.BuildContext) error {
-	return autoconf.Build(ctx, p.Source, configureArgs, nil)
+	return autoconf.Build(ctx, p.Source, p.args(), nil)
 }
 
 var _ build.Pkg = (*XZPkg)(nil)

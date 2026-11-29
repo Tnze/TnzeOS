@@ -12,22 +12,29 @@ const Version = "3.8"
 
 var configureArgs = []string{"--prefix=/usr", "--disable-nls"}
 
-// BisonPkg builds GNU bison for the host platform.
+// BisonPkg builds GNU bison.
 type BisonPkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+	Source  *source.SourcePkg `dep-type:"input"`
+	Base    build.Pkg         `dep-type:"build" dep-name:"base"`
+	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
+
+	Target string
+}
+
+func (p *BisonPkg) args() []string {
+	return append(append([]string{}, configureArgs...), autoconf.TargetArgs(p.Target)...)
 }
 
 // Descriptor implements [build.Pkg].
 func (p *BisonPkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor("bison", p.Source.Version, build.CategoryDefault, p)
-	desc.Config = autoconf.Config(configureArgs, nil)
+	desc.Config = autoconf.Config(p.args(), nil)
 	return desc
 }
 
 // Evaluate implements [build.Pkg].
 func (p *BisonPkg) Evaluate(ctx build.BuildContext) error {
-	return autoconf.Build(ctx, p.Source, configureArgs, nil)
+	return autoconf.Build(ctx, p.Source, p.args(), nil)
 }
 
 var _ build.Pkg = (*BisonPkg)(nil)

@@ -6,6 +6,8 @@ import (
 	"crypto/sha3"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 )
@@ -47,8 +49,38 @@ type Bundle struct {
 	// Packages are the packages to merge, in overlay order.
 	Packages []build.Pkg
 
+	// Remove lists paths, relative to the output root, to delete after the
+	// members are merged. A nested bundle applies its own Remove list before
+	// its parent merges later members, so it can strip development files from
+	// a toolchain that a later libc member replaces.
+	Remove []string
+
 	// CoreUtils provides cp inside the build container.
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+}
+
+// Provide implements [build.Provider]. It resolves a name to one of the
+// bundle's members, or to the bundle itself when the name matches. Nested
+// bundles are searched recursively, so a bundle can embed another environment
+// and still expose its packages.
+func (b *Bundle) Provide(name string) (build.Pkg, bool) {
+	if b.name() == name {
+		return b, true
+	}
+	for _, pkg := range b.Packages {
+		if pkg == nil {
+			continue
+		}
+		if pkg.Descriptor().Name == name {
+			return pkg, true
+		}
+		if provider, ok := pkg.(build.Provider); ok {
+			if found, ok := provider.Provide(name); ok {
+				return found, true
+			}
+		}
+	}
+	return nil, false
 }
 
 // Descriptor implements [build.Pkg].
@@ -60,6 +92,9 @@ func (b *Bundle) Descriptor() *build.PkgDesc {
 		if pkg != nil {
 			desc.InputDeps = append(desc.InputDeps, pkg)
 		}
+	}
+	if len(b.Remove) > 0 {
+		desc.Config = strings.Join(b.Remove, "\x00")
 	}
 	return desc
 }
@@ -93,6 +128,15 @@ func (b *Bundle) Evaluate(ctx build.BuildContext) error {
 
 	if err := ctx.Run(append([]string{"cp"}, args...)...); err != nil {
 		return fmt.Errorf("bundle %q: merge packages: %w", b.name(), err)
+	}
+	for _, path := range b.Remove {
+		rel := filepath.Clean(path)
+		if rel == "." || filepath.IsAbs(rel) || strings.HasPrefix(rel, "..") {
+			return fmt.Errorf("bundle %q: invalid remove path %q", b.name(), path)
+		}
+		if err := ctx.Run("rm", "-rf", filepath.Join(ctx.Output(), rel)); err != nil {
+			return fmt.Errorf("bundle %q: remove %s: %w", b.name(), path, err)
+		}
 	}
 	return nil
 }

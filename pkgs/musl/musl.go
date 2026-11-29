@@ -12,8 +12,6 @@ const Version = "1.2.6"
 
 // https://musl.libc.org/releases/musl-1.2.6.tar.gz
 
-var configureArgs = []string{"--prefix=/usr", "--syslibdir=/lib"}
-
 // MuslPkg builds musl libc.
 //
 // musl builds in the source tree, so the read-only source is copied to a
@@ -32,6 +30,26 @@ type MuslPkg struct {
 	Target string
 	// Name overrides the package name used in the output path.
 	Name string
+
+	// Prefix is the installation prefix. It defaults to /usr.
+	Prefix string
+	// Syslibdir is where the dynamic linker is installed. It defaults to
+	// /lib.
+	Syslibdir string
+}
+
+func (p *MuslPkg) prefix() string {
+	if p.Prefix == "" {
+		return "/usr"
+	}
+	return p.Prefix
+}
+
+func (p *MuslPkg) syslibdir() string {
+	if p.Syslibdir == "" {
+		return "/lib"
+	}
+	return p.Syslibdir
 }
 
 // Descriptor implements [build.Pkg].
@@ -41,7 +59,10 @@ func (p *MuslPkg) Descriptor() *build.PkgDesc {
 		name = "musl"
 	}
 	desc := build.Descriptor(name, p.Source.Version, build.CategoryDefault, p)
-	desc.Config = autoconf.Config(configureArgs, nil)
+	desc.Config = autoconf.Config([]string{
+		"--prefix=" + p.prefix(),
+		"--syslibdir=" + p.syslibdir(),
+	}, nil)
 	if p.Target != "" {
 		desc.Config += "\x00" + p.Target
 	}
@@ -61,7 +82,11 @@ func (p *MuslPkg) Evaluate(ctx build.BuildContext) error {
 	}
 
 	autoconf.Setup(ctx)
-	args := append([]string{filepath.Join(workSrc, "configure")}, configureArgs...)
+	args := []string{
+		filepath.Join(workSrc, "configure"),
+		"--prefix=" + p.prefix(),
+		"--syslibdir=" + p.syslibdir(),
+	}
 	if p.Target != "" {
 		args = append(args, "--target="+p.Target, "CC="+p.Target+"-gcc")
 	}
@@ -73,7 +98,10 @@ func (p *MuslPkg) Evaluate(ctx build.BuildContext) error {
 	if err := ctx.Run("make"); err != nil {
 		return err
 	}
-	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+	if err := ctx.Run("make", "install", "DESTDIR="+ctx.Output()); err != nil {
+		return err
+	}
+	return nil
 }
 
 var _ build.Pkg = (*MuslPkg)(nil)

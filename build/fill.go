@@ -6,13 +6,25 @@ import (
 	"strings"
 )
 
-// Provide looks up a package by name from a provider struct.
+// Provider is implemented by values that resolve packages by name. [Provide]
+// uses it before falling back to reflection, so a type such as
+// [bundle.Bundle] can serve as a named package set.
+type Provider interface {
+	Provide(name string) (Pkg, bool)
+}
+
+// Provide looks up a package by name from a provider.
 //
-// A provider is a struct (or pointer to a struct) whose fields hold build.Pkg
-// values, either as interface fields or as concrete types implementing Pkg on
-// a pointer receiver. Provide matches name against each package's
-// [PkgDesc.Name]. Zero-valued entries simply never match.
+// A provider is either a value implementing [Provider], or a struct (or
+// pointer to a struct) whose fields hold build.Pkg values, either as interface
+// fields or as concrete types implementing Pkg on a pointer receiver. Provide
+// matches name against each package's [PkgDesc.Name]. Zero-valued entries
+// simply never match.
 func Provide(provider any, name string) (Pkg, bool) {
+	if p, ok := provider.(Provider); ok && p != nil {
+		return p.Provide(name)
+	}
+
 	v := reflect.ValueOf(provider)
 	if !v.IsValid() {
 		return nil, false
@@ -125,9 +137,10 @@ func pkgOfField(fv reflect.Value) (Pkg, bool) {
 		}
 	}
 
-	// Concrete fields implementing Pkg directly.
+	// Concrete fields implementing Pkg directly. Nil pointers are skipped so a
+	// provider with optional, unset fields does not panic on Descriptor.
 	if fv.CanInterface() {
-		if pkg, ok := reflect.TypeAssert[Pkg](fv); ok {
+		if pkg, ok := reflect.TypeAssert[Pkg](fv); ok && !isNilPkg(pkg) {
 			return pkg, true
 		}
 	}

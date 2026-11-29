@@ -4,12 +4,21 @@ import (
 	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/pkgs/autoconf"
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
 const Version = "5.3"
 
 // https://ftp.gnu.org/gnu/bash/bash-5.3.tar.gz
+
+var configureArgs = []string{
+	"--prefix=/usr",
+	"--disable-nls",
+	// Use the libc allocator. Bash's bundled malloc fails to initialize under
+	// musl, because its configure does not detect malloc there.
+	"--without-bash-malloc",
+}
 
 // BashPkg builds GNU bash for the target platform.
 type BashPkg struct {
@@ -40,7 +49,7 @@ func (b *BashPkg) Descriptor() *build.PkgDesc {
 		name = "bash"
 	}
 	desc := build.Descriptor(name, b.Source.Version, build.CategoryDefault, b)
-	desc.Config = b.Target + " " + b.Build
+	desc.Config = b.Target + " " + b.Build + "\x00" + autoconf.Config(configureArgs, nil)
 	return desc
 }
 
@@ -54,11 +63,7 @@ func (b *BashPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	args := []string{
-		filepath.Join(src, "configure"),
-		"--prefix=/usr",
-		"--disable-nls",
-	}
+	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
 	if b.Target != "" {
 		args = append(args, "--host="+b.Target, "CC="+b.Target+"-gcc")
 	}

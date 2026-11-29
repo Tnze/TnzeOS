@@ -19,8 +19,19 @@ type HeaderPkg struct {
 
 	// Arch is the kernel arch name, for example "arm64".
 	Arch string
+	// Prefix is the install prefix below the package output. It defaults to
+	// /usr. Use a different prefix to keep the headers out of the glibc
+	// include directory, for example /usr/musl for a musl toolchain.
+	Prefix string
 	// Name overrides the package name used in the output path.
 	Name string
+}
+
+func (h *HeaderPkg) prefix() string {
+	if h.Prefix == "" {
+		return "/usr"
+	}
+	return h.Prefix
 }
 
 // Descriptor implements [build.Pkg].
@@ -31,6 +42,9 @@ func (h *HeaderPkg) Descriptor() *build.PkgDesc {
 	}
 	desc := build.Descriptor(name, h.Source.Version, build.CategoryDefault, h)
 	desc.Config = h.Arch
+	if h.prefix() != "/usr" {
+		desc.Config += "\x00" + h.prefix()
+	}
 	return desc
 }
 
@@ -49,7 +63,7 @@ func (h *HeaderPkg) Evaluate(ctx build.BuildContext) error {
 		"-C", src,
 		"ARCH="+h.Arch,
 		"O=/build",
-		"INSTALL_HDR_PATH="+filepath.Join(ctx.Output(), "usr"),
+		"INSTALL_HDR_PATH="+filepath.Join(ctx.Output(), h.prefix()),
 		"headers_install",
 	)
 }

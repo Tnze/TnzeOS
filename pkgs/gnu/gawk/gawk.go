@@ -12,22 +12,29 @@ const Version = "5.4.1"
 
 var configureArgs = []string{"--prefix=/usr", "--disable-nls"}
 
-// GawkPkg builds GNU awk for the host platform.
+// GawkPkg builds GNU awk.
 type GawkPkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+	Source  *source.SourcePkg `dep-type:"input"`
+	Base    build.Pkg         `dep-type:"build" dep-name:"base"`
+	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
+
+	Target string
+}
+
+func (p *GawkPkg) args() []string {
+	return append(append([]string{}, configureArgs...), autoconf.TargetArgs(p.Target)...)
 }
 
 // Descriptor implements [build.Pkg].
 func (p *GawkPkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor("gawk", p.Source.Version, build.CategoryDefault, p)
-	desc.Config = autoconf.Config(configureArgs, nil)
+	desc.Config = autoconf.Config(p.args(), nil)
 	return desc
 }
 
 // Evaluate implements [build.Pkg].
 func (p *GawkPkg) Evaluate(ctx build.BuildContext) error {
-	return autoconf.Build(ctx, p.Source, configureArgs, nil)
+	return autoconf.Build(ctx, p.Source, p.args(), nil)
 }
 
 var _ build.Pkg = (*GawkPkg)(nil)

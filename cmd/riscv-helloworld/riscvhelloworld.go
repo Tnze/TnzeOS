@@ -53,7 +53,7 @@ func newRISCVHelloWorld(prebuilts *common.HostPrebuiltPkgs) (build.Pkg, error) {
 		Build:          buildTriplet,
 		CC:             toolchain.GCC,
 		TargetBinUtils: toolchain.Binutils,
-		LibC:           toolchain.GLibC,
+		LibC:           toolchain.LibC,
 		KernelHeaders:  toolchain.Headers,
 	}
 	if err := build.Fill(targetCoreutils, providers...); err != nil {
@@ -66,7 +66,7 @@ func newRISCVHelloWorld(prebuilts *common.HostPrebuiltPkgs) (build.Pkg, error) {
 		Build:          buildTriplet,
 		CC:             toolchain.GCC,
 		TargetBinUtils: toolchain.Binutils,
-		LibC:           toolchain.GLibC,
+		LibC:           toolchain.LibC,
 		KernelHeaders:  toolchain.Headers,
 	}
 	if err := build.Fill(targetBash, providers...); err != nil {
@@ -77,7 +77,7 @@ func newRISCVHelloWorld(prebuilts *common.HostPrebuiltPkgs) (build.Pkg, error) {
 		Target:         targetTriplet,
 		CC:             toolchain.GCC,
 		TargetBinUtils: toolchain.Binutils,
-		LibC:           toolchain.GLibC,
+		LibC:           toolchain.LibC,
 		KernelHeaders:  toolchain.Headers,
 	}
 	if err := build.Fill(hello, providers...); err != nil {
@@ -85,7 +85,7 @@ func newRISCVHelloWorld(prebuilts *common.HostPrebuiltPkgs) (build.Pkg, error) {
 	}
 
 	rootfs := &RootfsPkg{
-		LibC:            toolchain.GLibC,
+		LibC:            toolchain.LibC,
 		TargetCoreUtils: targetCoreutils,
 		TargetBash:      targetBash,
 		Hello:           hello,

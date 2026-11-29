@@ -95,6 +95,42 @@ func TestDescriptor(t *testing.T) {
 	}
 }
 
+func TestProvide(t *testing.T) {
+	a := newFake("a")
+	b := newFake("b")
+	inner := &Bundle{Name: "inner", Packages: []build.Pkg{b}}
+	env := &Bundle{Name: "base", Packages: []build.Pkg{a, inner}}
+
+	if pkg, ok := env.Provide("base"); !ok || pkg != env {
+		t.Fatalf("bundle did not provide itself")
+	}
+	if pkg, ok := env.Provide("a"); !ok || pkg != a {
+		t.Fatalf("bundle did not provide direct member a")
+	}
+	if pkg, ok := env.Provide("b"); !ok || pkg != b {
+		t.Fatalf("bundle did not search nested bundles")
+	}
+	if _, ok := env.Provide("missing"); ok {
+		t.Fatalf("bundle provided a missing package")
+	}
+}
+
+func TestFillFromBundle(t *testing.T) {
+	a := newFake("a")
+	env := &Bundle{Name: "base", Packages: []build.Pkg{a}}
+
+	target := &struct {
+		Base build.Pkg `dep-type:"build" dep-name:"base"`
+		Dir  build.Pkg `dep-type:"build" dep-name:"a"`
+	}{}
+	if err := build.Fill(target, env); err != nil {
+		t.Fatalf("Fill: %v", err)
+	}
+	if target.Base != env || target.Dir != a {
+		t.Fatalf("filled base=%v dir=%v", target.Base, target.Dir)
+	}
+}
+
 func TestFullNameDependsOnOrder(t *testing.T) {
 	a := newFake("a")
 	b := newFake("b")

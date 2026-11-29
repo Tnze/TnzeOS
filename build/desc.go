@@ -30,8 +30,8 @@ func descriptor(name, version string, cate PkgCategory, v any) *PkgDesc {
 	desc.Category = cate
 
 	for field, value := range val.Fields() {
-		val, ok := reflect.TypeAssert[Pkg](value)
-		if !ok {
+		pkg, ok := reflect.TypeAssert[Pkg](value)
+		if !ok || isNilPkg(pkg) {
 			continue
 		}
 		tag, ok := field.Tag.Lookup("dep-type")
@@ -56,18 +56,18 @@ func descriptor(name, version string, cate PkgCategory, v any) *PkgDesc {
 		}
 
 		if deps.has(depInput) {
-			desc.InputDeps = append(desc.InputDeps, val)
+			desc.InputDeps = append(desc.InputDeps, pkg)
 			continue
 		}
 		if deps.has(depBuild) {
-			desc.BuildDeps = append(desc.BuildDeps, val)
+			desc.BuildDeps = append(desc.BuildDeps, pkg)
 		}
 		if deps.has(depRuntime) {
 			// Runtime deps are target packages, so they are also mounted in
 			// the build sysroot. "sysroot" only marks build-only packages.
-			desc.RuntimeDeps = append(desc.RuntimeDeps, val)
+			desc.RuntimeDeps = append(desc.RuntimeDeps, pkg)
 		} else if deps.has(depSysroot) {
-			desc.SysrootDeps = append(desc.SysrootDeps, val)
+			desc.SysrootDeps = append(desc.SysrootDeps, pkg)
 		}
 	}
 

@@ -161,7 +161,9 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, onerror func(error), tar
 			inputs: ds.NewBTreeMap[string, string](),
 		}
 		if err := target.Evaluate(&bctx); err != nil {
-			bctx.logger.Error("Failed to build package", "err", err)
+			if !errors.Is(err, context.Canceled) && ctx.Err() == nil {
+				bctx.logger.Error("Failed to build package", "err", err)
+			}
 			onerror(err)
 			return
 		}

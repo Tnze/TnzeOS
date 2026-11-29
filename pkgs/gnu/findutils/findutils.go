@@ -12,22 +12,29 @@ const Version = "4.11.0"
 
 var configureArgs = []string{"--prefix=/usr", "--disable-nls"}
 
-// FindutilsPkg builds GNU findutils for the host platform.
+// FindutilsPkg builds GNU findutils.
 type FindutilsPkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+	Source  *source.SourcePkg `dep-type:"input"`
+	Base    build.Pkg         `dep-type:"build" dep-name:"base"`
+	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
+
+	Target string
+}
+
+func (p *FindutilsPkg) args() []string {
+	return append(append([]string{}, configureArgs...), autoconf.TargetArgs(p.Target)...)
 }
 
 // Descriptor implements [build.Pkg].
 func (p *FindutilsPkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor("findutils", p.Source.Version, build.CategoryDefault, p)
-	desc.Config = autoconf.Config(configureArgs, nil)
+	desc.Config = autoconf.Config(p.args(), nil)
 	return desc
 }
 
 // Evaluate implements [build.Pkg].
 func (p *FindutilsPkg) Evaluate(ctx build.BuildContext) error {
-	return autoconf.Build(ctx, p.Source, configureArgs, nil)
+	return autoconf.Build(ctx, p.Source, p.args(), nil)
 }
 
 var _ build.Pkg = (*FindutilsPkg)(nil)

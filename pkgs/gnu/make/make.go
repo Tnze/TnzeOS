@@ -10,24 +10,34 @@ const Version = "4.4.1"
 
 // https://ftp.gnu.org/gnu/make/make-4.4.1.tar.lz
 
-var configureArgs = []string{"--prefix=/usr"}
+// configureArgs pins the C language version: make 4.4.1's bundled gnulib
+// declares `extern char *getenv ();`, which C23 interprets as taking no
+// arguments and therefore conflicts with the system prototype.
+var configureArgs = []string{"--prefix=/usr", "CFLAGS=-std=gnu17"}
 
-// MakePkg builds GNU make for the host platform.
+// MakePkg builds GNU make.
 type MakePkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+	Source  *source.SourcePkg `dep-type:"input"`
+	Base    build.Pkg         `dep-type:"build" dep-name:"base"`
+	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
+
+	Target string
+}
+
+func (p *MakePkg) args() []string {
+	return append(append([]string{}, configureArgs...), autoconf.TargetArgs(p.Target)...)
 }
 
 // Descriptor implements [build.Pkg].
 func (p *MakePkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor("make", p.Source.Version, build.CategoryDefault, p)
-	desc.Config = autoconf.Config(configureArgs, nil)
+	desc.Config = autoconf.Config(p.args(), nil)
 	return desc
 }
 
 // Evaluate implements [build.Pkg].
 func (p *MakePkg) Evaluate(ctx build.BuildContext) error {
-	return autoconf.Build(ctx, p.Source, configureArgs, nil)
+	return autoconf.Build(ctx, p.Source, p.args(), nil)
 }
 
 var _ build.Pkg = (*MakePkg)(nil)

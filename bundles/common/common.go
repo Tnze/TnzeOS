@@ -31,6 +31,10 @@ type HostPrebuiltPkgs struct {
 	// Base merges the basic host tools into one overlay layer. Packages depend
 	// on it with `dep-type:"build" dep-name:"base"`.
 	Base *bundle.Bundle
+	// Sysroot merges the target libc and kernel headers for a native build.
+	// Packages depend on it with `dep-type:"sysroot" dep-name:"sysroot"`.
+	// Cross bases replace it with the target sysroot.
+	Sysroot *bundle.Bundle
 }
 
 // Prebuilt returns the prebuilt host package set and its common base bundle.
@@ -88,6 +92,7 @@ func Prebuilt() *HostPrebuiltPkgs {
 	}
 
 	pkgs.Base = newBase(pkgs)
+	pkgs.Sysroot = newSysroot(pkgs)
 	return pkgs
 }
 
@@ -116,6 +121,53 @@ func newBase(pkgs *HostPrebuiltPkgs) *bundle.Bundle {
 			&pkgs.BinUtils,
 			&pkgs.GCC,
 			&pkgs.Perl,
+		},
+		CoreUtils: &pkgs.CoreUtils,
+	}
+}
+
+// HostTools merges the common host build tools into one bundle. It excludes
+// the host compiler and perl: a target base adds its own cross toolchain, and
+// niche tools stay out of the base so their dependencies do not leak into
+// every package.
+func HostTools(prebuilts *HostPrebuiltPkgs) *bundle.Bundle {
+	return &bundle.Bundle{
+		Name:    "host-tools",
+		Version: BaseVersion,
+		Packages: []build.Pkg{
+			&prebuilts.GLibC,
+			&prebuilts.Bash,
+			&prebuilts.CoreUtils,
+			&prebuilts.Make,
+			&prebuilts.Sed,
+			&prebuilts.Awk,
+			&prebuilts.Grep,
+			&prebuilts.M4,
+			&prebuilts.DiffUtils,
+			&prebuilts.FindUtils,
+			&prebuilts.Tar,
+			&prebuilts.GZip,
+			&prebuilts.LZip,
+			&prebuilts.XZ,
+			&prebuilts.Bison,
+			&prebuilts.BinUtils,
+			// The cross gcc (cc1) loads these at runtime.
+			&prebuilts.GMP,
+			&prebuilts.MPFR,
+			&prebuilts.MPC,
+		},
+		CoreUtils: &prebuilts.CoreUtils,
+	}
+}
+
+// newSysroot merges the target libc and kernel headers for a native build.
+func newSysroot(pkgs *HostPrebuiltPkgs) *bundle.Bundle {
+	return &bundle.Bundle{
+		Name:    "sysroot",
+		Version: BaseVersion,
+		Packages: []build.Pkg{
+			&pkgs.GLibC,
+			&pkgs.LinuxHeaders,
 		},
 		CoreUtils: &pkgs.CoreUtils,
 	}

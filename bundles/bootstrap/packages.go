@@ -154,13 +154,17 @@ func newPackages() *Packages {
 }
 
 // Fill gives every package a source tree built from its tags and resolves its
-// dependency fields against the prebuilt host set and the list itself.
-func (p *Packages) Fill(prebuilts *common.HostPrebuiltPkgs) error {
-	if err := p.fillSources(prebuilts); err != nil {
+// dependency fields against the providers. Any provider accepted by
+// [build.Fill] works, including a [github.com/Tnze/TnzeOS/build/bundle.Bundle].
+func (p *Packages) Fill(providers ...any) error {
+	// The list itself provides the packages it builds, such as rsync for the
+	// kernel headers.
+	providers = append(providers, p)
+	if err := p.fillSources(providers...); err != nil {
 		return err
 	}
 	for _, pkg := range p.all() {
-		if err := build.Fill(pkg, prebuilts, p); err != nil {
+		if err := build.Fill(pkg, providers...); err != nil {
 			return fmt.Errorf("fill %s: %w", pkg.Descriptor().Name, err)
 		}
 	}
@@ -169,11 +173,15 @@ func (p *Packages) Fill(prebuilts *common.HostPrebuiltPkgs) error {
 
 // fillSources creates a [source.SourcePkg] from the `pkg-*` tags of every
 // package field and assigns it to the package's Source field.
-func (p *Packages) fillSources(prebuilts *common.HostPrebuiltPkgs) error {
+func (p *Packages) fillSources(providers ...any) error {
 	v := reflect.ValueOf(p).Elem()
 	for i := 0; i < v.NumField(); i++ {
 		field := v.Type().Field(i)
 		if !field.IsExported() {
+			continue
+		}
+		value := v.Field(i)
+		if value.Kind() == reflect.Pointer && value.IsNil() {
 			continue
 		}
 		name := field.Tag.Get("pkg-name")
@@ -183,12 +191,12 @@ func (p *Packages) fillSources(prebuilts *common.HostPrebuiltPkgs) error {
 			continue
 		}
 
-		pkg, ok := reflect.TypeAssert[build.Pkg](v.Field(i))
+		pkg, ok := reflect.TypeAssert[build.Pkg](value)
 		if !ok {
 			return fmt.Errorf("%s: pkg-* tags on a non-package field", field.Name)
 		}
 		src := &source.SourcePkg{Name: name, Version: version, Path: path}
-		if err := build.Fill(src, prebuilts); err != nil {
+		if err := build.Fill(src, providers...); err != nil {
 			return fmt.Errorf("fill source %s: %w", name, err)
 		}
 		if err := setSource(pkg, src); err != nil {
@@ -203,6 +211,9 @@ func (p *Packages) all() []build.Pkg {
 	v := reflect.ValueOf(p).Elem()
 	pkgs := make([]build.Pkg, 0, v.NumField())
 	for _, field := range v.Fields() {
+		if field.Kind() == reflect.Pointer && field.IsNil() {
+			continue
+		}
 		if pkg, ok := reflect.TypeAssert[build.Pkg](field); ok {
 			pkgs = append(pkgs, pkg)
 		}

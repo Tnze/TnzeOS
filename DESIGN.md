@@ -168,3 +168,10 @@ tools into one layer. Packages depend on it with:
 ```go
 Base build.Pkg `dep-type:"build" dep-name:"base"`
 ```
+
+`bundles/common` also defines the native `base`/`sysroot` pair. A target
+environment is a `bundles/base.Base`, which pairs a host bundle (compiler and
+build tools, mounted at `/`) with a sysroot bundle (target libc and headers,
+mounted at `/sysroot`). The `Base` implements `build.Provider`, so packages
+only declare `base` and `sysroot`; the libc and architecture are chosen by the
+version, not by the package. See [docs/bootstrap.md](docs/bootstrap.md).

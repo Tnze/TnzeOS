@@ -11,8 +11,13 @@ func TestNew(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+	checkPublications(t, pubs)
+}
+
+func checkPublications(t *testing.T, pubs []Publication) {
+	t.Helper()
 	if len(pubs) == 0 {
-		t.Fatal("bootstrap bundle has no publications")
+		t.Fatal("bundle has no publications")
 	}
 	for _, p := range pubs {
 		if p.Built == nil || p.As == nil {

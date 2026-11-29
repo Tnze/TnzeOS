@@ -1,10 +1,13 @@
 package gcc
 
 import (
+	"errors"
+
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/binutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/glibc"
 	"github.com/Tnze/TnzeOS/pkgs/linux"
+	"github.com/Tnze/TnzeOS/pkgs/musl"
 	"github.com/Tnze/TnzeOS/pkgs/rsync"
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
@@ -23,10 +26,12 @@ type CrossToolchainOptions struct {
 	// [build.Fill]. The caller supplies its prebuilt host packages here.
 	Providers []any
 
-	// Sources are the source packages for each component.
+	// Sources are the source packages for each component. Exactly one of GLibC
+	// and Musl must be set; it selects the target C library.
 	Binutils *source.SourcePkg
 	GCC      *source.SourcePkg
 	GLibC    *source.SourcePkg
+	Musl     *source.SourcePkg
 	Linux    *source.SourcePkg
 	Rsync    *source.SourcePkg
 }
@@ -42,9 +47,9 @@ type CrossToolchain struct {
 	Headers build.Pkg
 	// GCCInitial is the bootstrap compiler without a target libc.
 	GCCInitial build.Pkg
-	// GLibC is the target C library.
-	GLibC build.Pkg
-	// GCC is the final cross compiler built against GLibC.
+	// LibC is the target C library.
+	LibC build.Pkg
+	// GCC is the final cross compiler built against LibC.
 	GCC build.Pkg
 }
 
@@ -58,7 +63,7 @@ func NewCrossToolchain(opts CrossToolchainOptions) (*CrossToolchain, error) {
 	providers := opts.Providers
 
 	// Resolve the extractor tools (tar/gzip/xz/lzip) for the source packages.
-	for _, src := range []*source.SourcePkg{opts.Binutils, opts.GCC, opts.GLibC, opts.Linux, opts.Rsync} {
+	for _, src := range []*source.SourcePkg{opts.Binutils, opts.GCC, opts.GLibC, opts.Musl, opts.Linux, opts.Rsync} {
 		if src == nil {
 			continue
 		}
@@ -100,23 +105,41 @@ func NewCrossToolchain(opts CrossToolchainOptions) (*CrossToolchain, error) {
 		return nil, err
 	}
 
-	crossGLibC := &glibc.GLibCPkg{
-		Source:         opts.GLibC,
-		Target:         opts.Target,
-		Build:          opts.Build,
-		CC:             initial,
-		TargetBinUtils: crossBinutils,
-		KernelHeaders:  headers,
-	}
-	if err := build.Fill(crossGLibC, providers...); err != nil {
-		return nil, err
+	var libc build.Pkg
+	switch {
+	case opts.GLibC != nil:
+		crossGLibC := &glibc.GLibCPkg{
+			Source:         opts.GLibC,
+			Target:         opts.Target,
+			Build:          opts.Build,
+			CC:             initial,
+			TargetBinUtils: crossBinutils,
+			KernelHeaders:  headers,
+		}
+		if err := build.Fill(crossGLibC, providers...); err != nil {
+			return nil, err
+		}
+		libc = crossGLibC
+	case opts.Musl != nil:
+		crossMusl := &musl.MuslPkg{
+			Source:         opts.Musl,
+			Target:         opts.Target,
+			CC:             initial,
+			TargetBinUtils: crossBinutils,
+		}
+		if err := build.Fill(crossMusl, providers...); err != nil {
+			return nil, err
+		}
+		libc = crossMusl
+	default:
+		return nil, errors.New("cross toolchain needs a GLibC or Musl source")
 	}
 
 	crossGCC := &GCCTargetPkg{
 		Source:         opts.GCC,
 		Target:         opts.Target,
 		TargetBinUtils: crossBinutils,
-		LibC:           crossGLibC,
+		LibC:           libc,
 		LinuxHeaders:   headers,
 	}
 	if err := build.Fill(crossGCC, providers...); err != nil {
@@ -127,7 +150,7 @@ func NewCrossToolchain(opts CrossToolchainOptions) (*CrossToolchain, error) {
 		Binutils:   crossBinutils,
 		Headers:    headers,
 		GCCInitial: initial,
-		GLibC:      crossGLibC,
+		LibC:       libc,
 		GCC:        crossGCC,
 	}, nil
 }
