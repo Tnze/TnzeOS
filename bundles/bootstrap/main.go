@@ -17,7 +17,12 @@ func main() {
 	slog.SetLogLoggerLevel(slog.LevelInfo)
 
 	targetDir := flag.String("target", "target", "target directory")
+	jobs := flag.Int("j", runtime.NumCPU(), "number of parallel build jobs")
 	flag.Parse()
+	if *jobs < 1 {
+		slog.Error("-j must be at least 1", "j", *jobs)
+		os.Exit(2)
+	}
 
 	prebuilts := prebuiltPkgs()
 	pkgs := newPackages()
@@ -32,7 +37,7 @@ func main() {
 		slog.Error("Failed to create job server", "err", err)
 		os.Exit(1)
 	}
-	for i := 0; i < runtime.NumCPU(); i++ {
+	for i := 0; i < *jobs; i++ {
 		j.Increase('+')
 	}
 

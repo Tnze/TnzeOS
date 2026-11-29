@@ -41,6 +41,18 @@ type PythonPkg struct {
 	ZLib         build.Pkg `dep-type:"build,runtime" dep-name:"zlib"`
 	XZ           build.Pkg `dep-type:"build,runtime" dep-name:"xz"`
 
+	// Optional extension modules and the libraries they need at build time and
+	// at runtime (the shared modules link against them by soname).
+	LibFFI    build.Pkg `dep-type:"build,runtime" dep-name:"libffi"`
+	NCurses   build.Pkg `dep-type:"build,runtime" dep-name:"ncurses"`
+	Readline  build.Pkg `dep-type:"build,runtime" dep-name:"readline"`
+	SQLite    build.Pkg `dep-type:"build,runtime" dep-name:"sqlite"`
+	BZip2     build.Pkg `dep-type:"build,runtime" dep-name:"bzip2"`
+	Zstd      build.Pkg `dep-type:"build,runtime" dep-name:"zstd"`
+	GDBM      build.Pkg `dep-type:"build,runtime" dep-name:"gdbm"`
+	UtilLinux build.Pkg `dep-type:"build,runtime" dep-name:"util-linux"`
+	OpenSSL   build.Pkg `dep-type:"build,runtime" dep-name:"openssl"`
+
 	// Name overrides the package name used in the output path.
 	Name string
 }

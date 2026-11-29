@@ -5,6 +5,7 @@ import (
 	"reflect"
 
 	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/pkgs/bzip2"
 	"github.com/Tnze/TnzeOS/pkgs/clzip"
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/bash"
@@ -15,10 +16,14 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu/mpc"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/mpfr"
 	"github.com/Tnze/TnzeOS/pkgs/linux"
+	"github.com/Tnze/TnzeOS/pkgs/openssl"
+	"github.com/Tnze/TnzeOS/pkgs/perl"
 	"github.com/Tnze/TnzeOS/pkgs/python"
+	"github.com/Tnze/TnzeOS/pkgs/readline"
 	"github.com/Tnze/TnzeOS/pkgs/rsync"
 	"github.com/Tnze/TnzeOS/pkgs/source"
 	"github.com/Tnze/TnzeOS/pkgs/zlib"
+	"github.com/Tnze/TnzeOS/pkgs/zstd"
 )
 
 // publication pairs a package built from source with the prebuilt identity it
@@ -47,21 +52,34 @@ type Packages struct {
 	GLibC        *glibc.GLibCPkg       `pkg-name:"glibc" pkg-ver:"2.44" pkg-src:"dl/glibc-2.44.tar.xz"`
 	GCC          *gcc.GCCPkg           `pkg-name:"gcc" pkg-ver:"16.2.0" pkg-src:"dl/gcc-16.2.0.tar.xz"`
 
-	Make      *gnu.AutoconfPkg  `pkg-name:"make" pkg-ver:"4.4.1" pkg-src:"dl/make-4.4.1.tar.lz"`
-	Bash      *bash.BashPkg     `pkg-name:"bash" pkg-ver:"5.3" pkg-src:"dl/bash-5.3.tar.gz"`
-	CoreUtils *gnu.AutoconfPkg  `pkg-name:"coreutils" pkg-ver:"9.12" pkg-src:"dl/coreutils-9.12.tar.xz"`
-	Sed       *gnu.AutoconfPkg  `pkg-name:"sed" pkg-ver:"4.10" pkg-src:"dl/sed-4.10.tar.xz"`
-	Gawk      *gnu.AutoconfPkg  `pkg-name:"gawk" pkg-ver:"5.4.1" pkg-src:"dl/gawk-5.4.1.tar.xz"`
-	Grep      *gnu.AutoconfPkg  `pkg-name:"grep" pkg-ver:"3.12" pkg-src:"dl/grep-3.12.tar.xz"`
-	M4        *gnu.AutoconfPkg  `pkg-name:"m4" pkg-ver:"1.4.21" pkg-src:"dl/m4-1.4.21.tar.xz"`
-	Bison     *gnu.AutoconfPkg  `pkg-name:"bison" pkg-ver:"3.8" pkg-src:"dl/bison-3.8.tar.lz"`
-	Tar       *gnu.AutoconfPkg  `pkg-name:"tar" pkg-ver:"1.35" pkg-src:"dl/tar-1.35.tar.xz"`
-	GZip      *gnu.AutoconfPkg  `pkg-name:"gzip" pkg-ver:"1.15" pkg-src:"dl/gzip-1.15.tar.xz"`
-	XZ        *gnu.AutoconfPkg  `pkg-name:"xz" pkg-ver:"5.6.4" pkg-src:"dl/xz-5.6.4.tar.xz"`
-	LZip      *clzip.ClzipPkg   `pkg-name:"clzip" pkg-ver:"1.16" pkg-src:"dl/clzip-1.16.tar.gz"`
-	FindUtils *gnu.AutoconfPkg  `pkg-name:"findutils" pkg-ver:"4.11.0" pkg-src:"dl/findutils-4.11.0.tar.xz"`
-	DiffUtils *gnu.AutoconfPkg  `pkg-name:"diffutils" pkg-ver:"3.12" pkg-src:"dl/diffutils-3.12.tar.xz"`
-	Python    *python.PythonPkg `pkg-name:"python" pkg-ver:"3.15.2" pkg-src:"dl/Python-3.15.2.tar.xz"`
+	Make      *gnu.AutoconfPkg `pkg-name:"make" pkg-ver:"4.4.1" pkg-src:"dl/make-4.4.1.tar.lz"`
+	Bash      *bash.BashPkg    `pkg-name:"bash" pkg-ver:"5.3" pkg-src:"dl/bash-5.3.tar.gz"`
+	CoreUtils *gnu.AutoconfPkg `pkg-name:"coreutils" pkg-ver:"9.12" pkg-src:"dl/coreutils-9.12.tar.xz"`
+	Sed       *gnu.AutoconfPkg `pkg-name:"sed" pkg-ver:"4.10" pkg-src:"dl/sed-4.10.tar.xz"`
+	Gawk      *gnu.AutoconfPkg `pkg-name:"gawk" pkg-ver:"5.4.1" pkg-src:"dl/gawk-5.4.1.tar.xz"`
+	Grep      *gnu.AutoconfPkg `pkg-name:"grep" pkg-ver:"3.12" pkg-src:"dl/grep-3.12.tar.xz"`
+	M4        *gnu.AutoconfPkg `pkg-name:"m4" pkg-ver:"1.4.21" pkg-src:"dl/m4-1.4.21.tar.xz"`
+	Bison     *gnu.AutoconfPkg `pkg-name:"bison" pkg-ver:"3.8" pkg-src:"dl/bison-3.8.tar.lz"`
+	Tar       *gnu.AutoconfPkg `pkg-name:"tar" pkg-ver:"1.35" pkg-src:"dl/tar-1.35.tar.xz"`
+	GZip      *gnu.AutoconfPkg `pkg-name:"gzip" pkg-ver:"1.15" pkg-src:"dl/gzip-1.15.tar.xz"`
+	XZ        *gnu.AutoconfPkg `pkg-name:"xz" pkg-ver:"5.6.4" pkg-src:"dl/xz-5.6.4.tar.xz"`
+	LZip      *clzip.ClzipPkg  `pkg-name:"clzip" pkg-ver:"1.16" pkg-src:"dl/clzip-1.16.tar.gz"`
+	FindUtils *gnu.AutoconfPkg `pkg-name:"findutils" pkg-ver:"4.11.0" pkg-src:"dl/findutils-4.11.0.tar.xz"`
+	DiffUtils *gnu.AutoconfPkg `pkg-name:"diffutils" pkg-ver:"3.12" pkg-src:"dl/diffutils-3.12.tar.xz"`
+
+	// Libraries used by Python's optional extension modules.
+	LibFFI    *gnu.AutoconfPkg      `pkg-name:"libffi" pkg-ver:"3.8.2" pkg-src:"dl/libffi-3.8.2.tar.gz"`
+	NCurses   *gnu.AutoconfPkg      `pkg-name:"ncurses" pkg-ver:"6.6" pkg-src:"dl/ncurses-6.6.tar.gz"`
+	Readline  *readline.ReadlinePkg `pkg-name:"readline" pkg-ver:"8.3" pkg-src:"dl/readline-8.3.tar.gz"`
+	SQLite    *gnu.AutoconfPkg      `pkg-name:"sqlite" pkg-ver:"3.54.1" pkg-src:"dl/sqlite-autoconf-3540100.tar.gz"`
+	BZip2     *bzip2.Bzip2Pkg       `pkg-name:"bzip2" pkg-ver:"1.0.8" pkg-src:"dl/bzip2-1.0.8.tar.gz"`
+	Zstd      *zstd.ZstdPkg         `pkg-name:"zstd" pkg-ver:"1.6.0" pkg-src:"dl/zstd-1.6.0.tar.gz"`
+	GDBM      *gnu.AutoconfPkg      `pkg-name:"gdbm" pkg-ver:"1.26" pkg-src:"dl/gdbm-1.26.tar.gz"`
+	UtilLinux *gnu.AutoconfPkg      `pkg-name:"util-linux" pkg-ver:"2.42" pkg-src:"dl/util-linux-2.42.tar.xz"`
+	Perl      *perl.PerlPkg         `pkg-name:"perl" pkg-ver:"5.44.0" pkg-src:"dl/perl-5.44.0.tar.gz"`
+	OpenSSL   *openssl.OpenSSLPkg   `pkg-name:"openssl" pkg-ver:"4.1.0" pkg-src:"dl/openssl-4.1.0.tar.gz"`
+
+	Python *python.PythonPkg `pkg-name:"python" pkg-ver:"3.15.2" pkg-src:"dl/Python-3.15.2.tar.xz"`
 }
 
 // newPackages constructs the package list with the options that are not
@@ -72,7 +90,7 @@ func newPackages() *Packages {
 		return &gnu.AutoconfPkg{ConfigureArgs: args}
 	}
 	nls := []string{"--prefix=/usr", "--disable-nls"}
-	return &Packages{
+	p := &Packages{
 		Rsync:        &rsync.RsyncPkg{},
 		LinuxHeaders: &linux.HeaderPkg{Arch: "x86"},
 		BinUtils:     &binutils.BinutilsPkg{},
@@ -96,8 +114,38 @@ func newPackages() *Packages {
 		LZip:         &clzip.ClzipPkg{},
 		FindUtils:    configure(nls...),
 		DiffUtils:    configure(nls...),
-		Python:       &python.PythonPkg{},
+		LibFFI:       configure("--prefix=/usr"),
+		NCurses: configure("--prefix=/usr", "--with-shared", "--without-normal",
+			"--without-debug", "--without-ada", "--without-manpages", "--disable-widec"),
+		Readline: &readline.ReadlinePkg{},
+		SQLite:   configure("--prefix=/usr", "--disable-static", "--disable-readline"),
+		BZip2:    &bzip2.Bzip2Pkg{},
+		Zstd:     &zstd.ZstdPkg{},
+		GDBM:     configure("--prefix=/usr", "--enable-libgdbm-compat", "--without-readline", "--disable-nls"),
+		UtilLinux: configure("--prefix=/usr", "--libdir=/usr/lib", "--bindir=/usr/bin",
+			"--sbindir=/usr/sbin", "--disable-all-programs", "--enable-libuuid",
+			"--disable-nls", "--without-python", "--without-udev", "--without-systemd",
+			"--without-readline", "--without-ncursesw"),
+		Perl:    &perl.PerlPkg{},
+		OpenSSL: &openssl.OpenSSLPkg{},
+		Python:  &python.PythonPkg{},
 	}
+
+	// These libraries are new to the bootstrap and have no usable prebuilt
+	// counterpart yet, so the packages built here use the versions from this
+	// run instead of resolving them through the prebuilt provider.
+	p.Readline.NCurses = p.NCurses
+	p.OpenSSL.Perl = p.Perl
+	p.Python.LibFFI = p.LibFFI
+	p.Python.NCurses = p.NCurses
+	p.Python.Readline = p.Readline
+	p.Python.SQLite = p.SQLite
+	p.Python.BZip2 = p.BZip2
+	p.Python.Zstd = p.Zstd
+	p.Python.GDBM = p.GDBM
+	p.Python.UtilLinux = p.UtilLinux
+	p.Python.OpenSSL = p.OpenSSL
+	return p
 }
 
 // Fill gives every package a source tree built from its tags and resolves its
@@ -204,6 +252,16 @@ func (p *Packages) publications(prebuilts *HostPrebuiltPkgs) []publication {
 		{Built: p.LZip, As: &prebuilts.LZip},
 		{Built: p.FindUtils, As: &prebuilts.FindUtils},
 		{Built: p.DiffUtils, As: &prebuilts.DiffUtils},
+		{Built: p.LibFFI, As: &prebuilts.LibFFI},
+		{Built: p.NCurses, As: &prebuilts.NCurses},
+		{Built: p.Readline, As: &prebuilts.Readline},
+		{Built: p.SQLite, As: &prebuilts.SQLite},
+		{Built: p.BZip2, As: &prebuilts.BZip2},
+		{Built: p.Zstd, As: &prebuilts.Zstd},
+		{Built: p.GDBM, As: &prebuilts.GDBM},
+		{Built: p.UtilLinux, As: &prebuilts.UtilLinux},
+		{Built: p.Perl, As: &prebuilts.Perl},
+		{Built: p.OpenSSL, As: &prebuilts.OpenSSL},
 		{Built: p.Python, As: &prebuilts.Python},
 	}
 }

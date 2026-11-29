@@ -19,6 +19,10 @@ type HostPrebuiltPkgs struct {
 	GCC, Make prebuilt.PrebuiltPkg
 	ZLib      prebuilt.PrebuiltPkg
 	Python    prebuilt.PrebuiltPkg
+
+	LibFFI, NCurses, Readline, SQLite prebuilt.PrebuiltPkg
+	BZip2, Zstd, GDBM, UtilLinux      prebuilt.PrebuiltPkg
+	Perl, OpenSSL                     prebuilt.PrebuiltPkg
 }
 
 func prebuiltPkgs() (pkgs HostPrebuiltPkgs) {
@@ -52,9 +56,25 @@ func prebuiltPkgs() (pkgs HostPrebuiltPkgs) {
 	}
 	pkgs.Make = prebuilt.PrebuiltPkg{Name: "make", Version: "4.4.1", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
 	pkgs.ZLib = prebuilt.PrebuiltPkg{Name: "zlib", Version: "1.4", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
+
+	pkgs.LibFFI = prebuilt.PrebuiltPkg{Name: "libffi", Version: "3.8.2", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
+	pkgs.NCurses = prebuilt.PrebuiltPkg{Name: "ncurses", Version: "6.6", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
+	pkgs.Readline = prebuilt.PrebuiltPkg{Name: "readline", Version: "8.3", RuntimeDeps: []build.Pkg{&pkgs.GLibC, &pkgs.NCurses}}
+	pkgs.SQLite = prebuilt.PrebuiltPkg{Name: "sqlite", Version: "3.54.1", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
+	pkgs.BZip2 = prebuilt.PrebuiltPkg{Name: "bzip2", Version: "1.0.8", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
+	pkgs.Zstd = prebuilt.PrebuiltPkg{Name: "zstd", Version: "1.6.0", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
+	pkgs.GDBM = prebuilt.PrebuiltPkg{Name: "gdbm", Version: "1.26", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
+	pkgs.UtilLinux = prebuilt.PrebuiltPkg{Name: "util-linux", Version: "2.42", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
+	pkgs.Perl = prebuilt.PrebuiltPkg{Name: "perl", Version: "5.44.0", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
+	pkgs.OpenSSL = prebuilt.PrebuiltPkg{Name: "openssl", Version: "4.1.0", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
+
 	pkgs.Python = prebuilt.PrebuiltPkg{
 		Name: "python", Version: "3.15.2",
-		RuntimeDeps: []build.Pkg{&pkgs.GLibC, &pkgs.ZLib, &pkgs.XZ},
+		RuntimeDeps: []build.Pkg{
+			&pkgs.GLibC, &pkgs.ZLib, &pkgs.XZ,
+			&pkgs.LibFFI, &pkgs.NCurses, &pkgs.Readline, &pkgs.SQLite,
+			&pkgs.BZip2, &pkgs.Zstd, &pkgs.GDBM, &pkgs.UtilLinux, &pkgs.OpenSSL,
+		},
 	}
 	return
 }
