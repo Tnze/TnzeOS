@@ -2,18 +2,19 @@ package gnu
 
 import (
 	"path/filepath"
+	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
-// ConfigurePkg is a generic autotools package built for the host.
+// AutoconfPkg is a generic autotools package built for the host.
 //
 // It covers the common `./configure && make && make install` shape used by the
 // host tools in the bootstrap set. Package-specific behavior (extra
 // configuration flags, post-install symlinks, ...) belongs in a dedicated
 // package type instead.
-type ConfigurePkg struct {
+type AutoconfPkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
 
 	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
@@ -40,16 +41,20 @@ type ConfigurePkg struct {
 }
 
 // Descriptor implements [build.Pkg].
-func (p *ConfigurePkg) Descriptor() *build.PkgDesc {
+func (p *AutoconfPkg) Descriptor() *build.PkgDesc {
 	name := p.Name
 	if name == "" {
 		name = p.Source.Name
 	}
-	return build.Descriptor(name, p.Source.Version, build.CategoryDefault, p)
+	desc := build.Descriptor(name, p.Source.Version, build.CategoryDefault, p)
+	// The output depends on the configure flags: include them in the hash so
+	// that changing ConfigureArgs rebuilds the package.
+	desc.Config = strings.Join(p.ConfigureArgs, " ")
+	return desc
 }
 
 // Evaluate implements [build.Pkg].
-func (p *ConfigurePkg) Evaluate(ctx build.BuildContext) error {
+func (p *AutoconfPkg) Evaluate(ctx build.BuildContext) error {
 	src, err := p.Source.Input(ctx)
 	if err != nil {
 		return err
@@ -68,4 +73,4 @@ func (p *ConfigurePkg) Evaluate(ctx build.BuildContext) error {
 	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
 }
 
-var _ build.Pkg = (*ConfigurePkg)(nil)
+var _ build.Pkg = (*AutoconfPkg)(nil)

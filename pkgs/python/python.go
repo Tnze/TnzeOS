@@ -2,6 +2,7 @@ package python
 
 import (
 	"path/filepath"
+	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/pkgs/source"
@@ -44,13 +45,32 @@ type PythonPkg struct {
 	Name string
 }
 
+// configureArgs are the flags for ./configure. They are part of the package
+// descriptor, so changing them rebuilds the interpreter.
+//
+// pkg-config is not part of the prebuilt set, so configure detects the optional
+// libraries from their headers and sonames in /usr. --without-system-libmpdec
+// keeps the bundled mpdecimal, otherwise _decimal silently falls back to the
+// pure-Python implementation when no system library is installed.
+// --enable-optimizations enables PGO, which requires running the interpreter
+// (and a subset of the test suite) during the build.
+var configureArgs = []string{
+	"--prefix=/usr",
+	"--with-ensurepip=install",
+	"--with-pkg-config=no",
+	"--without-system-libmpdec",
+	"--enable-optimizations",
+}
+
 // Descriptor implements [build.Pkg].
 func (p *PythonPkg) Descriptor() *build.PkgDesc {
 	name := p.Name
 	if name == "" {
 		name = "python"
 	}
-	return build.Descriptor(name, p.Source.Version, build.CategoryDefault, p)
+	desc := build.Descriptor(name, p.Source.Version, build.CategoryDefault, p)
+	desc.Config = strings.Join(configureArgs, " ")
+	return desc
 }
 
 // Evaluate implements [build.Pkg].
@@ -63,14 +83,16 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	// pkg-config is not part of the prebuilt set, so configure has to detect
-	// the optional libraries from their headers and sonames in /usr.
-	if err := ctx.Run(
-		filepath.Join(src, "configure"),
-		"--prefix=/usr",
-		"--with-ensurepip=install",
-		"--with-pkg-config=no",
-	); err != nil {
+	// The PGO training run executes part of the test suite, which deletes and
+	// recreates .pyc files next to the standard library sources. Input sources
+	// are mounted read-only, so build from a writable copy of the tree.
+	const workSrc = "source"
+	if err := ctx.Run("cp", "-a", src, workSrc); err != nil {
+		return err
+	}
+
+	args := append([]string{filepath.Join(workSrc, "configure")}, configureArgs...)
+	if err := ctx.Run(args...); err != nil {
 		return err
 	}
 	if err := ctx.Run("make"); err != nil {

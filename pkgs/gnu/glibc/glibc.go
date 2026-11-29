@@ -36,7 +36,7 @@ type GLibCPkg struct {
 	// TargetBinUtils provides the target assembler/linker.
 	TargetBinUtils build.Pkg `dep-type:"build"`
 	// KernelHeaders provides the target kernel headers, mounted in sysroot.
-	KernelHeaders build.Pkg `dep-type:"sysroot"`
+	KernelHeaders build.Pkg `dep-type:"sysroot" dep-name:"linux-headers"`
 
 	// Target is the GNU triplet of the produced libc.
 	Target string

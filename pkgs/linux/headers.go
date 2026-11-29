@@ -27,7 +27,7 @@ type HeaderPkg struct {
 	Make     build.Pkg `dep-type:"build" dep-name:"make"`
 
 	// Rsync is used by the kernel's headers_install target.
-	Rsync build.Pkg `dep-type:"build"`
+	Rsync build.Pkg `dep-type:"build" dep-name:"rsync"`
 
 	// Arch is the kernel arch name, for example "arm64".
 	Arch string
