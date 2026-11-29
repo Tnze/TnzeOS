@@ -62,7 +62,7 @@ type Packages struct {
 	Bison     *gnu.AutoconfPkg `pkg-name:"bison" pkg-ver:"3.8" pkg-src:"dl/bison-3.8.tar.lz"`
 	Tar       *gnu.AutoconfPkg `pkg-name:"tar" pkg-ver:"1.35" pkg-src:"dl/tar-1.35.tar.xz"`
 	GZip      *gnu.AutoconfPkg `pkg-name:"gzip" pkg-ver:"1.15" pkg-src:"dl/gzip-1.15.tar.xz"`
-	XZ        *gnu.AutoconfPkg `pkg-name:"xz" pkg-ver:"5.6.4" pkg-src:"dl/xz-5.6.4.tar.xz"`
+	XZ        *gnu.AutoconfPkg `pkg-name:"xz" pkg-ver:"5.8.4" pkg-src:"dl/xz-5.8.4.tar.xz"`
 	LZip      *clzip.ClzipPkg  `pkg-name:"clzip" pkg-ver:"1.16" pkg-src:"dl/clzip-1.16.tar.gz"`
 	FindUtils *gnu.AutoconfPkg `pkg-name:"findutils" pkg-ver:"4.11.0" pkg-src:"dl/findutils-4.11.0.tar.xz"`
 	DiffUtils *gnu.AutoconfPkg `pkg-name:"diffutils" pkg-ver:"3.12" pkg-src:"dl/diffutils-3.12.tar.xz"`
@@ -75,7 +75,7 @@ type Packages struct {
 	BZip2     *bzip2.Bzip2Pkg       `pkg-name:"bzip2" pkg-ver:"1.0.8" pkg-src:"dl/bzip2-1.0.8.tar.gz"`
 	Zstd      *zstd.ZstdPkg         `pkg-name:"zstd" pkg-ver:"1.6.0" pkg-src:"dl/zstd-1.6.0.tar.gz"`
 	GDBM      *gnu.AutoconfPkg      `pkg-name:"gdbm" pkg-ver:"1.26" pkg-src:"dl/gdbm-1.26.tar.gz"`
-	UtilLinux *gnu.AutoconfPkg      `pkg-name:"util-linux" pkg-ver:"2.42" pkg-src:"dl/util-linux-2.42.tar.xz"`
+	UtilLinux *gnu.AutoconfPkg      `pkg-name:"util-linux" pkg-ver:"2.42.4" pkg-src:"dl/util-linux-2.42.4.tar.xz"`
 	Perl      *perl.PerlPkg         `pkg-name:"perl" pkg-ver:"5.44.0" pkg-src:"dl/perl-5.44.0.tar.gz"`
 	OpenSSL   *openssl.OpenSSLPkg   `pkg-name:"openssl" pkg-ver:"4.1.0" pkg-src:"dl/openssl-4.1.0.tar.gz"`
 

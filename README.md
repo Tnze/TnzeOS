@@ -1,6 +1,17 @@
 # TnzeOS
 
-TnzeOS 是一个嵌入式 Linux 系统解决方案。基于 Nix 基础设施，代替 Buildroot、Yocto 等传统工具，将声明式配置与可复现构建引入嵌入式开发领域。
+TnzeOS 是一个嵌入式 Linux 系统解决方案。借鉴 Nix 的声明式配置与可复现构建理念，代替 Buildroot、Yocto 等传统工具，将声明式配置与可复现构建引入嵌入式开发领域。
+
+## 快速开始
+
+目前可用的是 bootstrap 流程，它使用已有的 prebuilt host 工具从源码重建同一套工具，并打包成新的 prebuilt 归档：
+
+```sh
+# 先准备 ${TARGET}/prebuilts 下的初始 prebuilt 集合
+go run ./bundles/bootstrap
+```
+
+更多设计细节见 [DESIGN.md](DESIGN.md) 和 [docs/](docs/)。
 
 ## 系统组成部分
 

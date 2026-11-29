@@ -1,84 +1,161 @@
 # Design
 
-# How to define a package
+## How to define a package
 
 To define a package, the management system wants to know:
 
-- Where to download its source code?
-- What are its all compile time requirements?
-- What are its compile time requirements?
-- How to compile it from source?
+- Where does its source code come from?
+- What are its compile-time requirements?
+- What are its runtime requirements?
+- How is it built from source?
 
-To do so, we define a structure for each package like this.
+A package is a Go type that implements the `build.Pkg` interface. Its
+dependencies are ordinary struct fields tagged with `dep-type`.
 
 ```go
 type MyPackage struct {
-	// ...Source
 	// ...Dependencies
-	// ...Build Commands
+	// ...Build options
 }
 ```
 
-## Source URLs
+## Source tarballs
 
-TODO
+Packages that build from an upstream tarball embed a `*source.SourcePkg` as an
+`input` dependency:
+
+```go
+type MyPackage struct {
+	Source *source.SourcePkg `dep-type:"input"`
+
+	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
+	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	Make      build.Pkg `dep-type:"build" dep-name:"make"`
+	LibC      build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+}
+```
+
+`source.SourcePkg` downloads/extracts the tarball and exposes the tree through
+`BuildContext.Input`. The package then runs its own build commands, for example:
+
+```go
+func (p *MyPackage) Evaluate(ctx build.BuildContext) error {
+	src, err := p.Source.Input(ctx)
+	if err != nil {
+		return err
+	}
+	if err := ctx.Run(filepath.Join(src, "configure"), "--prefix=/usr"); err != nil {
+		return err
+	}
+	if err := ctx.Run("make"); err != nil {
+		return err
+	}
+	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+}
+```
 
 ## Dependencies
 
-There can be different types of dependencies for a package.
-Considering the most complex case -- when you cross-compiling a package.
+There are different kinds of dependencies. For the most complex case --
+cross-compiling a package -- all of them matter at once:
 
-- It's source code is one of itself's dependency. Used on build time.
-- A compiler/toolchain is required for sure.
-- Other dependencies for the building host environment.
-  For example, the `bash`, `python` or `perl` for executing building scrips,
-  building system like `make`, `meson` or `bazel`,
-  utilities like `coreutils`, `diffutils`, `binutils` and `findutils`,
-  other required pre-processors like `m4`, `flex` and `bison`.
-- The dependencies of dependencies. For example, the `glibc`.
-- The runtime dependencies. This is likely to be a dynamic library or executables runs on target machine.
+- The source tarball itself.
+- A compiler/toolchain and other host tools: `bash`, `python`, `perl`,
+  `make`, `coreutils`, `diffutils`, `binutils`, `findutils`, `m4`, `flex`,
+  `bison`, ...
+- The dependencies of those tools, such as `glibc`.
+- Runtime dependencies: shared libraries and executables that run on the
+  target machine.
+- Build-only target packages, such as kernel headers, that belong in the
+  target sysroot but are not installed in the final system.
 
-To describe all of these dependency types, we focoused on each one's characteristics:
+Each dependency declares one or more roles with a `dep-type` tag:
 
-- Where should it go to? Dependency libraries goes to sysroot. Host tools go to build-root.
-- Does this dependency splites to multiple parts? For example, `.so`s and executables are runtime dependencies, `.a`s and `.h`s are compile time dependencies, maybe there are manpages.
+| Role      | Mounted where              | Meaning |
+|-----------|----------------------------|---------|
+| `build`   | `/`                        | Host tool used while building. |
+| `runtime` | `/sysroot`                 | Target package installed in the final system. It is also visible while building, because a runtime dependency is normally needed for linking too. |
+| `sysroot` | `/sysroot`                 | Build-only target package. Not installed in the final system. |
+| `input`   | not mounted automatically  | Built first, then exposed explicitly with `BuildContext.Input`. Source tarballs and packages packed into an archive use this role. |
 
-We use tags to marking dependency behaviors above.
+A field may have several roles, e.g. `dep-type:"sysroot,runtime"`. The
+`dep-name` tag lets `build.Fill` resolve a field by package name; several
+alternatives can be listed with `|`.
 
 ```go
 type MyPackage struct {
-	Source    Pkg `dep-type:"source"`
-	CC        Pkg `dep-type:"build"`
-	Make      Pkg `dep-type:"build" dep-name:"make"`
-	CoreUtils Pkg `dep-type:"build" dep-name:"coreutils"`
+	Source    *source.SourcePkg `dep-type:"input"`
 
-	LibC Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+	CC        build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
+	Make      build.Pkg `dep-type:"build" dep-name:"make"`
+	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+
+	LibC         build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+	LinuxHeaders build.Pkg `dep-type:"sysroot" dep-name:"linux-headers"`
 }
 ```
 
-The structure implement `Pkg` interface.
-So one package can be declared as other's dependency.
+`build.Descriptor` reflects over these tags and produces a `PkgDesc`.
+`build.Fill` resolves the `dep-name` tags against one or more providers. A
+provider is a struct whose fields hold packages; `bundles/bootstrap` uses this
+to fill its package list from a prebuilt host toolchain.
 
-By default, the "build" dependencies are provided in the root
-of the building environment (`/`). The "runtime" dependencies
-are provided in the "sysroot" dir. You could get this path
-from the executing context object.
+The `PkgDesc` is the identity of a package. Its name, version, category,
+configuration and full dependency tree are hashed, so two packages with the
+same hash have the same output and the executor can skip rebuilding one.
 
-### Dependency variants
+## Dependency variants
 
-In usual package managers, a package `foo` can be 
-split into multiple variants.
-For most uses, only dynamic libraries (`.so`) are installed by default `libfoo` package.
-For developments, you can install `libfoo-dev` for header files and static libraries (`.a`).
-Optionally, a `libfoo-man` or `libfoo-docs` provides manpages.
+In usual package managers, a package `foo` can be split into multiple variants.
+For most uses, only dynamic libraries (`.so`) are installed by the default
+`libfoo` package. For development, `libfoo-dev` adds headers and static
+libraries (`.a`). Optionally, `libfoo-man` or `libfoo-docs` provides man pages.
+
+The current packages install everything into one output tree. If variants are
+needed later, they can be modelled as separate `build.Pkg` values with
+different names.
 
 ## The `Pkg` interface
 
-The package cannot decide where it to be installed to,
-the building framework make the decision.
+A package cannot decide where it is installed; the executor makes that
+decision from the dependency roles. A package only describes itself and knows
+how to build its own output.
 
 ```go
 type Pkg interface {
-	Evaluate(ctx Context)
+	Descriptor() *PkgDesc
+	Evaluate(ctx BuildContext) error
 }
 ```
+
+`Evaluate` runs inside the build sandbox. It reads dependencies through
+`BuildContext.Input`, writes its result to `BuildContext.Output`, and runs
+commands with `BuildContext.Run`.
+
+## Bundling overlay layers
+
+The bwrap executor mounts one overlay layer per dependency. A package with a
+large dependency tree (for example systemd) can exceed the kernel's limit on
+the number of overlay layers.
+
+`build/bundle.Bundle` solves this by materializing several packages into one
+output directory. The executor still sees a single ordinary package, so it
+needs no special handling:
+
+```go
+overlay := &bundle.Bundle{
+	Name:     "systemd-overlay",
+	Version:  "1",
+	Packages: []build.Pkg{systemd, glibc, libcap, /* ... */},
+}
+if err := build.Fill(overlay, providers...); err != nil {
+	// CoreUtils is filled from the providers.
+	return err
+}
+```
+
+The bundle copies every member and its runtime closure into one tree, in the
+order given, so a later member overrides files from an earlier one just as a
+higher overlay layer would. This is deliberately manual: only bundle packages
+where the layer count is a real problem, because a bundle hides its members
+from consumers and makes rebuilds coarser.
