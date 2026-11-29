@@ -11,7 +11,13 @@ TnzeOS 是一个嵌入式 Linux 系统解决方案。借鉴 Nix 的声明式配�
 go run ./bundles/bootstrap
 ```
 
-更多设计细节见 [DESIGN.md](DESIGN.md) 和 [docs/](docs/)。
+内核可以在同一套 prebuilt 工具链上单独构建：
+
+```sh
+go run ./bundles/linuxkernel
+```
+
+更多设计细节见 [DESIGN.md](DESIGN.md)，内核构建见 [docs/kernel.md](docs/kernel.md)，其他文档见 [docs/](docs/)。
 
 ## 系统组成部分
 

@@ -38,6 +38,9 @@ type AutoconfPkg struct {
 	Name string
 	// ConfigureArgs are passed to ./configure after its path.
 	ConfigureArgs []string
+	// MakeArgs are extra arguments passed to make and make install, for example
+	// "MAKEINFO=true" to skip regenerating documentation.
+	MakeArgs []string
 }
 
 // Descriptor implements [build.Pkg].
@@ -50,6 +53,9 @@ func (p *AutoconfPkg) Descriptor() *build.PkgDesc {
 	// The output depends on the configure flags: include them in the hash so
 	// that changing ConfigureArgs rebuilds the package.
 	desc.Config = strings.Join(p.ConfigureArgs, " ")
+	if len(p.MakeArgs) > 0 {
+		desc.Config += " " + strings.Join(p.MakeArgs, " ")
+	}
 	return desc
 }
 
@@ -67,10 +73,10 @@ func (p *AutoconfPkg) Evaluate(ctx build.BuildContext) error {
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make"); err != nil {
+	if err := ctx.Run(append([]string{"make"}, p.MakeArgs...)...); err != nil {
 		return err
 	}
-	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+	return ctx.Run(append(append([]string{"make"}, p.MakeArgs...), "install", "DESTDIR="+ctx.Output())...)
 }
 
 var _ build.Pkg = (*AutoconfPkg)(nil)
