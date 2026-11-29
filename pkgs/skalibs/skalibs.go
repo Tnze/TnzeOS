@@ -1,0 +1,78 @@
+package skalibs
+
+import (
+	"path/filepath"
+
+	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/pkgs/autoconf"
+	"github.com/Tnze/TnzeOS/pkgs/source"
+)
+
+const Version = "2.16.0.0"
+
+// https://skarnet.org/software/skalibs/skalibs-2.16.0.0.tar.gz
+
+var configureArgs = []string{"--prefix=/usr"}
+
+// SkalibsPkg builds skalibs, the C library used by the skarnet.org software.
+type SkalibsPkg struct {
+	Source *source.SourcePkg `dep-type:"input"`
+	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+
+	// CC and TargetBinUtils are the cross compiler and binutils. Leave them
+	// nil for a native build.
+	CC             build.Pkg `dep-type:"build"`
+	TargetBinUtils build.Pkg `dep-type:"build"`
+	// LibC and KernelHeaders provide the target sysroot for cross builds.
+	LibC          build.Pkg `dep-type:"sysroot,runtime"`
+	KernelHeaders build.Pkg `dep-type:"sysroot"`
+
+	// Target is the GNU triplet of the target for cross builds. Empty means a
+	// native build.
+	Target string
+	// Name overrides the package name used in the output path.
+	Name string
+}
+
+// Descriptor implements [build.Pkg].
+func (p *SkalibsPkg) Descriptor() *build.PkgDesc {
+	name := p.Name
+	if name == "" {
+		name = "skalibs"
+	}
+	desc := build.Descriptor(name, p.Source.Version, build.CategoryDefault, p)
+	desc.Config = autoconf.Config(configureArgs, nil)
+	if p.Target != "" {
+		desc.Config += "\x00" + p.Target
+	}
+	return desc
+}
+
+// Evaluate implements [build.Pkg].
+func (p *SkalibsPkg) Evaluate(ctx build.BuildContext) error {
+	src, err := p.Source.Input(ctx)
+	if err != nil {
+		return err
+	}
+
+	// The skarnet.org build system writes config.mak next to the sources.
+	const workSrc = "source"
+	if err := ctx.Run("cp", "-a", src, workSrc); err != nil {
+		return err
+	}
+
+	autoconf.Setup(ctx)
+	args := append([]string{filepath.Join(workSrc, "configure")}, configureArgs...)
+	if p.Target != "" {
+		args = append(args, "--host="+p.Target)
+	}
+	if err := ctx.Run(args...); err != nil {
+		return err
+	}
+	if err := ctx.Run("make", "-C", workSrc); err != nil {
+		return err
+	}
+	return ctx.Run("make", "-C", workSrc, "install", "DESTDIR="+ctx.Output())
+}
+
+var _ build.Pkg = (*SkalibsPkg)(nil)
