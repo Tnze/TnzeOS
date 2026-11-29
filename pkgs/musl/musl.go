@@ -1,0 +1,79 @@
+package musl
+
+import (
+	"path/filepath"
+
+	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/pkgs/autoconf"
+	"github.com/Tnze/TnzeOS/pkgs/source"
+)
+
+const Version = "1.2.6"
+
+// https://musl.libc.org/releases/musl-1.2.6.tar.gz
+
+var configureArgs = []string{"--prefix=/usr", "--syslibdir=/lib"}
+
+// MuslPkg builds musl libc.
+//
+// musl builds in the source tree, so the read-only source is copied to a
+// writable directory before running configure and make.
+type MuslPkg struct {
+	Source *source.SourcePkg `dep-type:"input"`
+	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+
+	// CC and TargetBinUtils are the cross compiler and binutils. Leave them
+	// nil for a native build.
+	CC             build.Pkg `dep-type:"build"`
+	TargetBinUtils build.Pkg `dep-type:"build"`
+
+	// Target is the target triplet for cross builds, e.g.
+	// "aarch64-linux-gnu". Empty means a native build.
+	Target string
+	// Name overrides the package name used in the output path.
+	Name string
+}
+
+// Descriptor implements [build.Pkg].
+func (p *MuslPkg) Descriptor() *build.PkgDesc {
+	name := p.Name
+	if name == "" {
+		name = "musl"
+	}
+	desc := build.Descriptor(name, p.Source.Version, build.CategoryDefault, p)
+	desc.Config = autoconf.Config(configureArgs, nil)
+	if p.Target != "" {
+		desc.Config += "\x00" + p.Target
+	}
+	return desc
+}
+
+// Evaluate implements [build.Pkg].
+func (p *MuslPkg) Evaluate(ctx build.BuildContext) error {
+	src, err := p.Source.Input(ctx)
+	if err != nil {
+		return err
+	}
+
+	const workSrc = "source"
+	if err := ctx.Run("cp", "-a", src, workSrc); err != nil {
+		return err
+	}
+
+	autoconf.Setup(ctx)
+	args := append([]string{filepath.Join(workSrc, "configure")}, configureArgs...)
+	if p.Target != "" {
+		args = append(args, "--target="+p.Target, "CC="+p.Target+"-gcc")
+	}
+	if err := ctx.Run(args...); err != nil {
+		return err
+	}
+	// musl's configure writes config.mak in the current directory and symlinks
+	// the top-level Makefile, so the build must run from here, not from workSrc.
+	if err := ctx.Run("make"); err != nil {
+		return err
+	}
+	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+}
+
+var _ build.Pkg = (*MuslPkg)(nil)
