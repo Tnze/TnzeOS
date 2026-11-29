@@ -1,119 +1,82 @@
 package python
 
 import (
-	"crypto/sha3"
-	"encoding/binary"
-	"encoding/hex"
-	"hash"
-	"iter"
+	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/pkgs/source"
 )
+
+const Version = "3.15.2"
 
 // https://www.python.org/ftp/python/3.15.2/Python-3.15.2.tar.xz
 
-type Options struct {
-	Host             *build.HostBuilder
-	HostCC, HostMake build.Pkg
-
-	LibC       build.Pkg
-	LibM, ZLib build.Pkg
-	LibExpet   build.Pkg
-}
-
-func NewPythonPkg(name string, options Options, source build.Pkg) build.Pkg {
-	return &PythonPkg{
-		name: name,
-		buildTask: pythonBuildTask{
-			name: name,
-			host: options.Host,
-			hostDeps: []build.Pkg{
-				options.HostCC, options.HostMake,
-				options.LibC, options.LibM, options.ZLib, options.LibExpet,
-			},
-			deps: []build.Pkg{
-				options.LibC, options.LibM, options.ZLib, options.LibExpet,
-			},
-		},
-	}
-}
-
+// PythonPkg builds CPython for the host platform.
+//
+// The interpreter itself only needs libc, but `make install` runs ensurepip,
+// which imports zlib to unpack the bundled pip wheel, so zlib is not optional.
+// zlib and xz are declared as build dependencies so that configure finds their
+// headers in /usr, and as runtime dependencies because the zlib and lzma
+// extension modules load their shared libraries at runtime.
 type PythonPkg struct {
-	name      string
-	options   Options
-	buildTask pythonBuildTask
+	Source *source.SourcePkg `dep-type:"input"`
+
+	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
+	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	Sed       build.Pkg `dep-type:"build" dep-name:"sed"`
+	Grep      build.Pkg `dep-type:"build" dep-name:"grep"`
+	Awk       build.Pkg `dep-type:"build" dep-name:"gawk|awk"`
+	M4        build.Pkg `dep-type:"build" dep-name:"m4"`
+	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
+	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
+	Tar       build.Pkg `dep-type:"build" dep-name:"tar"`
+
+	CC       build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
+	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
+	Make     build.Pkg `dep-type:"build" dep-name:"make"`
+
+	LibC         build.Pkg `dep-type:"sysroot,runtime" dep-name:"glibc|musl"`
+	LinuxHeaders build.Pkg `dep-type:"sysroot" dep-name:"linux-headers"`
+	ZLib         build.Pkg `dep-type:"build,runtime" dep-name:"zlib"`
+	XZ           build.Pkg `dep-type:"build,runtime" dep-name:"xz"`
+
+	// Name overrides the package name used in the output path.
+	Name string
 }
 
-func (p *PythonPkg) Name() string { return p.name }
-
-func (p *PythonPkg) Path() string {
-	h := sha3.New256()
-	p.Hash(h)
-	hash := h.Sum(nil)
-	return "out/" + p.name + "-" + hex.EncodeToString(hash)
-}
-
-func (p *PythonPkg) Hash(h hash.Hash) {
-	binary.Write(h, binary.BigEndian, len(p.name))
-	h.Write([]byte(p.name))
-	p.buildTask.Hash(h)
-}
-
-func (p *PythonPkg) Deps() []build.Pkg {
-	return []build.Pkg{
-		p.options.LibC,
-		p.options.LibM,
-		p.options.ZLib,
-		p.options.LibExpet,
+// Descriptor implements [build.Pkg].
+func (p *PythonPkg) Descriptor() *build.PkgDesc {
+	name := p.Name
+	if name == "" {
+		name = "python"
 	}
+	return build.Descriptor(name, p.Source.Version, build.CategoryDefault, p)
 }
 
-func (p *PythonPkg) Dev() iter.Seq[string] { return func(func(string) bool) { /* TODO */ } }
-func (p *PythonPkg) Rel() iter.Seq[string] { return func(func(string) bool) { /* TODO */ } }
-
-func (p *PythonPkg) Task() build.BuildTask { return &p.buildTask }
-
-type pythonBuildTask struct {
-	name string
-	host *build.HostBuilder
-
-	hostDeps, deps []build.Pkg
-	source         build.Pkg
-}
-
-func (p *pythonBuildTask) Name() string { return p.name }
-
-func (p *pythonBuildTask) Hash(h hash.Hash) {
-	binary.Write(h, binary.BigEndian, len(p.name))
-	h.Write([]byte(p.name))
-
-	binary.Write(h, binary.BigEndian, len(p.hostDeps))
-	for _, deps := range p.hostDeps {
-		deps.Hash(h)
+// Evaluate implements [build.Pkg].
+func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
+	src, err := p.Source.Input(ctx)
+	if err != nil {
+		return err
 	}
+	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
+	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	binary.Write(h, binary.BigEndian, len(p.deps))
-	for _, deps := range p.deps {
-		deps.Hash(h)
+	// pkg-config is not part of the prebuilt set, so configure has to detect
+	// the optional libraries from their headers and sonames in /usr.
+	if err := ctx.Run(
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--with-ensurepip=install",
+		"--with-pkg-config=no",
+	); err != nil {
+		return err
 	}
-
-	panic("TODO")
+	if err := ctx.Run("make"); err != nil {
+		return err
+	}
+	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
 }
 
-func (p *pythonBuildTask) HostDeps() []build.Pkg { return p.hostDeps }
-func (p *pythonBuildTask) Deps() []build.Pkg     { return p.deps }
-func (p *pythonBuildTask) ExtraDeps() iter.Seq2[string, []build.Pkg] {
-	return func(func(string, []build.Pkg) bool) {}
-}
-func (p *pythonBuildTask) Source() build.Pkg               { return p.source }
-func (p *pythonBuildTask) HostBuilder() *build.HostBuilder { return p.host }
-
-func (p *pythonBuildTask) Commands() [][]string {
-	var cmds [][]string
-	cmds = append(cmds, []string{"/src/configure", "--help"})
-	cmds = append(cmds, []string{"/src/configure", "--prefix=/usr"})
-	cmds = append(cmds, []string{"make"})
-	cmds = append(cmds, []string{"make", "test"})
-	cmds = append(cmds, []string{"make", "install"})
-	return cmds
-}
+var _ build.Pkg = (*PythonPkg)(nil)

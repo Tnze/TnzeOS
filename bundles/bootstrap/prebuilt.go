@@ -17,6 +17,7 @@ type HostPrebuiltPkgs struct {
 	GMP, MPFR, MPC prebuilt.PrebuiltPkg
 
 	GCC, Make prebuilt.PrebuiltPkg
+	ZLib      prebuilt.PrebuiltPkg
 	Python    prebuilt.PrebuiltPkg
 }
 
@@ -50,6 +51,10 @@ func prebuiltPkgs() (pkgs HostPrebuiltPkgs) {
 		},
 	}
 	pkgs.Make = prebuilt.PrebuiltPkg{Name: "make", Version: "4.4.1", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
-	pkgs.Python = prebuilt.PrebuiltPkg{Name: "python", Version: "3.15.2", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
+	pkgs.ZLib = prebuilt.PrebuiltPkg{Name: "zlib", Version: "1.4", RuntimeDeps: []build.Pkg{&pkgs.GLibC}}
+	pkgs.Python = prebuilt.PrebuiltPkg{
+		Name: "python", Version: "3.15.2",
+		RuntimeDeps: []build.Pkg{&pkgs.GLibC, &pkgs.ZLib, &pkgs.XZ},
+	}
 	return
 }

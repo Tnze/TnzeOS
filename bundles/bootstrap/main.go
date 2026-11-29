@@ -22,8 +22,10 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu/mpc"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/mpfr"
 	"github.com/Tnze/TnzeOS/pkgs/linux"
+	"github.com/Tnze/TnzeOS/pkgs/python"
 	"github.com/Tnze/TnzeOS/pkgs/rsync"
 	"github.com/Tnze/TnzeOS/pkgs/source"
+	"github.com/Tnze/TnzeOS/pkgs/zlib"
 )
 
 // publication pairs a package built from source with the prebuilt identity it
@@ -119,6 +121,11 @@ func publications(prebuilts *HostPrebuiltPkgs) ([]publication, error) {
 		return nil, err
 	}
 
+	zlibPkg, err := newZLib(providers)
+	if err != nil {
+		return nil, err
+	}
+
 	makePkg, err := newConfigure(providers, "make", "4.4.1", "dl/make-4.4.1.tar.lz",
 		"--prefix=/usr")
 	if err != nil {
@@ -177,6 +184,10 @@ func publications(prebuilts *HostPrebuiltPkgs) ([]publication, error) {
 	if err != nil {
 		return nil, err
 	}
+	pythonPkg, err := newPython(providers, glibcPkg, zlibPkg, xzPkg)
+	if err != nil {
+		return nil, err
+	}
 	findutilsPkg, err := newConfigure(providers, "findutils", "4.11.0", "dl/findutils-4.11.0.tar.xz",
 		"--prefix=/usr", "--disable-nls")
 	if err != nil {
@@ -194,6 +205,7 @@ func publications(prebuilts *HostPrebuiltPkgs) ([]publication, error) {
 		{Built: gmpPkg, As: &prebuilts.GMP},
 		{Built: mpfrPkg, As: &prebuilts.MPFR},
 		{Built: mpcPkg, As: &prebuilts.MPC},
+		{Built: zlibPkg, As: &prebuilts.ZLib},
 		{Built: glibcPkg, As: &prebuilts.GLibC},
 		{Built: gccPkg, As: &prebuilts.GCC},
 		{Built: makePkg, As: &prebuilts.Make},
@@ -210,6 +222,7 @@ func publications(prebuilts *HostPrebuiltPkgs) ([]publication, error) {
 		{Built: lzipPkg, As: &prebuilts.LZip},
 		{Built: findutilsPkg, As: &prebuilts.FindUtils},
 		{Built: diffutilsPkg, As: &prebuilts.DiffUtils},
+		{Built: pythonPkg, As: &prebuilts.Python},
 	}, nil
 }
 
@@ -346,6 +359,35 @@ func newLZip(providers []any) (*clzip.ClzipPkg, error) {
 	pkg := &clzip.ClzipPkg{Source: src}
 	if err := build.Fill(pkg, providers...); err != nil {
 		return nil, fmt.Errorf("fill lzip: %w", err)
+	}
+	return pkg, nil
+}
+
+func newZLib(providers []any) (*zlib.ZlibPkg, error) {
+	src, err := fillSource("zlib", "1.4", "dl/zlib-1.4.tar.xz", providers)
+	if err != nil {
+		return nil, err
+	}
+	pkg := &zlib.ZlibPkg{Source: src}
+	if err := build.Fill(pkg, providers...); err != nil {
+		return nil, fmt.Errorf("fill zlib: %w", err)
+	}
+	return pkg, nil
+}
+
+func newPython(providers []any, libc, zlibPkg, xzPkg build.Pkg) (*python.PythonPkg, error) {
+	src, err := fillSource("python", "3.15.2", "dl/Python-3.15.2.tar.xz", providers)
+	if err != nil {
+		return nil, err
+	}
+	pkg := &python.PythonPkg{
+		Source: src,
+		LibC:   libc,
+		ZLib:   zlibPkg,
+		XZ:     xzPkg,
+	}
+	if err := build.Fill(pkg, providers...); err != nil {
+		return nil, fmt.Errorf("fill python: %w", err)
 	}
 	return pkg, nil
 }
