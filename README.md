@@ -17,7 +17,15 @@ go run ./cmd/bootstrap
 go run ./cmd/linuxkernel
 ```
 
-更多设计细节见 [DESIGN.md](DESIGN.md)，内核构建见 [docs/kernel.md](docs/kernel.md)，其他文档见 [docs/](docs/)。
+构建 aarch64 的 glibc + s6 rootfs，并打包成 tar 或 erofs：
+
+```sh
+go run ./cmd/rootfs                 # 默认 tar.gz
+go run ./cmd/rootfs -format erofs   # 需要 erofs-utils
+```
+
+更多设计细节见 [DESIGN.md](DESIGN.md)，内核构建见 [docs/kernel.md](docs/kernel.md)，
+rootfs 构建见 [docs/rootfs.md](docs/rootfs.md)，其他文档见 [docs/](docs/)。
 
 ## 系统组成部分
 

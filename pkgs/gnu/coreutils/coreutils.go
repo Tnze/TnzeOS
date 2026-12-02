@@ -1,6 +1,7 @@
 package coreutils
 
 import (
+	"fmt"
 	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
@@ -43,6 +44,10 @@ type CoreutilsPkg struct {
 	CC build.Pkg `dep-type:"build"`
 	// TargetBinUtils provides the target assembler and linker.
 	TargetBinUtils build.Pkg `dep-type:"build"`
+	// BuildCC is the host compiler used for build-time helper programs. It is
+	// required when Build differs from Target, because the base bundle only
+	// provides the cross compiler. Leave it nil for a native build.
+	BuildCC build.Pkg `dep-type:"build"`
 	// LibC is needed both for compiling and at runtime.
 	LibC          build.Pkg `dep-type:"sysroot,runtime"`
 	KernelHeaders build.Pkg `dep-type:"sysroot"`
@@ -69,6 +74,9 @@ func (c *CoreutilsPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (c *CoreutilsPkg) Evaluate(ctx build.BuildContext) error {
+	if c.Build != "" && c.Build != c.Target && c.BuildCC == nil {
+		return fmt.Errorf("coreutils: Build is %q and Target is %q but BuildCC is not set", c.Build, c.Target)
+	}
 	src, err := c.Source.Input(ctx)
 	if err != nil {
 		return err

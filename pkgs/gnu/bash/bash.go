@@ -1,6 +1,7 @@
 package bash
 
 import (
+	"fmt"
 	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
@@ -29,6 +30,10 @@ type BashPkg struct {
 	CC build.Pkg `dep-type:"build"`
 	// TargetBinUtils provides the target assembler and linker.
 	TargetBinUtils build.Pkg `dep-type:"build"`
+	// BuildCC is the host compiler used for build-time helper programs such as
+	// mksignames. It is required when Build is set, because the base bundle only
+	// provides the cross compiler. Leave it nil for a native build.
+	BuildCC build.Pkg `dep-type:"build"`
 	// LibC is needed both for compiling and at runtime.
 	LibC          build.Pkg `dep-type:"sysroot,runtime"`
 	KernelHeaders build.Pkg `dep-type:"sysroot"`
@@ -55,6 +60,9 @@ func (b *BashPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (b *BashPkg) Evaluate(ctx build.BuildContext) error {
+	if b.Build != "" && b.BuildCC == nil {
+		return fmt.Errorf("bash: Build is %q but BuildCC is not set", b.Build)
+	}
 	src, err := b.Source.Input(ctx)
 	if err != nil {
 		return err

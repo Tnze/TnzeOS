@@ -28,6 +28,9 @@ func TestNewMusl(t *testing.T) {
 	if b.Target != "x86_64-linux-musl" {
 		t.Fatalf("target = %q", b.Target)
 	}
+	if b.Toolchain == nil || b.Toolchain.GCC == nil || b.Toolchain.LibC == nil {
+		t.Fatal("base does not expose the cross toolchain")
+	}
 	if pkg, ok := b.Provide("base"); !ok || pkg != b.Host {
 		t.Fatalf("base does not resolve to the host bundle")
 	}

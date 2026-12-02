@@ -53,6 +53,7 @@ func newRISCVHelloWorld(prebuilts *common.HostPrebuiltPkgs) (build.Pkg, error) {
 		Build:          buildTriplet,
 		CC:             toolchain.GCC,
 		TargetBinUtils: toolchain.Binutils,
+		BuildCC:        &prebuilts.GCC,
 		LibC:           toolchain.LibC,
 		KernelHeaders:  toolchain.Headers,
 	}
@@ -66,6 +67,7 @@ func newRISCVHelloWorld(prebuilts *common.HostPrebuiltPkgs) (build.Pkg, error) {
 		Build:          buildTriplet,
 		CC:             toolchain.GCC,
 		TargetBinUtils: toolchain.Binutils,
+		BuildCC:        &prebuilts.GCC,
 		LibC:           toolchain.LibC,
 		KernelHeaders:  toolchain.Headers,
 	}

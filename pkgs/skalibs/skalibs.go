@@ -14,6 +14,15 @@ const Version = "2.16.0.0"
 
 var configureArgs = []string{"--prefix=/usr"}
 
+// crossSysdeps are the runtime sysdeps that skalibs cannot autodetect when
+// cross-compiling. The values describe a modern Linux target.
+var crossSysdeps = []string{
+	"--with-sysdep-devurandom=yes",
+	"--with-sysdep-posixspawnearlyreturn=no",
+	"--with-sysdep-procselfexe=/proc/self/exe",
+	"--with-sysdep-selectinfinite=yes",
+}
+
 // SkalibsPkg builds skalibs, the C library used by the skarnet.org software.
 type SkalibsPkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
@@ -34,6 +43,15 @@ type SkalibsPkg struct {
 	Name string
 }
 
+// args returns the configure arguments for the selected build mode.
+func (p *SkalibsPkg) args() []string {
+	args := append([]string{}, configureArgs...)
+	if p.Target != "" {
+		args = append(args, crossSysdeps...)
+	}
+	return args
+}
+
 // Descriptor implements [build.Pkg].
 func (p *SkalibsPkg) Descriptor() *build.PkgDesc {
 	name := p.Name
@@ -41,7 +59,7 @@ func (p *SkalibsPkg) Descriptor() *build.PkgDesc {
 		name = "skalibs"
 	}
 	desc := build.Descriptor(name, p.Source.Version, build.CategoryDefault, p)
-	desc.Config = autoconf.Config(configureArgs, nil)
+	desc.Config = autoconf.Config(p.args(), nil)
 	if p.Target != "" {
 		desc.Config += "\x00" + p.Target
 	}
@@ -62,7 +80,7 @@ func (p *SkalibsPkg) Evaluate(ctx build.BuildContext) error {
 	}
 
 	autoconf.Setup(ctx)
-	args := append([]string{filepath.Join(workSrc, "configure")}, configureArgs...)
+	args := append([]string{filepath.Join(workSrc, "configure")}, p.args()...)
 	if p.Target != "" {
 		args = append(args, "--host="+p.Target)
 	}

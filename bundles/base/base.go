@@ -54,6 +54,10 @@ type Base struct {
 	Host *bundle.Bundle
 	// Sysroot is mounted at /sysroot and provides the target libc and headers.
 	Sysroot *bundle.Bundle
+	// Toolchain holds the individual cross packages. Callers that build target
+	// packages use them as explicit CC, TargetBinUtils, LibC and KernelHeaders
+	// dependencies.
+	Toolchain *gcc.CrossToolchain
 }
 
 // New builds the toolchain for the variant and pairs the host and sysroot
@@ -113,7 +117,12 @@ func New(prebuilts *common.HostPrebuiltPkgs, opts Options) (*Base, error) {
 		},
 		CoreUtils: &prebuilts.CoreUtils,
 	}
-	return &Base{Target: opts.Target, Host: host, Sysroot: sysroot}, nil
+	return &Base{
+		Target:    opts.Target,
+		Host:      host,
+		Sysroot:   sysroot,
+		Toolchain: toolchain,
+	}, nil
 }
 
 // Provide implements [build.Provider]. "base" resolves to the host bundle and
