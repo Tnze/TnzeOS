@@ -35,10 +35,41 @@ func Setup(ctx build.BuildContext) {
 // provides a different driver, such as clang, will replace this helper with a
 // base-provided CC.
 func TargetArgs(target string) []string {
-	if target == "" {
+	return CrossArgs(target, "")
+}
+
+// CrossArgs returns the configure arguments for a Canadian cross, where the
+// program is produced for host but the build runs on build.
+//
+// The target compiler is the cross driver <host>-gcc, which itself runs on the
+// build machine. When build differs from host, configure must be told the build
+// triplet and that its helper programs are compiled with the build machine's
+// native compiler, which the base bundle installs as "gcc". An empty host
+// means a native build and returns nil.
+func CrossArgs(host, build string) []string {
+	if host == "" {
 		return nil
 	}
-	return []string{"--host=" + target, "CC=" + target + "-gcc"}
+	args := []string{"--host=" + host, "CC=" + host + "-gcc"}
+	if build != "" && build != host {
+		args = append(args,
+			"--build="+build,
+			"CC_FOR_BUILD=gcc",
+			"BUILD_CC=gcc",
+		)
+	}
+	return args
+}
+
+// RemoveLibtoolArchives deletes the libtool .la files installed under output.
+//
+// A .la file records an absolute libdir. In a cross build that libdir is the
+// target /usr/lib, which inside the build container is the build machine's
+// library directory, so libtool links host-architecture libraries. Removing the
+// archives makes libtool resolve -l<name> through the normal -L search order,
+// where the sysroot comes first.
+func RemoveLibtoolArchives(ctx build.BuildContext) error {
+	return ctx.Run("find", ctx.Output(), "-name", "*.la", "-delete")
 }
 
 // Build extracts src and runs its configure script, make and make install.

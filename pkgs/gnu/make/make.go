@@ -22,10 +22,13 @@ type MakePkg struct {
 	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
 
 	Target string
+	// Build is the GNU triplet of the build machine. Set it for a Canadian
+	// cross build.
+	Build string
 }
 
 func (p *MakePkg) args() []string {
-	return append(append([]string{}, configureArgs...), autoconf.TargetArgs(p.Target)...)
+	return append(append([]string{}, configureArgs...), autoconf.CrossArgs(p.Target, p.Build)...)
 }
 
 // Descriptor implements [build.Pkg].

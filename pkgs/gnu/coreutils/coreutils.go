@@ -88,16 +88,9 @@ func (c *CoreutilsPkg) Evaluate(ctx build.BuildContext) error {
 	args := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
-		"--host=" + c.Target,
-		"CC=" + c.Target + "-gcc",
 		"--disable-nls",
 	}
-	if c.Build != "" {
-		args = append(args, "--build="+c.Build)
-	}
-	if c.Build != "" && c.Build != c.Target {
-		args = append(args, "BUILD_CC=gcc")
-	}
+	args = append(args, autoconf.CrossArgs(c.Target, c.Build)...)
 
 	if err := ctx.Run(args...); err != nil {
 		return err

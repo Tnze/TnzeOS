@@ -42,6 +42,10 @@ type Options struct {
 	KernelArch string
 	// Build is the GNU triplet of the build machine.
 	Build string
+	// Languages is the front-end list of the final cross compiler. Empty means
+	// "c". A Canadian cross bootstrap sets "c,c++" so the produced native
+	// compiler can rebuild itself.
+	Languages string
 
 	Sources Sources
 }
@@ -77,6 +81,7 @@ func New(prebuilts *common.HostPrebuiltPkgs, opts Options) (*Base, error) {
 		Target:     opts.Target,
 		KernelArch: opts.KernelArch,
 		Build:      opts.Build,
+		Languages:  opts.Languages,
 		Providers:  []any{prebuilts},
 		Binutils:   opts.Sources.Binutils,
 		GCC:        opts.Sources.GCC,

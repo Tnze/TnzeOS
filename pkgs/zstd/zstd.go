@@ -12,10 +12,16 @@ const Version = "1.6.0"
 // ZstdPkg builds libzstd and the zstd tool for the host platform. It has no
 // configure script; the top-level Makefile supports PREFIX and DESTDIR.
 type ZstdPkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+	Source  *source.SourcePkg `dep-type:"input"`
+	Base    build.Pkg         `dep-type:"build" dep-name:"base"`
+	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
 
 	Name string
+
+	// Target is the GNU triplet to build for. Empty means native.
+	Target string
+	// Build is the GNU triplet of the build machine for a Canadian cross.
+	Build string
 }
 
 // Descriptor implements [build.Pkg].
@@ -24,7 +30,9 @@ func (z *ZstdPkg) Descriptor() *build.PkgDesc {
 	if name == "" {
 		name = "zstd"
 	}
-	return build.Descriptor(name, z.Source.Version, build.CategoryDefault, z)
+	desc := build.Descriptor(name, z.Source.Version, build.CategoryDefault, z)
+	desc.Config = z.Target + " " + z.Build
+	return desc
 }
 
 // Evaluate implements [build.Pkg].
@@ -37,6 +45,12 @@ func (z *ZstdPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 	ctx.SetEnv("CC", "gcc")
+	if z.Target != "" {
+		// zstd's Makefile reads the tool names from the environment.
+		ctx.SetEnv("CC", z.Target+"-gcc")
+		ctx.SetEnv("AR", z.Target+"-ar")
+		ctx.SetEnv("RANLIB", z.Target+"-ranlib")
+	}
 
 	// The Makefile writes its object files next to the sources, which are
 	// mounted read-only, so build from a writable copy.

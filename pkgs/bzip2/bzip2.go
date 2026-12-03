@@ -16,10 +16,16 @@ const Version = "1.0.8"
 // bzip2 does not use autotools: it has plain Makefiles, and its install target
 // only understands PREFIX (no DESTDIR).
 type Bzip2Pkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+	Source  *source.SourcePkg `dep-type:"input"`
+	Base    build.Pkg         `dep-type:"build" dep-name:"base"`
+	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
 
 	Name string
+
+	// Target is the GNU triplet to build for. Empty means native.
+	Target string
+	// Build is the GNU triplet of the build machine for a Canadian cross.
+	Build string
 }
 
 // Descriptor implements [build.Pkg].
@@ -28,7 +34,9 @@ func (b *Bzip2Pkg) Descriptor() *build.PkgDesc {
 	if name == "" {
 		name = "bzip2"
 	}
-	return build.Descriptor(name, b.Source.Version, build.CategoryDefault, b)
+	desc := build.Descriptor(name, b.Source.Version, build.CategoryDefault, b)
+	desc.Config = b.Target + " " + b.Build
+	return desc
 }
 
 // Evaluate implements [build.Pkg].
@@ -41,6 +49,12 @@ func (b *Bzip2Pkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 	ctx.SetEnv("CC", "gcc")
+	if b.Target != "" {
+		// bzip2's Makefile reads the tool names from the environment.
+		ctx.SetEnv("CC", b.Target+"-gcc")
+		ctx.SetEnv("AR", b.Target+"-ar")
+		ctx.SetEnv("RANLIB", b.Target+"-ranlib")
+	}
 
 	// The Makefile writes its object files next to the sources, which are
 	// mounted read-only, so build from a writable copy.

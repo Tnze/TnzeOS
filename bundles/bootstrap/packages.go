@@ -70,7 +70,7 @@ type Packages struct {
 
 	Make      *makepkg.MakePkg        `pkg-name:"make" pkg-ver:"4.4.1" pkg-src:"dl/make-4.4.1.tar.lz"`
 	Bash      *bash.BashPkg           `pkg-name:"bash" pkg-ver:"5.3" pkg-src:"dl/bash-5.3.tar.gz"`
-	CoreUtils *coreutils.HostPkg      `pkg-name:"coreutils" pkg-ver:"9.12" pkg-src:"dl/coreutils-9.12.tar.xz"`
+	CoreUtils *coreutils.CoreutilsPkg `pkg-name:"coreutils" pkg-ver:"9.12" pkg-src:"dl/coreutils-9.12.tar.xz"`
 	Sed       *sed.SedPkg             `pkg-name:"sed" pkg-ver:"4.10" pkg-src:"dl/sed-4.10.tar.xz"`
 	Gawk      *gawk.GawkPkg           `pkg-name:"gawk" pkg-ver:"5.4.1" pkg-src:"dl/gawk-5.4.1.tar.xz"`
 	Grep      *grep.GrepPkg           `pkg-name:"grep" pkg-ver:"3.12" pkg-src:"dl/grep-3.12.tar.xz"`
@@ -98,22 +98,22 @@ type Packages struct {
 	Python *python.PythonPkg `pkg-name:"python" pkg-ver:"3.15.2" pkg-src:"dl/Python-3.15.2.tar.xz"`
 }
 
-// newPackages constructs the package list. Sources and dependency fields are
-// filled by [Packages.Fill].
-func newPackages() *Packages {
+// newPackages constructs the package list for arch. Sources and dependency
+// fields are filled by [Packages.Fill].
+func newPackages(arch Arch) *Packages {
 	p := &Packages{
 		Rsync:        &rsync.RsyncPkg{},
-		LinuxHeaders: &linux.HeaderPkg{Arch: "x86"},
+		LinuxHeaders: &linux.HeaderPkg{Arch: arch.KernelArch},
 		BinUtils:     &binutils.BinutilsPkg{},
 		GMP:          &gmp.GMPPkg{},
 		MPFR:         &mpfr.MPFRPkg{},
 		MPC:          &mpc.MPCPkg{},
 		ZLib:         &zlib.ZlibPkg{},
-		GLibC:        &glibc.GLibCPkg{LibDir: "/usr/lib64"},
+		GLibC:        &glibc.GLibCPkg{LibDir: arch.LibDir},
 		GCC:          &gcc.GCCPkg{},
 		Make:         &makepkg.MakePkg{},
 		Bash:         &bash.BashPkg{},
-		CoreUtils:    &coreutils.HostPkg{},
+		CoreUtils:    &coreutils.CoreutilsPkg{},
 		Sed:          &sed.SedPkg{},
 		Gawk:         &gawk.GawkPkg{},
 		Grep:         &grep.GrepPkg{},
@@ -164,6 +164,13 @@ func (p *Packages) Fill(providers ...any) error {
 	if err := p.fillSources(providers...); err != nil {
 		return err
 	}
+	return p.fillDependencies(providers...)
+}
+
+// fillDependencies resolves the `dep-name` fields of every package. Sources
+// must already be set, either by [Packages.Fill] or by a caller that built an
+// environment between source filling and dependency filling.
+func (p *Packages) fillDependencies(providers ...any) error {
 	for _, pkg := range p.all() {
 		if err := build.Fill(pkg, providers...); err != nil {
 			return fmt.Errorf("fill %s: %w", pkg.Descriptor().Name, err)
@@ -240,15 +247,22 @@ func setSource(pkg build.Pkg, src *source.SourcePkg) error {
 
 // publications pairs every published package with the prebuilt identity it is
 // published under. The archive renames each built tree accordingly.
-func (p *Packages) publications(prebuilts *common.HostPrebuiltPkgs) []Publication {
+func (p *Packages) publications(prebuilts *common.HostPrebuiltPkgs, cross *gcc.CrossToolchain) []Publication {
+	// A cross toolchain already builds the kernel headers and the target libc
+	// while setting up the base, so publish those instead of building them a
+	// second time from the package list.
+	var headers, libc build.Pkg = p.LinuxHeaders, p.GLibC
+	if cross != nil {
+		headers, libc = cross.Headers, cross.LibC
+	}
 	return []Publication{
-		{Built: p.LinuxHeaders, As: &prebuilts.LinuxHeaders},
+		{Built: headers, As: &prebuilts.LinuxHeaders},
 		{Built: p.BinUtils, As: &prebuilts.BinUtils},
 		{Built: p.GMP, As: &prebuilts.GMP},
 		{Built: p.MPFR, As: &prebuilts.MPFR},
 		{Built: p.MPC, As: &prebuilts.MPC},
 		{Built: p.ZLib, As: &prebuilts.ZLib},
-		{Built: p.GLibC, As: &prebuilts.GLibC},
+		{Built: libc, As: &prebuilts.GLibC},
 		{Built: p.GCC, As: &prebuilts.GCC},
 		{Built: p.Make, As: &prebuilts.Make},
 		{Built: p.Bash, As: &prebuilts.Bash},

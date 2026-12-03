@@ -19,10 +19,23 @@ type GzipPkg struct {
 	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
 
 	Target string
+	// Build is the GNU triplet of the build machine. Set it for a Canadian
+	// cross build.
+	Build string
 }
 
 func (p *GzipPkg) args() []string {
-	return append(append([]string{}, configureArgs...), autoconf.TargetArgs(p.Target)...)
+	args := append([]string{}, configureArgs...)
+	if p.Target != "" {
+		// gzip.h defines an internal `head` macro. Some Linux UAPI headers have
+		// a struct member with that name, notably aarch64's <asm/sigcontext.h>
+		// (`struct _aarch64_ctx head;`), so the macro turns the declaration into
+		// a syntax error. MAXSEG_64K selects gzip's two-array tab_prefix layout,
+		// which names the macro `tab_prefix1` instead. The name is historical;
+		// on a 64-bit target it only changes the internal storage layout.
+		args = append(args, "CPPFLAGS=-DMAXSEG_64K")
+	}
+	return append(args, autoconf.CrossArgs(p.Target, p.Build)...)
 }
 
 // Descriptor implements [build.Pkg].

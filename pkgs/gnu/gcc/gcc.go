@@ -17,22 +17,49 @@ const (
 
 // https://gcc.gnu.org/pub/gcc/releases/gcc-16.2.0/gcc-16.2.0.tar.xz
 
-// GCCPkg builds a native GCC.
+// GCCPkg builds a compiler for the platform it runs on.
+//
+// With Target and Build empty it is a plain native compiler, as built by the
+// bootstrap itself. With Target == Host and Build set to a different triplet it
+// is a Canadian cross: the compiler runs on Target but is built on Build. That
+// is how the bootstrap produces the aarch64 prebuilt compiler from an x86_64
+// build machine.
 type GCCPkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
 	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+
+	// CC is the target cross compiler that produces the host objects. The base
+	// bundle provides it as <Target>-gcc; it is declared explicitly so a base
+	// without a compiler can still fill it.
+	CC build.Pkg `dep-type:"build"`
+	// TargetBinUtils provides the target assembler and linker used while
+	// building the target runtime libraries.
+	TargetBinUtils build.Pkg `dep-type:"build"`
+	// BuildCC is the build machine compiler used for generator programs.
+	BuildCC build.Pkg `dep-type:"build"`
 
 	LibC         build.Pkg `dep-type:"sysroot,runtime" dep-name:"glibc|musl"`
 	LinuxHeaders build.Pkg `dep-type:"sysroot" dep-name:"linux-headers"`
 	GMP          build.Pkg `dep-type:"sysroot" dep-name:"gmp"`
 	MPFR         build.Pkg `dep-type:"sysroot" dep-name:"mpfr"`
 	MPC          build.Pkg `dep-type:"sysroot" dep-name:"mpc"`
+
+	// Target is the GNU triplet of the compiler's target and of the machine it
+	// runs on. Empty means a native build.
+	Target string
+	// Build is the GNU triplet of the build machine for a Canadian cross.
+	Build string
+}
+
+// canadian reports whether the compiler is a Canadian cross.
+func (g *GCCPkg) canadian() bool {
+	return g.Target != "" && g.Build != "" && g.Build != g.Target
 }
 
 // Descriptor implements [build.Pkg].
 func (g *GCCPkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor(g.Source.Name, g.Source.Version, build.CategoryDefault, g)
-	desc.Config = languages
+	desc.Config = g.Target + " " + g.Build + "\x00" + languages
 	return desc
 }
 
@@ -43,17 +70,38 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 	if err != nil {
 		return err
 	}
-	return configureBuild(ctx,
+
+	args := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
 		"--disable-multilib",
 		"--disable-nls",
 		"--disable-bootstrap",
-		"--enable-languages="+languages,
+		"--enable-languages=" + languages,
 		"--with-gmp=/sysroot/usr",
 		"--with-mpfr=/sysroot/usr",
 		"--with-mpc=/sysroot/usr",
-	)
+	}
+	if g.canadian() {
+		// The compiler runs on Target but is built on Build. Its target runtime
+		// libraries are produced by the cross compiler, which runs on Build.
+		// The final compiler's own sysroot stays the default (/usr), so only the
+		// build-time sysroot is pinned.
+		args = append(args,
+			"--host="+g.Target,
+			"--target="+g.Target,
+			"--build="+g.Build,
+			"--with-build-sysroot=/sysroot",
+			"--disable-libsanitizer",
+		)
+		ctx.SetEnv("CC", g.Target+"-gcc")
+		ctx.SetEnv("CXX", g.Target+"-g++")
+		ctx.SetEnv("CC_FOR_BUILD", "gcc")
+		ctx.SetEnv("CXX_FOR_BUILD", "g++")
+		ctx.SetEnv("CC_FOR_TARGET", g.Target+"-gcc")
+		ctx.SetEnv("CXX_FOR_TARGET", g.Target+"-g++")
+	}
+	return configureBuild(ctx, args[0], args[1:]...)
 }
 
 // GCCInitialPkg builds a temporary cross compiler that has no target libc.
@@ -137,7 +185,9 @@ type GCCTargetPkg struct {
 	LinuxHeaders   build.Pkg `dep-type:"sysroot"`
 
 	Target string
-	Name   string
+	// Languages is the enabled front-end list. Empty means "c".
+	Languages string
+	Name      string
 }
 
 // Descriptor implements [build.Pkg].
@@ -147,8 +197,15 @@ func (g *GCCTargetPkg) Descriptor() *build.PkgDesc {
 		name = "gcc"
 	}
 	desc := build.Descriptor(name, g.Source.Version, build.CategoryDefault, g)
-	desc.Config = g.Target
+	desc.Config = g.Target + " " + g.languages()
 	return desc
+}
+
+func (g *GCCTargetPkg) languages() string {
+	if g.Languages == "" {
+		return "c"
+	}
+	return g.Languages
 }
 
 // Evaluate implements [build.Pkg].
@@ -167,7 +224,7 @@ func (g *GCCTargetPkg) Evaluate(ctx build.BuildContext) error {
 		"--with-gmp=/usr",
 		"--with-mpfr=/usr",
 		"--with-mpc=/usr",
-		"--enable-languages=c",
+		"--enable-languages="+g.languages(),
 		"--disable-bootstrap",
 		"--disable-multilib",
 		"--disable-nls",

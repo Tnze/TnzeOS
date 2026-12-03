@@ -59,10 +59,72 @@ Sysroot build.Pkg `dep-type:"sysroot" dep-name:"sysroot"`
 运行：
 
 ```sh
+# 本机架构（native）
 go run ./cmd/bootstrap
+
+# 显式指定要 bootstrap 的 host 架构
+go run ./cmd/bootstrap -arch aarch64
+go run ./cmd/bootstrap -arch arm64
+
+# 在 x86_64 上交叉生成 aarch64 的 prebuilt 集（Canadian cross）
+# prebuilt 从 ${TARGET}/prebuilts 读取，新目录需要先放入 build 机器的 prebuilt 集
+mkdir -p target-aarch64 && cp -a target/prebuilts target-aarch64/
+go run ./cmd/bootstrap -arch aarch64 -target target-aarch64
 ```
 
-归档位于 `${TARGET}/out/<pack-full-name>/bootstrap.tar.gz`。
+`-arch` 接受 Go 名称（`amd64`、`arm64`、`riscv64`）以及项目其他命令使用的别名
+（`x86`、`x86_64`、`aarch64`、`riscv`）。它决定内核头文件的架构和 glibc 的
+`LibDir`：x86_64 使用 `/usr/lib64`，aarch64/riscv64 使用 `/usr/lib`。
+
+build 机器就是**运行 `${TARGET}/prebuilts` 里 prebuilt 工具**的机器，`cmd/bootstrap`
+会读取 prebuilt `gcc` 的 ELF machine 自动推断它，因此通常不需要额外参数：
+
+- prebuilt 架构和 `-arch` 相同 → native 构建，直接用这套 prebuilt 重建自己；
+- prebuilt 架构和 `-arch` 不同 → 自动走 **Canadian cross**：先用 prebuilt 工具构建
+  一套以 `-arch` 为 target 的交叉工具链，再用它把整个 prebuilt 集编译成 `-arch`
+  上可执行的程序。
+
+所以在 x86_64 上使用 x86_64 prebuilt 集，只写 `-arch aarch64` 就会生成 aarch64 的
+prebuilt 归档，反过来也一样。
+
+`-build` 是可选覆盖项，用来指定 build 机器的 GNU triplet（例如需要精确的 vendor
+字段时）。留空时由推断出的 prebuilt 架构生成；如果填了，它的架构必须和 prebuilt
+工具一致。
+
+Canadian cross 的细节：
+
+- `binutils` 和最终的 `gcc` 是真正的 Canadian cross（`--build=<build> --host=<arch>
+  --target=<arch>`）：它们运行在 `-arch` 上，但由 build 机器编译。交叉工具链本身
+  额外启用 `c,c++`，以便目标 `gcc` 能重新构建自己。
+- glibc 和内核头文件直接复用交叉工具链的产物，因为目标库和构建机器无关。
+- build helper 程序（`CC_FOR_BUILD`）使用 build 机器上的 prebuilt `gcc`；交叉
+  base 的 host bundle 会自动包含它和 prebuilt `perl`。
+- Perl 用上游的 `-Dusecrosscompile`：Configure 会先构建 build 机器上的 `miniperl`
+  和 `generate_uudmap`，安装阶段由 build 机器的 perl 执行 `installperl`。构建容器
+  内没有目标模拟器，因此提供一个 `Cross/run-adb`：它用 build 机器编译器重新编译
+  同一个探测程序再运行。Perl 不使用 long double（`NV` 是 IEEE double），两个
+  LP64 小端平台在这部分探测上一致。Configure 里两处硬编码的 `&& ./try` 会被
+  去掉，只保留编译检查；`make` 时用 `RUN_PERL` 指向 build 机器的 perl。
+- Python 使用 `--with-build-python` 指向 build 机器的解释器，并关闭需要运行目标
+  程序的 PGO 和 ensurepip；`getaddrinfo`、`/dev/ptmx` 等无法运行的探测项用
+  `ac_cv_*` 给出答案。
+- gzip 的内部宏 `head` 会和 aarch64 的 `<asm/sigcontext.h>` 成员名冲突，cross
+  构建用 `-DMAXSEG_64K` 选择另一套内部数组命名。
+- diffutils 的 gnulib `strcasecmp` 探测没有 cross 分支，cross 构建用
+  `gl_cv_func_strcasecmp_works=yes` 回答。
+- libtool 的 `.la` 文件记录绝对的 `libdir=/usr/lib`，在容器里会指向 build 机器的
+  库。gmp/mpfr/mpc 在 cross 安装后删除 `.la`，让 libtool 通过 `-L/sysroot/usr`
+  找到目标库。
+- ncurses 安装时不能执行目标 `tic` 生成 terminfo，也不能用 build 机器的 `strip`
+  处理目标二进制：cross 时用 `--disable-stripping`，并把 prebuilt ncurses 作为
+  build 依赖提供 build 机器的 `tic`。
+
+命令总是从 `${TARGET}/prebuilts` 读取初始 prebuilt 集。不同架构（或不同 build 机器）
+应使用不同的 `-target` 目录，避免中间输出和 prebuilt 目录互相覆盖；使用新目录时
+先把 build 机器的 prebuilt 集复制过去。
+
+归档位于 `${TARGET}/out/<pack-full-name>/bootstrap-<arch>.tar.gz`，例如
+`bootstrap-aarch64.tar.gz`（x86_64 为 `bootstrap-x86_64.tar.gz`）。
 
 ## base 变体
 

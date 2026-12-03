@@ -1,10 +1,12 @@
 package python
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/pkgs/autoconf"
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
@@ -38,8 +40,44 @@ type PythonPkg struct {
 	UtilLinux build.Pkg `dep-type:"build,runtime" dep-name:"util-linux"`
 	OpenSSL   build.Pkg `dep-type:"build,runtime" dep-name:"openssl"`
 
+	// BuildPython is a python interpreter for the build machine. Cross
+	// compilation requires it to run build-time programs such as the bytecode
+	// compiler. Leave it nil for a native build.
+	BuildPython build.Pkg `dep-type:"build"`
+	// Sysroot provides the target headers and libraries.
+	Sysroot build.Pkg `dep-type:"sysroot" dep-name:"sysroot"`
+
 	// Name overrides the package name used in the output path.
 	Name string
+
+	// Target is the GNU triplet to build for. Empty means native.
+	Target string
+	// Build is the GNU triplet of the build machine for a Canadian cross.
+	Build string
+}
+
+// args returns the configure flags for this build.
+func (p *PythonPkg) args() []string {
+	if p.Target == "" {
+		return append([]string{}, configureArgs...)
+	}
+	// PGO runs the freshly built interpreter (and parts of the test suite), so
+	// it cannot be used in a cross build. ensurepip would likewise run the
+	// target interpreter at install time.
+	args := []string{
+		"--prefix=/usr",
+		"--with-pkg-config=no",
+		"--without-system-libmpdec",
+		"--with-build-python=/usr/bin/python3",
+		"--with-ensurepip=no",
+		// configure defaults the getaddrinfo probe to "buggy" when it cannot
+		// run the test program, which aborts. glibc's getaddrinfo is fine.
+		"ac_cv_buggy_getaddrinfo=no",
+		// Device nodes cannot be probed without running target code.
+		"ac_cv_file__dev_ptmx=yes",
+		"ac_cv_file__dev_ptc=no",
+	}
+	return append(args, autoconf.CrossArgs(p.Target, p.Build)...)
 }
 
 // configureArgs are the flags for ./configure. They are part of the package
@@ -66,7 +104,7 @@ func (p *PythonPkg) Descriptor() *build.PkgDesc {
 		name = "python"
 	}
 	desc := build.Descriptor(name, p.Source.Version, build.CategoryDefault, p)
-	desc.Config = strings.Join(configureArgs, " ")
+	desc.Config = strings.Join(p.args(), " ")
 	return desc
 }
 
@@ -88,7 +126,10 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 		return err
 	}
 
-	args := append([]string{filepath.Join(workSrc, "configure")}, configureArgs...)
+	if p.Target != "" && p.BuildPython == nil {
+		return errors.New("python: cross build needs BuildPython")
+	}
+	args := append([]string{filepath.Join(workSrc, "configure")}, p.args()...)
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}

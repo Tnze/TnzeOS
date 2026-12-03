@@ -9,6 +9,14 @@ TnzeOS 是一个嵌入式 Linux 系统解决方案。借鉴 Nix 的声明式配�
 ```sh
 # 先准备 ${TARGET}/prebuilts 下的初始 prebuilt 集合
 go run ./cmd/bootstrap
+
+# 指定 host 架构
+go run ./cmd/bootstrap -arch aarch64
+
+# 在 x86_64 上交叉生成 aarch64 的 prebuilt 集
+#（Canadian cross，自动识别，不需要 qemu）
+mkdir -p target-aarch64 && cp -a target/prebuilts target-aarch64/
+go run ./cmd/bootstrap -arch aarch64 -target target-aarch64
 ```
 
 内核可以在同一套 prebuilt 工具链上单独构建：

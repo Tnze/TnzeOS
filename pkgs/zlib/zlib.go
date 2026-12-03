@@ -17,11 +17,17 @@ const Version = "1.4"
 // back to "cc" when CC is unset, while the prebuilt compiler is installed as
 // "gcc" only.
 type ZlibPkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+	Source  *source.SourcePkg `dep-type:"input"`
+	Base    build.Pkg         `dep-type:"build" dep-name:"base"`
+	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
 
 	// Name overrides the package name used in the output path.
 	Name string
+
+	// Target is the GNU triplet to build for. Empty means native.
+	Target string
+	// Build is the GNU triplet of the build machine for a Canadian cross.
+	Build string
 }
 
 // Descriptor implements [build.Pkg].
@@ -30,7 +36,9 @@ func (z *ZlibPkg) Descriptor() *build.PkgDesc {
 	if name == "" {
 		name = "zlib"
 	}
-	return build.Descriptor(name, z.Source.Version, build.CategoryDefault, z)
+	desc := build.Descriptor(name, z.Source.Version, build.CategoryDefault, z)
+	desc.Config = z.Target + " " + z.Build
+	return desc
 }
 
 // Evaluate implements [build.Pkg].
@@ -43,6 +51,13 @@ func (z *ZlibPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 	ctx.SetEnv("CC", "gcc")
+	if z.Target != "" {
+		// zlib's configure has no --host; it reads the tool names from the
+		// environment.
+		ctx.SetEnv("CC", z.Target+"-gcc")
+		ctx.SetEnv("AR", z.Target+"-ar")
+		ctx.SetEnv("RANLIB", z.Target+"-ranlib")
+	}
 
 	if err := ctx.Run(filepath.Join(src, "configure"), "--prefix=/usr"); err != nil {
 		return err

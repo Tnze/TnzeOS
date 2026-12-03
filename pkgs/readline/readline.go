@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/pkgs/autoconf"
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
@@ -24,15 +25,20 @@ var configureArgs = []string{
 	"--with-shared-termcap-library",
 }
 
-// ReadlinePkg builds GNU readline for the host platform.
+// ReadlinePkg builds GNU readline.
 type ReadlinePkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+	Source  *source.SourcePkg `dep-type:"input"`
+	Base    build.Pkg         `dep-type:"build" dep-name:"base"`
+	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
 
-	// NCurses provides the termcap functions used by readline.
+	// NCurses provides the termcap functions used by readline. It must be
+	// reachable by the target compiler, so it is a runtime dep too: runtime deps
+	// are mounted in /sysroot.
 	NCurses build.Pkg `dep-type:"build,runtime" dep-name:"ncurses"`
 
-	Name string
+	Target string
+	Build  string
+	Name   string
 }
 
 // Descriptor implements [build.Pkg].
@@ -42,7 +48,7 @@ func (r *ReadlinePkg) Descriptor() *build.PkgDesc {
 		name = "readline"
 	}
 	desc := build.Descriptor(name, r.Source.Version, build.CategoryDefault, r)
-	desc.Config = strings.Join(configureArgs, " ")
+	desc.Config = strings.Join(configureArgs, " ") + " " + r.Target + " " + r.Build
 	return desc
 }
 
@@ -57,6 +63,7 @@ func (r *ReadlinePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
+	args = append(args, autoconf.CrossArgs(r.Target, r.Build)...)
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}

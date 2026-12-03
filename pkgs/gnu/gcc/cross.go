@@ -21,6 +21,10 @@ type CrossToolchainOptions struct {
 	KernelArch string
 	// Build is the GNU triplet of the build machine.
 	Build string
+	// Languages is the front-end list of the final cross compiler, e.g.
+	// "c,c++". Empty means "c". A Canadian cross bootstrap needs c++ so the
+	// produced native compiler can build its own C++ front end.
+	Languages string
 
 	// Providers resolve host tools (bash, sed, binutils, gcc, ...) through
 	// [build.Fill]. The caller supplies its prebuilt host packages here.
@@ -138,6 +142,7 @@ func NewCrossToolchain(opts CrossToolchainOptions) (*CrossToolchain, error) {
 	crossGCC := &GCCTargetPkg{
 		Source:         opts.GCC,
 		Target:         opts.Target,
+		Languages:      opts.Languages,
 		TargetBinUtils: crossBinutils,
 		LibC:           libc,
 		LinuxHeaders:   headers,

@@ -19,10 +19,20 @@ type DiffutilsPkg struct {
 	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
 
 	Target string
+	// Build is the GNU triplet of the build machine. Set it for a Canadian
+	// cross build.
+	Build string
 }
 
 func (p *DiffutilsPkg) args() []string {
-	return append(append([]string{}, configureArgs...), autoconf.TargetArgs(p.Target)...)
+	args := append([]string{}, configureArgs...)
+	if p.Target != "" {
+		// gnulib's strcasecmp check runs a test program and has no
+		// cross-compiling fallback, so configure aborts. The package assumes the
+		// function works (glibc's does).
+		args = append(args, "gl_cv_func_strcasecmp_works=yes")
+	}
+	return append(args, autoconf.CrossArgs(p.Target, p.Build)...)
 }
 
 // Descriptor implements [build.Pkg].
