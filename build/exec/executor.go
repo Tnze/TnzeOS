@@ -265,14 +265,6 @@ func (b *BubbleWrapExecutor) allPkgFullName(
 	}
 }
 
-func (b *BubbleWrapExecutor) pkgFullName(desc *build.PkgDesc) string {
-	var hashBuffer [32]byte
-	h := sha3.New256()
-	desc.Hash(h)
-	h.Sum(hashBuffer[:0])
-	return fmt.Sprintf("%s-%s-%02x", desc.Name, desc.Version, hashBuffer)
-}
-
 var ErrUnsupportedInputPath = errors.New("UnsupportedInputPath")
 
 type bubbleWrapContext struct {
@@ -423,6 +415,10 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 		return fmt.Errorf("failed to create log file %q: %w", logFilePath, err)
 	}
 	defer f.Close()
+
+	if _, err := fmt.Fprint(f, command); err != nil {
+		return fmt.Errorf("failed to write command line to log file: %w", err)
+	}
 
 	cmd := exec.CommandContext(b.Context, "bwrap", args...)
 	cmd.Dir = b.executor.targetDir
