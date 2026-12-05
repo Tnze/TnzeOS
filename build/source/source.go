@@ -13,8 +13,8 @@ import (
 )
 
 type SourceManager struct {
-	dl string
-	hashCache
+	dl        string
+	hashCache hashCache
 }
 
 func NewSourceManager(targetDir string) *SourceManager {
@@ -38,10 +38,17 @@ func (s *SourceManager) Fetch(name string) (*source.SourcePkg, error) {
 			baseName = strings.TrimSuffix(baseName, filepath.Ext(baseName))
 			version := strings.TrimPrefix(baseName, name)
 			version = strings.Trim(version, "-")
+
+			hash, err := s.hashCache.Get(entry.Name())
+			if err != nil {
+				return nil, fmt.Errorf("failed to calculate hash: %w", err)
+			}
+
 			return &source.SourcePkg{
 				Name:    name,
 				Version: version,
 				Path:    filepath.Join(s.dl, entry.Name()),
+				Hash:    hash,
 			}, nil
 		}
 	}
