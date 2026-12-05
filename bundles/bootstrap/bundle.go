@@ -8,10 +8,12 @@ import (
 	"os"
 	"reflect"
 	"regexp"
-	"slices"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/clzip"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/binutils"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/coreutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/glibc"
 	"github.com/Tnze/TnzeOS/pkgs/linux"
 	"github.com/Tnze/TnzeOS/pkgs/prebuilt"
@@ -41,7 +43,7 @@ type Bundle struct {
 
 	Tar   build.Pkg `dep-type:"build" dep-name:"tar"`
 	GZip  build.Pkg `dep-type:"build" dep-name:"gzip"`
-	CLZip build.Pkg `dep-type:"build" dep-name:"lzip"`
+	CLZip build.Pkg `dep-type:"build" dep-name:"clzip|lzip"`
 	Zstd  build.Pkg `dep-type:"build" dep-name:"zstd"`
 	XZ    build.Pkg `dep-type:"build" dep-name:"xz"`
 
@@ -49,21 +51,6 @@ type Bundle struct {
 	Make   build.Pkg `dep-type:"build" dep-name:"make"`
 	M4     build.Pkg `dep-type:"build" dep-name:"m4"`
 	Python build.Pkg `dep-type:"build" dep-name:"python"`
-}
-
-// Descriptor implements [build.Pkg].
-func (b *Bundle) Descriptor() *build.PkgDesc {
-	return &build.PkgDesc{
-		Name:        "bootstrap",
-		Version:     "1.0.0",
-		Category:    build.CategoryDefault,
-		RuntimeDeps: slices.Collect(b.AllPkgs()),
-	}
-}
-
-// Evaluate implements [build.Pkg].
-func (b *Bundle) Evaluate(ctx build.BuildContext) error {
-	return nil
 }
 
 // AllPkgs implements [build.PkgProvider].
@@ -82,50 +69,59 @@ func (b *Bundle) AllPkgs() iter.Seq[build.Pkg] {
 }
 
 var _ build.PkgProvider = (*Bundle)(nil)
-var _ build.Pkg = (*Bundle)(nil)
 
 type BundleOptions struct {
 	Arch string // amd64, aarch64
 }
 
 func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options *BundleOptions) (*Bundle, error) {
-	rsyncSource, err := sourceManager.Fetch("rsync")
+	rsyncPkg, err := rsync.FromSource(prebuilts, sourceManager)
 	if err != nil {
-		return nil, fmt.Errorf("rsync source not found: %w", err)
+		return nil, fmt.Errorf("failed to create rsync pkg: %w", err)
 	}
 
-	rsyncPkg := &rsync.RsyncPkg{
-		Source: rsyncSource,
-		Base:   prebuilts,
-	}
+	var bundle Bundle
 
-	linuxSource, err := sourceManager.Fetch("linux")
-	if err != nil {
-		return nil, fmt.Errorf("linux source not found: %w", err)
-	}
-
+	// linux-headers
 	linuxHeaders, err := linux.FromSource(
 		build.MultiProvider{prebuilts, build.SimpleProvider{rsyncPkg}},
-		linuxSource,
+		sourceManager,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create linux-header pkg: %w", err)
 	}
+	linuxHeaders.Arch = options.Arch
+	bundle.LinuxHeaders = linuxHeaders
 
-	// extraPkgs := build.SimpleProvider{linuxHeaders}
-
-	glibcPkg, err := glibc.FromSource(
-		prebuilts,
-		build.SimpleProvider{linuxHeaders},
-		sourceManager,
-	)
+	// glibc
+	glibcPkg, err := glibc.FromSource(prebuilts, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create glibc pkg: %w", err)
 	}
+	bundle.LibC = glibcPkg
 
-	return &Bundle{
-		LibC: glibcPkg,
-	}, nil
+	// binutils
+	binutilsPkg, err := binutils.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create binutils pkg: %w", err)
+	}
+	bundle.BinUtils = binutilsPkg
+
+	// coreutils
+	coreutilsPkg, err := coreutils.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create coreutils pkg: %w", err)
+	}
+	bundle.CoreUtils = coreutilsPkg
+
+	// clzip
+	clzipPkg, err := clzip.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create clzip pkg: %w", err)
+	}
+	bundle.CLZip = clzipPkg
+
+	return &bundle, nil
 }
 
 func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
@@ -217,7 +213,10 @@ FillPkgs:
 	bundle.Zstd.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	bundle.XZ.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 
-	bundle.CC.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC, bundle.MPFR, bundle.GMP, bundle.MPC}
+	bundle.CC.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{
+		bundle.LibC, bundle.LinuxHeaders,
+		bundle.MPFR, bundle.GMP, bundle.MPC,
+	}
 	bundle.Make.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	bundle.M4.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	bundle.Python.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{

@@ -24,6 +24,8 @@ type TarballPkg struct {
 	bundle *Bundle
 
 	Tar  build.Pkg `dep-type:"build" dep-name:"tar"`
+	Bash build.Pkg `dep-type:"build" dep-name:"bash"`
+
 	GZip build.Pkg `dep-type:"build" dep-name:"gzip"`
 	XZ   build.Pkg `dep-type:"build" dep-name:"xz"`
 	LZip build.Pkg // `dep-type:"build" dep-name:"clzip"`
@@ -36,7 +38,7 @@ func (t *TarballPkg) Descriptor() *build.PkgDesc {
 		Name:      "bootstrap",
 		Version:   "1.0.0",
 		Category:  build.CategoryDefault,
-		BuildDeps: []build.Pkg{t.Tar, t.GZip, t.XZ, t.ZSTD},
+		BuildDeps: []build.Pkg{t.Tar, t.GZip, t.XZ, t.ZSTD, t.Bash},
 		InputDeps: slices.Collect(t.bundle.AllPkgs()),
 	}
 }

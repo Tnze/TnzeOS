@@ -5,82 +5,60 @@ import (
 	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/pkgs/autoconf"
-	"github.com/Tnze/TnzeOS/pkgs/source"
+	"github.com/Tnze/TnzeOS/build/source"
 )
 
 const Version = "9.12"
 
 // https://ftp.gnu.org/gnu/coreutils/coreutils-9.12.tar.xz
 
-// HostPkg builds GNU coreutils for the host platform.
-type HostPkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
-}
-
-var hostConfigureArgs = []string{"--prefix=/usr", "--disable-nls"}
-
-// Descriptor implements [build.Pkg].
-func (c *HostPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor("coreutils", c.Source.Version, build.CategoryDefault, c)
-	desc.Config = autoconf.Config(hostConfigureArgs, nil)
-	return desc
-}
-
-// Evaluate implements [build.Pkg].
-func (c *HostPkg) Evaluate(ctx build.BuildContext) error {
-	return autoconf.Build(ctx, c.Source, hostConfigureArgs, nil)
-}
-
-var _ build.Pkg = (*HostPkg)(nil)
-
 // CoreutilsPkg builds GNU coreutils for the target platform.
 type CoreutilsPkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+	Source build.Pkg `dep-type:"input"`
 
-	// CC is the (cross) compiler that produces the target binaries.
-	CC build.Pkg `dep-type:"build"`
-	// TargetBinUtils provides the target assembler and linker.
-	TargetBinUtils build.Pkg `dep-type:"build"`
-	// BuildCC is the host compiler used for build-time helper programs. It is
-	// required when Build differs from Target, because the base bundle only
-	// provides the cross compiler. Leave it nil for a native build.
-	BuildCC build.Pkg `dep-type:"build"`
-	// LibC is needed both for compiling and at runtime.
-	LibC          build.Pkg `dep-type:"sysroot,runtime"`
-	KernelHeaders build.Pkg `dep-type:"sysroot"`
+	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
+	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
+	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
+	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
+	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
 
-	// Target is the GNU triplet of the produced binaries.
-	Target string
-	// Build is the GNU triplet of the build machine. Set it when cross
-	// compiling so that configure enables the BUILD_CC path.
-	Build string
-	// Name overrides the package name used in the output path.
-	Name string
+	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
+	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
+	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+
+	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg `dep-type:"build" dep-name:"make"`
+}
+
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*CoreutilsPkg, error) {
+	source, err := sourceManager.Fetch("coreutils")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch source code for coreutils: %w", err)
+	}
+
+	var pkg CoreutilsPkg
+	pkg.Source = source
+
+	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for coreutils: %w", err)
+	}
+
+	return &pkg, nil
 }
 
 // Descriptor implements [build.Pkg].
 func (c *CoreutilsPkg) Descriptor() *build.PkgDesc {
-	name := c.Name
-	if name == "" {
-		name = "coreutils"
-	}
-	desc := build.Descriptor(name, c.Source.Version, build.CategoryDefault, c)
-	desc.Config = c.Target + " " + c.Build
-	return desc
+	return build.Descriptor("coreutils", c.Source.Descriptor().Version, build.CategoryDefault, c)
 }
 
 // Evaluate implements [build.Pkg].
 func (c *CoreutilsPkg) Evaluate(ctx build.BuildContext) error {
-	if c.Build != "" && c.Build != c.Target && c.BuildCC == nil {
-		return fmt.Errorf("coreutils: Build is %q and Target is %q but BuildCC is not set", c.Build, c.Target)
-	}
-	src, err := c.Source.Input(ctx)
+	src, err := ctx.Input(build.OutputPath(c.Source))
 	if err != nil {
 		return err
 	}
+
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
@@ -90,7 +68,6 @@ func (c *CoreutilsPkg) Evaluate(ctx build.BuildContext) error {
 		"--prefix=/usr",
 		"--disable-nls",
 	}
-	args = append(args, autoconf.CrossArgs(c.Target, c.Build)...)
 
 	if err := ctx.Run(args...); err != nil {
 		return err

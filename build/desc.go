@@ -10,11 +10,6 @@ import (
 // dependencies. Packages whose output depends on build configuration set
 // [PkgDesc.Config] after calling this function.
 func Descriptor(name, version string, cate PkgCategory, v any) *PkgDesc {
-	desc := descriptor(name, version, cate, v)
-	return desc
-}
-
-func descriptor(name, version string, cate PkgCategory, v any) *PkgDesc {
 	val := reflect.ValueOf(v)
 	if val.Kind() == reflect.Pointer && !val.IsNil() {
 		val = val.Elem()

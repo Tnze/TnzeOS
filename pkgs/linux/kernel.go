@@ -3,7 +3,6 @@ package linux
 import (
 	"fmt"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
@@ -84,7 +83,7 @@ func (k *KernelPkg) Evaluate(ctx build.BuildContext) error {
 		return fmt.Errorf("linux: no default image path for arch %q; set ImagePath", k.arch())
 	}
 
-	src, err := k.Source.Input(ctx)
+	src, err := ctx.Input(build.OutputPath(k.Source))
 	if err != nil {
 		return err
 	}
@@ -149,21 +148,7 @@ func (k *KernelPkg) Evaluate(ctx build.BuildContext) error {
 }
 
 func (k *KernelPkg) arch() string {
-	if k.Arch != "" {
-		return k.Arch
-	}
-	switch runtime.GOARCH {
-	case "amd64", "386":
-		return "x86"
-	case "arm64":
-		return "arm64"
-	case "riscv64":
-		return "riscv"
-	case "arm":
-		return "arm"
-	default:
-		return runtime.GOARCH
-	}
+	return ArchName(k.Arch)
 }
 
 func (k *KernelPkg) defconfig() string {

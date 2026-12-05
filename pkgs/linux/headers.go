@@ -1,7 +1,11 @@
 package linux
 
 import (
+	"fmt"
+	"path/filepath"
+
 	"github.com/Tnze/TnzeOS/build"
+	sm "github.com/Tnze/TnzeOS/build/source"
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
@@ -16,36 +20,42 @@ type HeaderPkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
+	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
 	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
 	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
 	Rsync     build.Pkg `dep-type:"build" dep-name:"rsync"`
 	Make      build.Pkg `dep-type:"build" dep-name:"make"`
 
+	CC build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+
 	Arch string
 }
 
-func FromSource(hostPkgs build.PkgProvider, source *source.SourcePkg) (*HeaderPkg, error) {
+func FromSource(hostPkgs build.PkgProvider, sourceManager *sm.SourceManager) (*HeaderPkg, error) {
 	var pkg HeaderPkg
+	source, err := sourceManager.Fetch("linux")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch linux source code: %w", err)
+	}
 	pkg.Source = source
 
 	if err := build.FillDeps(hostPkgs, nil, &pkg); err != nil {
 		return nil, err
 	}
-
 	return &pkg, nil
 }
 
 // Descriptor implements [build.Pkg].
 func (h *HeaderPkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor("linux-headers", h.Source.Version, build.CategoryDefault, h)
-	desc.Config = h.Arch
+	desc.Config = ArchName(h.Arch)
 	return desc
 }
 
 // Evaluate implements [build.Pkg].
 func (h *HeaderPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := h.Source.Input(ctx)
+	src, err := ctx.Input(build.OutputPath(h.Source))
 	if err != nil {
 		return err
 	}
@@ -56,9 +66,9 @@ func (h *HeaderPkg) Evaluate(ctx build.BuildContext) error {
 	return ctx.Run(
 		"make",
 		"-C", src,
-		"ARCH="+h.Arch,
+		"ARCH="+ArchName(h.Arch),
 		"O=/build",
-		"INSTALL_HDR_PATH="+ctx.Output(),
+		"INSTALL_HDR_PATH="+filepath.Join(ctx.Output(), "usr"),
 		"headers_install",
 	)
 }

@@ -12,6 +12,21 @@ import (
 type GLibCPkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
 
+	// Bash provides /bin/sh for the configure script and its helpers.
+	Bash build.Pkg `dep-type:"build" dep-name:"bash"`
+	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
+	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
+	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+
+	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
+	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
+	Make      build.Pkg `dep-type:"build" dep-name:"make"`
+	Bison     build.Pkg `dep-type:"build" dep-name:"bison"`
+	M4        build.Pkg `dep-type:"build" dep-name:"m4"`
+	// GZip compresses the locale charmaps during install.
+	GZip build.Pkg `dep-type:"build" dep-name:"gzip"`
+
 	// Python is used by glibc's build scripts.
 	Python build.Pkg `dep-type:"build" dep-name:"python"`
 
@@ -65,7 +80,7 @@ func (g *GLibCPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := g.Source.Input(ctx)
+	src, err := ctx.Input(build.OutputPath(g.Source))
 	if err != nil {
 		return err
 	}
@@ -111,10 +126,10 @@ func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
 		return err
 	}
 
-	if err := ctx.Run("make", "CXX="); err != nil {
+	if err := ctx.Run("make"); err != nil {
 		return err
 	}
-	if err := ctx.Run("make", "install", "CXX=", "DESTDIR="+ctx.Output()); err != nil {
+	if err := ctx.Run("make", "install", "DESTDIR="+ctx.Output()); err != nil {
 		return err
 	}
 

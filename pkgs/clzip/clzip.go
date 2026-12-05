@@ -1,52 +1,64 @@
 package clzip
 
 import (
+	"fmt"
 	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/pkgs/autoconf"
-	"github.com/Tnze/TnzeOS/pkgs/source"
+	"github.com/Tnze/TnzeOS/build/source"
 )
-
-const Version = "1.16"
-
-var configureArgs = []string{"--prefix=/usr"}
 
 // ClzipPkg builds clzip, a C implementation of lzip. It is installed as
 // "lzip" so that tools such as tar can decompress .tar.lz archives.
 type ClzipPkg struct {
-	Source  *source.SourcePkg `dep-type:"input"`
-	Base    build.Pkg         `dep-type:"build" dep-name:"base"`
-	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
+	Source build.Pkg `dep-type:"input"`
 
-	Target string
-	// Build is the GNU triplet of the build machine. Set it for a Canadian
-	// cross build.
-	Build string
+	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
+	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
+	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
+	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
+	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
+
+	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
+	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
+	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+
+	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg `dep-type:"build" dep-name:"make"`
 }
 
-func (p *ClzipPkg) args() []string {
-	return append(append([]string{}, configureArgs...), autoconf.CrossArgs(p.Target, p.Build)...)
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*ClzipPkg, error) {
+	source, err := sourceManager.Fetch("clzip")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch source code for clzip: %w", err)
+	}
+
+	var pkg ClzipPkg
+	pkg.Source = source
+	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for clzip: %w", err)
+	}
+	return &pkg, nil
 }
 
 // Descriptor implements [build.Pkg].
 func (p *ClzipPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor("clzip", p.Source.Version, build.CategoryDefault, p)
-	desc.Config = autoconf.Config(p.args(), nil)
-	return desc
+	return build.Descriptor("clzip", p.Source.Descriptor().Version, build.CategoryDefault, p)
 }
 
 // Evaluate implements [build.Pkg].
 func (p *ClzipPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := p.Source.Input(ctx)
+	src, err := ctx.Input(build.OutputPath(p.Source))
 	if err != nil {
 		return err
 	}
+
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	if err := ctx.Run(append([]string{filepath.Join(src, "configure")}, p.args()...)...); err != nil {
+	if err := ctx.Run(filepath.Join(src, "configure"), "--prefix=/usr"); err != nil {
 		return err
 	}
 	if err := ctx.Run("make"); err != nil {

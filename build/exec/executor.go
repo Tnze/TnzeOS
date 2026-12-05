@@ -351,9 +351,6 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 		"--proc", "/proc",
 		"--tmpfs", "/tmp",
 		"--dev", "/dev",
-		// "--symlink", "/usr/bin", "/bin",
-		// "--symlink", "/usr/lib", "/lib",
-		// "--symlink", "/usr/lib64", "/lib64",
 	)
 
 	// Expose the JobServer fifo to the container. This must come after the
@@ -416,7 +413,7 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 	}
 	defer f.Close()
 
-	if _, err := fmt.Fprint(f, command); err != nil {
+	if _, err := fmt.Fprintln(f, command); err != nil {
 		return fmt.Errorf("failed to write command line to log file: %w", err)
 	}
 
