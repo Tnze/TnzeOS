@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
 // KernelPkg builds a Linux kernel image and, unless NoModules is set, its
@@ -17,8 +16,8 @@ import (
 // compiler from HostCC. For a cross build set Target to the GNU triplet and
 // fill CrossCC and CrossBinUtils with the target compiler and binutils.
 type KernelPkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+	Source build.Pkg `dep-type:"input"`
+	Base   build.Pkg `dep-type:"build" dep-name:"base"`
 
 	// Flex and BC generate the Kconfig parser and the time conversion
 	// constants. The kernel source tarball does not ship those generated files.
@@ -61,7 +60,7 @@ func (k *KernelPkg) Descriptor() *build.PkgDesc {
 	if name == "" {
 		name = "linux"
 	}
-	desc := build.Descriptor(name, k.Source.Version, build.CategoryDefault, k)
+	desc := build.Descriptor(name, k.Source.Descriptor().Version, build.CategoryDefault, k)
 	desc.Config = strings.Join([]string{
 		k.arch(),
 		k.Target,

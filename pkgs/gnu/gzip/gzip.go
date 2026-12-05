@@ -1,9 +1,11 @@
 package gzip
 
 import (
+	"fmt"
+	"path/filepath"
+
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/pkgs/autoconf"
-	"github.com/Tnze/TnzeOS/pkgs/source"
+	"github.com/Tnze/TnzeOS/build/source"
 )
 
 const Version = "1.15"
@@ -14,40 +16,62 @@ var configureArgs = []string{"--prefix=/usr", "--disable-nls"}
 
 // GzipPkg builds GNU gzip.
 type GzipPkg struct {
-	Source  *source.SourcePkg `dep-type:"input"`
-	Base    build.Pkg         `dep-type:"build" dep-name:"base"`
-	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
+	Source build.Pkg `dep-type:"input"`
 
-	Target string
-	// Build is the GNU triplet of the build machine. Set it for a Canadian
-	// cross build.
-	Build string
+	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
+	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
+	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
+	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
+	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
+
+	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
+	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
+	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+
+	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg `dep-type:"build" dep-name:"make"`
 }
 
-func (p *GzipPkg) args() []string {
-	args := append([]string{}, configureArgs...)
-	if p.Target != "" {
-		// gzip.h defines an internal `head` macro. Some Linux UAPI headers have
-		// a struct member with that name, notably aarch64's <asm/sigcontext.h>
-		// (`struct _aarch64_ctx head;`), so the macro turns the declaration into
-		// a syntax error. MAXSEG_64K selects gzip's two-array tab_prefix layout,
-		// which names the macro `tab_prefix1` instead. The name is historical;
-		// on a 64-bit target it only changes the internal storage layout.
-		args = append(args, "CPPFLAGS=-DMAXSEG_64K")
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*GzipPkg, error) {
+	source, err := sourceManager.Fetch("gzip")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch source code for gzip: %w", err)
 	}
-	return append(args, autoconf.CrossArgs(p.Target, p.Build)...)
+
+	var pkg GzipPkg
+	pkg.Source = source
+
+	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for gzip: %w", err)
+	}
+	return &pkg, nil
 }
 
 // Descriptor implements [build.Pkg].
 func (p *GzipPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor("gzip", p.Source.Version, build.CategoryDefault, p)
-	desc.Config = autoconf.Config(p.args(), nil)
-	return desc
+	return build.Descriptor("gzip", p.Source.Descriptor().Version, build.CategoryDefault, p)
 }
 
 // Evaluate implements [build.Pkg].
 func (p *GzipPkg) Evaluate(ctx build.BuildContext) error {
-	return autoconf.Build(ctx, p.Source, p.args(), nil)
+	src, err := ctx.Input(build.OutputPath(p.Source))
+	if err != nil {
+		return err
+	}
+
+	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
+	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+
+	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
+	if err := ctx.Run(args...); err != nil {
+		return err
+	}
+	if err := ctx.Run("make"); err != nil {
+		return err
+	}
+	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*GzipPkg)(nil)

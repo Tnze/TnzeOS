@@ -5,12 +5,11 @@ import (
 	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
-	sm "github.com/Tnze/TnzeOS/build/source"
-	"github.com/Tnze/TnzeOS/pkgs/source"
+	"github.com/Tnze/TnzeOS/build/source"
 )
 
 type GLibCPkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
+	Source build.Pkg `dep-type:"input"`
 
 	// Bash provides /bin/sh for the configure script and its helpers.
 	Bash build.Pkg `dep-type:"build" dep-name:"bash"`
@@ -51,7 +50,7 @@ type GLibCPkg struct {
 	Name string
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *sm.SourceManager) (*GLibCPkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*GLibCPkg, error) {
 	var pkg GLibCPkg
 	src, err := sourceManager.Fetch("glibc")
 	if err != nil {
@@ -70,7 +69,7 @@ func (g *GLibCPkg) Descriptor() *build.PkgDesc {
 	if name == "" {
 		name = "glibc"
 	}
-	desc := build.Descriptor(name, g.Source.Version, build.CategoryDefault, g)
+	desc := build.Descriptor(name, g.Source.Descriptor().Version, build.CategoryDefault, g)
 	desc.Config = g.Target + " " + g.Build + " " + g.KernelVersion
 	if g.LibDir != "" {
 		desc.Config += " " + g.LibDir

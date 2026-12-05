@@ -66,7 +66,7 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, onerror func(error), tar
 
 	fullOutputDir := filepath.Join(b.targetDir, desc.Category.Name(), fullName)
 	if _, err := os.Stat(fullOutputDir); err == nil {
-		b.logger.Info("Skip building package", "name", fullName)
+		b.logger.Debug("Skip building package", "name", fullName)
 		close(ch)
 		return ch
 	}

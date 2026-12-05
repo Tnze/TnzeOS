@@ -1,56 +1,67 @@
 package zstd
 
 import (
+	"fmt"
+
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/pkgs/source"
+	"github.com/Tnze/TnzeOS/build/source"
 )
 
 const Version = "1.6.0"
 
 // https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz
 
-// ZstdPkg builds libzstd and the zstd tool for the host platform. It has no
-// configure script; the top-level Makefile supports PREFIX and DESTDIR.
+// ZstdPkg builds libzstd and the zstd tool. It has no configure script; the
+// top-level Makefile supports PREFIX and DESTDIR.
 type ZstdPkg struct {
-	Source  *source.SourcePkg `dep-type:"input"`
-	Base    build.Pkg         `dep-type:"build" dep-name:"base"`
-	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
+	Source build.Pkg `dep-type:"input"`
 
-	Name string
+	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
+	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
+	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
+	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
+	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
 
-	// Target is the GNU triplet to build for. Empty means native.
-	Target string
-	// Build is the GNU triplet of the build machine for a Canadian cross.
-	Build string
+	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
+	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
+	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+
+	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg `dep-type:"build" dep-name:"make"`
+}
+
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*ZstdPkg, error) {
+	source, err := sourceManager.Fetch("zstd")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch source code for zstd: %w", err)
+	}
+
+	var pkg ZstdPkg
+	pkg.Source = source
+
+	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for zstd: %w", err)
+	}
+	return &pkg, nil
 }
 
 // Descriptor implements [build.Pkg].
 func (z *ZstdPkg) Descriptor() *build.PkgDesc {
-	name := z.Name
-	if name == "" {
-		name = "zstd"
-	}
-	desc := build.Descriptor(name, z.Source.Version, build.CategoryDefault, z)
-	desc.Config = z.Target + " " + z.Build
-	return desc
+	return build.Descriptor("zstd", z.Source.Descriptor().Version, build.CategoryDefault, z)
 }
 
 // Evaluate implements [build.Pkg].
 func (z *ZstdPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := z.Source.Input(ctx)
+	src, err := ctx.Input(build.OutputPath(z.Source))
 	if err != nil {
 		return err
 	}
+
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 	ctx.SetEnv("CC", "gcc")
-	if z.Target != "" {
-		// zstd's Makefile reads the tool names from the environment.
-		ctx.SetEnv("CC", z.Target+"-gcc")
-		ctx.SetEnv("AR", z.Target+"-ar")
-		ctx.SetEnv("RANLIB", z.Target+"-ranlib")
-	}
 
 	// The Makefile writes its object files next to the sources, which are
 	// mounted read-only, so build from a writable copy.

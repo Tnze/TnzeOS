@@ -12,12 +12,29 @@ import (
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
 	"github.com/Tnze/TnzeOS/pkgs/clzip"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/bash"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/binutils"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/bison"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/coreutils"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/diffutils"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/findutils"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/gawk"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/glibc"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/gmp"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/grep"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/gzip"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/m4"
+	gnumake "github.com/Tnze/TnzeOS/pkgs/gnu/make"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/mpc"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/mpfr"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/sed"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/tar"
+	utillinux "github.com/Tnze/TnzeOS/pkgs/gnu/util-linux"
 	"github.com/Tnze/TnzeOS/pkgs/linux"
 	"github.com/Tnze/TnzeOS/pkgs/prebuilt"
 	"github.com/Tnze/TnzeOS/pkgs/rsync"
+	"github.com/Tnze/TnzeOS/pkgs/xz"
+	"github.com/Tnze/TnzeOS/pkgs/zstd"
 )
 
 type Bundle struct {
@@ -80,7 +97,9 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failed to create rsync pkg: %w", err)
 	}
 
-	var bundle Bundle
+	// Start from the prebuilt set so every bundle field is filled. Packages that
+	// are rebuilt below override their prebuilt counterpart.
+	bundle := *prebuilts
 
 	// linux-headers
 	linuxHeaders, err := linux.FromSource(
@@ -113,6 +132,125 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failed to create coreutils pkg: %w", err)
 	}
 	bundle.CoreUtils = coreutilsPkg
+
+	// diffutils
+	diffutilsPkg, err := diffutils.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create diffutils pkg: %w", err)
+	}
+	bundle.DiffUtils = diffutilsPkg
+
+	// util-linux
+	utilLinuxPkg, err := utillinux.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create util-linux pkg: %w", err)
+	}
+	bundle.UtilLinux = utilLinuxPkg
+
+	// bash
+	bashPkg, err := bash.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create bash pkg: %w", err)
+	}
+	bundle.Bash = bashPkg
+
+	// gawk
+	gawkPkg, err := gawk.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create gawk pkg: %w", err)
+	}
+	bundle.GAwk = gawkPkg
+
+	// gmp
+	gmpPkg, err := gmp.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create gmp pkg: %w", err)
+	}
+	bundle.GMP = gmpPkg
+
+	// mpfr
+	mpfrPkg, err := mpfr.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create mpfr pkg: %w", err)
+	}
+	bundle.MPFR = mpfrPkg
+
+	// mpc
+	mpcPkg, err := mpc.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create mpc pkg: %w", err)
+	}
+	bundle.MPC = mpcPkg
+
+	// grep
+	grepPkg, err := grep.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create grep pkg: %w", err)
+	}
+	bundle.Grep = grepPkg
+
+	// sed
+	sedPkg, err := sed.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create sed pkg: %w", err)
+	}
+	bundle.Sed = sedPkg
+
+	// bison
+	bisonPkg, err := bison.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create bison pkg: %w", err)
+	}
+	bundle.Bison = bisonPkg
+
+	// tar
+	tarPkg, err := tar.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create tar pkg: %w", err)
+	}
+	bundle.Tar = tarPkg
+
+	// gzip
+	gzipPkg, err := gzip.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create gzip pkg: %w", err)
+	}
+	bundle.GZip = gzipPkg
+
+	// xz
+	xzPkg, err := xz.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create xz pkg: %w", err)
+	}
+	bundle.XZ = xzPkg
+
+	// make
+	makePkg, err := gnumake.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create make pkg: %w", err)
+	}
+	bundle.Make = makePkg
+
+	// m4
+	m4Pkg, err := m4.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create m4 pkg: %w", err)
+	}
+	bundle.M4 = m4Pkg
+
+	// zstd
+	zstdPkg, err := zstd.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create zstd pkg: %w", err)
+	}
+	bundle.Zstd = zstdPkg
+
+	// findutils
+	findutilsPkg, err := findutils.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create findutils pkg: %w", err)
+	}
+	bundle.FindUtils = findutilsPkg
 
 	// clzip
 	clzipPkg, err := clzip.FromSource(prebuilts, &bundle, sourceManager)

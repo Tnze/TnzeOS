@@ -5,15 +5,14 @@ import (
 	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
-	sm "github.com/Tnze/TnzeOS/build/source"
-	"github.com/Tnze/TnzeOS/pkgs/source"
+	"github.com/Tnze/TnzeOS/build/source"
 )
 
 const Version = "7.3.1"
 
 // HeaderPkg installs the userspace view of the kernel headers, e.g. for glibc.
 type HeaderPkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
+	Source build.Pkg `dep-type:"input"`
 
 	Bash build.Pkg `dep-type:"build" dep-name:"bash"`
 	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
@@ -32,7 +31,7 @@ type HeaderPkg struct {
 	Arch string
 }
 
-func FromSource(hostPkgs build.PkgProvider, sourceManager *sm.SourceManager) (*HeaderPkg, error) {
+func FromSource(hostPkgs build.PkgProvider, sourceManager *source.SourceManager) (*HeaderPkg, error) {
 	var pkg HeaderPkg
 	source, err := sourceManager.Fetch("linux")
 	if err != nil {
@@ -48,7 +47,7 @@ func FromSource(hostPkgs build.PkgProvider, sourceManager *sm.SourceManager) (*H
 
 // Descriptor implements [build.Pkg].
 func (h *HeaderPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor("linux-headers", h.Source.Version, build.CategoryDefault, h)
+	desc := build.Descriptor("linux-headers", h.Source.Descriptor().Version, build.CategoryDefault, h)
 	desc.Config = ArchName(h.Arch)
 	return desc
 }

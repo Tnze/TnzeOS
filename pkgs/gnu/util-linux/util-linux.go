@@ -2,10 +2,11 @@ package utillinux
 
 import (
 	"fmt"
+	"path/filepath"
+	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/pkgs/autoconf"
-	"github.com/Tnze/TnzeOS/pkgs/source"
+	"github.com/Tnze/TnzeOS/build/source"
 )
 
 const Version = "2.42.4"
@@ -23,28 +24,62 @@ var configureArgs = []string{
 
 // UtilLinuxPkg builds libuuid from util-linux.
 type UtilLinuxPkg struct {
-	Source  *source.SourcePkg `dep-type:"input"`
-	Base    build.Pkg         `dep-type:"build" dep-name:"base"`
-	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
+	Source build.Pkg `dep-type:"input"`
 
-	Target string
-	Build  string
+	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
+	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
+	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
+	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
+	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
+
+	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
+	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
+	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+
+	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg `dep-type:"build" dep-name:"make"`
 }
 
-func (p *UtilLinuxPkg) args() []string {
-	return append(append([]string{}, configureArgs...), autoconf.CrossArgs(p.Target, p.Build)...)
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*UtilLinuxPkg, error) {
+	source, err := sourceManager.Fetch("util-linux")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch source code for util-linux: %w", err)
+	}
+
+	var pkg UtilLinuxPkg
+	pkg.Source = source
+
+	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for util-linux: %w", err)
+	}
+	return &pkg, nil
 }
 
 // Descriptor implements [build.Pkg].
 func (p *UtilLinuxPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor("util-linux", p.Source.Version, build.CategoryDefault, p)
-	desc.Config = autoconf.Config(p.args(), nil)
-	return desc
+	return build.Descriptor("util-linux", p.Source.Descriptor().Version, build.CategoryDefault, p)
 }
 
 // Evaluate implements [build.Pkg].
 func (p *UtilLinuxPkg) Evaluate(ctx build.BuildContext) error {
-	return autoconf.Build(ctx, p.Source, p.args(), nil)
+	src, err := ctx.Input(build.OutputPath(p.Source))
+	if err != nil {
+		return err
+	}
+
+	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
+	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+
+	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
+	if err := ctx.Run(args...); err != nil {
+		return err
+	}
+	if err := ctx.Run("make"); err != nil {
+		return err
+	}
+	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*UtilLinuxPkg)(nil)
@@ -79,8 +114,8 @@ var rootfsConfigureArgs = []string{
 // mount and umount frontends (with libmount/libblkid) and agetty for console
 // access. It cross compiles when Target is set.
 type RootfsPkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+	Source build.Pkg `dep-type:"input"`
+	Base   build.Pkg `dep-type:"build" dep-name:"base"`
 
 	// CC is the (cross) compiler that produces the target binaries.
 	CC build.Pkg `dep-type:"build"`
@@ -123,8 +158,8 @@ func (p *RootfsPkg) Descriptor() *build.PkgDesc {
 	if name == "" {
 		name = "util-linux-rootfs"
 	}
-	desc := build.Descriptor(name, p.Source.Version, build.CategoryDefault, p)
-	desc.Config = autoconf.Config(p.args(), nil)
+	desc := build.Descriptor(name, p.Source.Descriptor().Version, build.CategoryDefault, p)
+	desc.Config = strings.Join(p.args(), "\x00")
 	return desc
 }
 
@@ -133,7 +168,23 @@ func (p *RootfsPkg) Evaluate(ctx build.BuildContext) error {
 	if p.Build != "" && p.Build != p.Target && p.BuildCC == nil {
 		return fmt.Errorf("util-linux: Build is %q and Target is %q but BuildCC is not set", p.Build, p.Target)
 	}
-	return autoconf.Build(ctx, p.Source, p.args(), nil)
+	src, err := ctx.Input(build.OutputPath(p.Source))
+	if err != nil {
+		return err
+	}
+
+	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
+	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+
+	args := append([]string{filepath.Join(src, "configure")}, p.args()...)
+	if err := ctx.Run(args...); err != nil {
+		return err
+	}
+	if err := ctx.Run("make"); err != nil {
+		return err
+	}
+	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*RootfsPkg)(nil)

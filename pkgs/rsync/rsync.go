@@ -5,12 +5,11 @@ import (
 	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
-	sm "github.com/Tnze/TnzeOS/build/source"
-	"github.com/Tnze/TnzeOS/pkgs/source"
+	"github.com/Tnze/TnzeOS/build/source"
 )
 
 type RsyncPkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
+	Source build.Pkg `dep-type:"input"`
 
 	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
 	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
@@ -27,7 +26,7 @@ type RsyncPkg struct {
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
 }
 
-func FromSource(hostPkgs build.PkgProvider, sourceManager *sm.SourceManager) (*RsyncPkg, error) {
+func FromSource(hostPkgs build.PkgProvider, sourceManager *source.SourceManager) (*RsyncPkg, error) {
 	source, err := sourceManager.Fetch("rsync")
 	if err != nil {
 		return nil, fmt.Errorf("rsync source not found: %w", err)
@@ -44,7 +43,7 @@ func FromSource(hostPkgs build.PkgProvider, sourceManager *sm.SourceManager) (*R
 
 // Descriptor implements [build.Pkg].
 func (r *RsyncPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("rsync", r.Source.Version, build.CategoryDefault, r)
+	return build.Descriptor("rsync", r.Source.Descriptor().Version, build.CategoryDefault, r)
 }
 
 // Evaluate implements [build.Pkg].
