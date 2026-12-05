@@ -1,244 +1,172 @@
 package gcc
 
 import (
+	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/pkgs/source"
+	"github.com/Tnze/TnzeOS/build/source"
 )
 
 const (
 	Version = "16.2.0"
 
-	// languages are the front ends enabled in the native compiler. C++ is
-	// required by build systems such as binutils' gprofng.
+	// languages are the front ends enabled in the compiler. C++ is required by
+	// build systems such as binutils' gprofng.
 	languages = "c,c++"
 )
 
 // https://gcc.gnu.org/pub/gcc/releases/gcc-16.2.0/gcc-16.2.0.tar.xz
 
-// GCCPkg builds a compiler for the platform it runs on.
+// GCCPkg builds a compiler using the same Canadian-cross layout for every
+// target, including a native one. Three directory trees are involved:
 //
-// With Target and Build empty it is a plain native compiler, as built by the
-// bootstrap itself. With Target == Host and Build set to a different triplet it
-// is a Canadian cross: the compiler runs on Target but is built on Build. That
-// is how the bootstrap produces the aarch64 prebuilt compiler from an x86_64
-// build machine.
+//   - the build tools, mounted at / from the package's build dependencies;
+//   - the target sysroot, mounted at /sysroot from LibC and LinuxHeaders;
+//   - the host sysroot, merged by [sysrootPkg] and exposed with ctx.Input.
+//
+// The host sysroot is what the compiler binary itself links against. Keeping it
+// separate from the target sysroot makes the recipe identical when the host and
+// target triplets actually differ.
 type GCCPkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+	Source build.Pkg `dep-type:"input"`
 
-	// CC is the target cross compiler that produces the host objects. The base
-	// bundle provides it as <Target>-gcc; it is declared explicitly so a base
-	// without a compiler can still fill it.
-	CC build.Pkg `dep-type:"build"`
-	// TargetBinUtils provides the target assembler and linker used while
-	// building the target runtime libraries.
-	TargetBinUtils build.Pkg `dep-type:"build"`
-	// BuildCC is the build machine compiler used for generator programs.
-	BuildCC build.Pkg `dep-type:"build"`
+	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
+	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
+	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
+	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
+	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
 
-	LibC         build.Pkg `dep-type:"sysroot,runtime" dep-name:"glibc|musl"`
+	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
+	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
+	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+
+	M4   build.Pkg `dep-type:"build" dep-name:"m4"`
+	Make build.Pkg `dep-type:"build" dep-name:"make"`
+	Tar  build.Pkg `dep-type:"build" dep-name:"tar"`
+
+	// BuildCC is the compiler that runs on the build machine and produces the
+	// host binaries.
+	BuildCC build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+
+	// Target sysroot: headers and libraries for code produced by this compiler.
+	LibC         build.Pkg `dep-type:"sysroot" dep-name:"glibc|musl"`
 	LinuxHeaders build.Pkg `dep-type:"sysroot" dep-name:"linux-headers"`
-	GMP          build.Pkg `dep-type:"sysroot" dep-name:"gmp"`
-	MPFR         build.Pkg `dep-type:"sysroot" dep-name:"mpfr"`
-	MPC          build.Pkg `dep-type:"sysroot" dep-name:"mpc"`
 
-	// Target is the GNU triplet of the compiler's target and of the machine it
-	// runs on. Empty means a native build.
+	// Host sysroot members: the libraries the compiler itself links against.
+	HostGMP  build.Pkg `dep-type:"sysroot" dep-name:"gmp"`
+	HostMPFR build.Pkg `dep-type:"sysroot" dep-name:"mpfr"`
+	HostMPC  build.Pkg `dep-type:"sysroot" dep-name:"mpc"`
+
+	// Runtime deps are mounted at / when another package uses this compiler as
+	// a build dependency, so the compiler and its shared libraries can run.
+	HostLibC    build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+	RuntimeGMP  build.Pkg `dep-type:"runtime" dep-name:"gmp"`
+	RuntimeMPFR build.Pkg `dep-type:"runtime" dep-name:"mpfr"`
+	RuntimeMPC  build.Pkg `dep-type:"runtime" dep-name:"mpc"`
+
+	// HostSysroot merges the host sysroot members into a single input
+	// directory exposed with [build.BuildContext.Input].
+	HostSysroot build.Pkg `dep-type:"input"`
+
+	// Build, Host and Target are the GNU triplets of the build machine, the
+	// machine the compiler runs on, and the machine it generates code for.
+	Build  string
+	Host   string
 	Target string
-	// Build is the GNU triplet of the build machine for a Canadian cross.
-	Build string
 }
 
-// canadian reports whether the compiler is a Canadian cross.
-func (g *GCCPkg) canadian() bool {
-	return g.Target != "" && g.Build != "" && g.Build != g.Target
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*GCCPkg, error) {
+	source, err := sourceManager.Fetch("gcc")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch source code for gcc: %w", err)
+	}
+
+	var pkg GCCPkg
+	pkg.Source = source
+	// Set a placeholder so FillDeps skips the manually filled input dependency.
+	pkg.HostSysroot = &sysrootPkg{Name: "gcc-host-sysroot"}
+
+	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for gcc: %w", err)
+	}
+
+	// The host sysroot reuses the target packages because the compiler runs on
+	// the host machine, which is the target machine here.
+	pkg.HostSysroot = &sysrootPkg{
+		Name: "gcc-host-sysroot",
+		Packages: []build.Pkg{
+			pkg.LibC,
+			pkg.LinuxHeaders,
+			pkg.HostGMP,
+			pkg.HostMPFR,
+			pkg.HostMPC,
+		},
+	}
+	if err := build.FillDeps(hostPkgs, targetPkgs, pkg.HostSysroot); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for gcc host sysroot: %w", err)
+	}
+
+	return &pkg, nil
 }
 
 // Descriptor implements [build.Pkg].
 func (g *GCCPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor(g.Source.Name, g.Source.Version, build.CategoryDefault, g)
-	desc.Config = g.Target + " " + g.Build + "\x00" + languages
-	return desc
+	return build.Descriptor("gcc", g.Source.Descriptor().Version, build.CategoryDefault, g)
+}
+
+// configureArgs returns the arguments for GCC's configure script.
+func (g *GCCPkg) configureArgs(hostSysroot string) []string {
+	return []string{
+		"--prefix=/usr",
+		"--build=" + g.Build,
+		"--host=" + g.Host,
+		"--target=" + g.Target,
+		"--with-build-sysroot=" + hostSysroot,
+		"--with-gmp=" + filepath.Join(hostSysroot, "usr"),
+		"--with-mpfr=" + filepath.Join(hostSysroot, "usr"),
+		"--with-mpc=" + filepath.Join(hostSysroot, "usr"),
+		"--enable-languages=" + languages,
+		"--disable-bootstrap",
+		"--disable-multilib",
+		"--disable-nls",
+		"--disable-libsanitizer",
+	}
 }
 
 // Evaluate implements [build.Pkg].
 func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
-	setupEnv(ctx)
-	src, err := g.Source.Input(ctx)
+	src, err := ctx.Input(build.OutputPath(g.Source))
+	if err != nil {
+		return err
+	}
+	hostSysroot, err := ctx.Input(build.OutputPath(g.HostSysroot))
 	if err != nil {
 		return err
 	}
 
-	args := []string{
-		filepath.Join(src, "configure"),
-		"--prefix=/usr",
-		"--disable-multilib",
-		"--disable-nls",
-		"--disable-bootstrap",
-		"--enable-languages=" + languages,
-		"--with-gmp=/sysroot/usr",
-		"--with-mpfr=/sysroot/usr",
-		"--with-mpc=/sysroot/usr",
-	}
-	if g.canadian() {
-		// The compiler runs on Target but is built on Build. Its target runtime
-		// libraries are produced by the cross compiler, which runs on Build.
-		// The final compiler's own sysroot stays the default (/usr), so only the
-		// build-time sysroot is pinned.
-		args = append(args,
-			"--host="+g.Target,
-			"--target="+g.Target,
-			"--build="+g.Build,
-			"--with-build-sysroot=/sysroot",
-			"--disable-libsanitizer",
-		)
-		ctx.SetEnv("CC", g.Target+"-gcc")
-		ctx.SetEnv("CXX", g.Target+"-g++")
-		ctx.SetEnv("CC_FOR_BUILD", "gcc")
-		ctx.SetEnv("CXX_FOR_BUILD", "g++")
-		ctx.SetEnv("CC_FOR_TARGET", g.Target+"-gcc")
-		ctx.SetEnv("CXX_FOR_TARGET", g.Target+"-g++")
-	}
-	return configureBuild(ctx, args[0], args[1:]...)
-}
-
-// GCCInitialPkg builds a temporary cross compiler that has no target libc.
-// It is used to bootstrap the target glibc.
-type GCCInitialPkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
-
-	// TargetBinUtils provides the target assembler and linker.
-	TargetBinUtils build.Pkg `dep-type:"build"`
-	// LinuxHeaders makes the target sysroot available while it is used.
-	LinuxHeaders build.Pkg `dep-type:"sysroot"`
-
-	// Target is the GNU triplet of the produced compiler.
-	Target string
-	// Name overrides the package name used in the output path.
-	Name string
-}
-
-// Descriptor implements [build.Pkg].
-func (g *GCCInitialPkg) Descriptor() *build.PkgDesc {
-	name := g.Name
-	if name == "" {
-		name = "gcc-initial"
-	}
-	desc := build.Descriptor(name, g.Source.Version, build.CategoryDefault, g)
-	desc.Config = g.Target
-	return desc
-}
-
-// Evaluate implements [build.Pkg].
-func (g *GCCInitialPkg) Evaluate(ctx build.BuildContext) error {
-	setupEnv(ctx)
-	src, err := g.Source.Input(ctx)
-	if err != nil {
-		return err
-	}
-
-	if err := configureBuild(ctx,
-		filepath.Join(src, "configure"),
-		"--prefix=/usr",
-		"--target="+g.Target,
-		"--with-build-sysroot=/sysroot",
-		"--with-gmp=/usr",
-		"--with-mpfr=/usr",
-		"--with-mpc=/usr",
-
-		"--without-headers",
-		"--with-newlib",
-		"--enable-languages=c",
-		"--disable-bootstrap",
-		"--disable-multilib",
-		"--disable-nls",
-		"--disable-shared",
-		"--disable-threads",
-		"--disable-libatomic",
-		"--disable-libssp",
-		"--disable-libgomp",
-		"--disable-libquadmath",
-		"--disable-libcc1",
-		"--disable-libsanitizer",
-		"--disable-libstdcxx",
-		"--disable-gcov",
-	); err != nil {
-		return err
-	}
-
-	// Make the target assembler reachable from the compiler's libexec dir.
-	as := filepath.Join(ctx.Output(), "usr", "libexec", "gcc", g.Target, Version, "as")
-	return ctx.Run("ln", "-sfn", "/usr/bin/"+g.Target+"-as", as)
-}
-
-// GCCTargetPkg builds the final cross compiler, linking against the target
-// libc provided in the sysroot.
-type GCCTargetPkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
-
-	TargetBinUtils build.Pkg `dep-type:"build"`
-	LibC           build.Pkg `dep-type:"sysroot"`
-	LinuxHeaders   build.Pkg `dep-type:"sysroot"`
-
-	Target string
-	// Languages is the enabled front-end list. Empty means "c".
-	Languages string
-	Name      string
-}
-
-// Descriptor implements [build.Pkg].
-func (g *GCCTargetPkg) Descriptor() *build.PkgDesc {
-	name := g.Name
-	if name == "" {
-		name = "gcc"
-	}
-	desc := build.Descriptor(name, g.Source.Version, build.CategoryDefault, g)
-	desc.Config = g.Target + " " + g.languages()
-	return desc
-}
-
-func (g *GCCTargetPkg) languages() string {
-	if g.Languages == "" {
-		return "c"
-	}
-	return g.Languages
-}
-
-// Evaluate implements [build.Pkg].
-func (g *GCCTargetPkg) Evaluate(ctx build.BuildContext) error {
-	setupEnv(ctx)
-	src, err := g.Source.Input(ctx)
-	if err != nil {
-		return err
-	}
-	return configureBuild(ctx,
-		filepath.Join(src, "configure"),
-		"--prefix=/usr",
-		"--target="+g.Target,
-		"--with-build-sysroot=/sysroot",
-		"--with-sysroot=/sysroot",
-		"--with-gmp=/usr",
-		"--with-mpfr=/usr",
-		"--with-mpc=/usr",
-		"--enable-languages="+g.languages(),
-		"--disable-bootstrap",
-		"--disable-multilib",
-		"--disable-nls",
-	)
-}
-
-func setupEnv(ctx build.BuildContext) {
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
-}
 
-func configureBuild(ctx build.BuildContext, configure string, args ...string) error {
-	if err := ctx.Run(append([]string{configure}, args...)...); err != nil {
+	// When the host differs from the build machine, the compiler that builds
+	// this GCC must itself be a cross compiler that runs on the build machine.
+	cc, cxx := "gcc", "g++"
+	if !sameArch(g.Build, g.Host) {
+		cc, cxx = g.Host+"-gcc", g.Host+"-g++"
+		ctx.SetEnv("CC_FOR_BUILD", "gcc")
+		ctx.SetEnv("CXX_FOR_BUILD", "g++")
+	}
+	ctx.SetEnv("CC", cc)
+	ctx.SetEnv("CXX", cxx)
+
+	absSrc := filepath.Join("/build", src)
+	absHost := filepath.Join("/build", hostSysroot)
+
+	args := append([]string{filepath.Join(absSrc, "configure")}, g.configureArgs(absHost)...)
+	if err := ctx.Run(args...); err != nil {
 		return err
 	}
 	if err := ctx.Run("make"); err != nil {
@@ -247,8 +175,10 @@ func configureBuild(ctx build.BuildContext, configure string, args ...string) er
 	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
 }
 
-var (
-	_ build.Pkg = (*GCCPkg)(nil)
-	_ build.Pkg = (*GCCInitialPkg)(nil)
-	_ build.Pkg = (*GCCTargetPkg)(nil)
-)
+func sameArch(a, b string) bool {
+	a, _, _ = strings.Cut(a, "-")
+	b, _, _ = strings.Cut(b, "-")
+	return a == b
+}
+
+var _ build.Pkg = (*GCCPkg)(nil)

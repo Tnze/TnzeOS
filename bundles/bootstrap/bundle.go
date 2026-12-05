@@ -20,6 +20,7 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu/diffutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/findutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gawk"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/gcc"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gdbm"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/glibc"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gmp"
@@ -333,6 +334,16 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failed to create python pkg: %w", err)
 	}
 	bundle.Python = pythonPkg
+
+	// gcc
+	gccPkg, err := gcc.FromSource(prebuilts, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create gcc pkg: %w", err)
+	}
+	gccPkg.Build = buildTriplet()
+	gccPkg.Host = targetTriplet(options.Arch)
+	gccPkg.Target = targetTriplet(options.Arch)
+	bundle.CC = gccPkg
 
 	// findutils
 	findutilsPkg, err := findutils.FromSource(prebuilts, &bundle, sourceManager)
