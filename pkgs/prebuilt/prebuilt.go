@@ -1,16 +1,20 @@
 package prebuilt
 
 import (
-	"errors"
-
 	"github.com/Tnze/TnzeOS/build"
 )
 
-var ErrNotBuilt = errors.New("Prebuilt package not built")
+type ErrNotBuilt struct {
+	Pkg *PrebuiltPkg
+}
+
+func (e ErrNotBuilt) Error() string {
+	return "Prebuilt package not prebuilt: " + build.OutputPath(e.Pkg)
+}
 
 type PrebuiltPkg struct {
-	Name, Version string
-	RuntimeDeps   []build.Pkg
+	Name, Version, Hash string
+	RuntimeDeps         []build.Pkg
 }
 
 // Descriptor implements [build.Pkg].
@@ -25,7 +29,7 @@ func (p *PrebuiltPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (p *PrebuiltPkg) Evaluate(ctx build.BuildContext) error {
-	return ErrNotBuilt
+	return ErrNotBuilt{p}
 }
 
 var _ build.Pkg = (*PrebuiltPkg)(nil)

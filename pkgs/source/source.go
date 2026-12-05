@@ -7,18 +7,16 @@ type SourcePkg struct {
 	Path          string
 	Hash          [32]byte
 
-	// Base provides the extraction tools (tar, gzip, lzip, xz).
-	Base build.Pkg `dep-type:"build" dep-name:"base"`
+	Tar  build.Pkg `dep-type:"build" dep-name:"tar"`
+	GZip build.Pkg `dep-type:"build" dep-name:"gzip"`
+	XZ   build.Pkg `dep-type:"build" dep-name:"xz"`
+	LZip build.Pkg // `dep-type:"build" dep-name:"clzip"`
+	ZSTD build.Pkg `dep-type:"build" dep-name:"zstd"`
 }
 
 // Descriptor implements [build.Pkg].
 func (s *SourcePkg) Descriptor() *build.PkgDesc {
-	return &build.PkgDesc{
-		Name:      s.Name,
-		Version:   s.Version,
-		Category:  build.CategorySourceCode,
-		BuildDeps: []build.Pkg{s.Base},
-	}
+	return build.Descriptor(s.Name, s.Version, build.CategorySourceCode, s)
 }
 
 // Input exposes the extracted source tree in the build container and returns

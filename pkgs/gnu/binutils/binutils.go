@@ -8,8 +8,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
-const Version = "2.47"
-
 type BinutilsPkg struct {
 	Source  *source.SourcePkg `dep-type:"input"`
 	Base    build.Pkg         `dep-type:"build" dep-name:"base"`

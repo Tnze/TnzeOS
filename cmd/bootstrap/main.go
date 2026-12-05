@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -13,17 +14,25 @@ import (
 	"github.com/Tnze/TnzeOS/build/exec"
 	"github.com/Tnze/TnzeOS/build/source"
 	"github.com/Tnze/TnzeOS/bundles/bootstrap"
+	"github.com/Tnze/TnzeOS/pkgs/prebuilt"
 )
 
 var (
 	target = flag.String("target", "target", "The output path")
 	arch   = flag.String("arch", runtime.GOARCH, "The target arch")
 	jobs   = flag.Uint("j", uint(runtime.NumCPU()), "The concurrent jobs number")
+	debug  = flag.Bool("debug", false, "Enable verbose log")
+
+	fixPrebuilts = flag.Bool("fixprebuilts", false, "Rename unmached prebuilt packages")
 )
 
 func main() {
 	flag.Parse()
-	slog.SetLogLoggerLevel(slog.LevelInfo)
+	if *debug {
+		slog.SetLogLoggerLevel(slog.LevelDebug)
+	} else {
+		slog.SetLogLoggerLevel(slog.LevelInfo)
+	}
 
 	prebuilts, err := bootstrap.FromPrebuilts(filepath.Join(*target, "prebuilts"))
 	if err != nil {
@@ -31,8 +40,10 @@ func main() {
 		os.Exit(1)
 	}
 
-	sourceManager := source.NewSourceManager(*target)
-	targetPkg, err := bootstrap.FromSource(prebuilts, sourceManager)
+	sourceManager := source.NewSourceManager(*target, prebuilts)
+	targetPkg, err := bootstrap.FromSource(prebuilts, sourceManager, &bootstrap.BundleOptions{
+		Arch: *arch,
+	})
 	if err != nil {
 		slog.Error("Failed to create bootstrap bundle form source", "err", err)
 		os.Exit(1)
@@ -44,9 +55,31 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := run(tarball); err != nil {
-		slog.Error("Failed to build bootstrap bundle", "err", err)
-		os.Exit(1)
+	for {
+		err := run(tarball)
+
+		if *fixPrebuilts {
+			if err2, ok := errors.AsType[prebuilt.ErrNotBuilt](err); ok {
+				pkg := err2.Pkg
+				source := filepath.Join(*target, "prebuilts", pkg.Name+"-"+pkg.Version+"-"+pkg.Hash)
+				target := filepath.Join(*target, build.OutputPath(pkg))
+
+				if err := os.Rename(source, target); err != nil {
+					slog.Error("Failed to rename prebuilt pkg", "source", source, "target", target, "err", err)
+					os.Exit(1)
+				}
+				slog.Warn("Renamed prebuilt pkg", "source", source, "target", target)
+				continue
+			}
+			os.Exit(2)
+		}
+
+		if err != nil {
+			slog.Error("Failed to build bootstrap bundle", "err", err)
+			os.Exit(1)
+		}
+
+		break
 	}
 
 	out := filepath.Join(*target, build.OutputPath(tarball))

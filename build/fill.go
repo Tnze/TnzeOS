@@ -3,38 +3,40 @@ package build
 import (
 	"errors"
 	"fmt"
+	"iter"
+	"log/slog"
 	"reflect"
+	"regexp"
 )
 
 type PkgProvider interface {
-	Provide(name string) (Pkg, error)
+	AllPkgs() iter.Seq[Pkg]
 }
 
 type SimpleProvider []Pkg
 
-func (s SimpleProvider) Provide(name string) (Pkg, error) {
-	for _, pkg := range s {
-		if pkg.Descriptor().Name == name {
-			return pkg, nil
+func (s SimpleProvider) AllPkgs() iter.Seq[Pkg] {
+	return func(yield func(Pkg) bool) {
+		for _, pkg := range s {
+			if !yield(pkg) {
+				break
+			}
 		}
 	}
-	return nil, errFillDepsInvalidTarget
 }
 
 type MultiProvider []PkgProvider
 
-func (m MultiProvider) Provide(name string) (Pkg, error) {
-	for _, provider := range m {
-		pkg, err := provider.Provide(name)
-		if errors.Is(err, errPkgNotFound) {
-			continue
+func (m MultiProvider) AllPkgs() iter.Seq[Pkg] {
+	return func(yield func(Pkg) bool) {
+		for _, provider := range m {
+			for pkg := range provider.AllPkgs() {
+				if !yield(pkg) {
+					return
+				}
+			}
 		}
-		if err != nil {
-			return nil, err
-		}
-		return pkg, nil
 	}
-	return nil, errPkgNotFound
 }
 
 var (
@@ -55,7 +57,7 @@ func FillDeps(hostPkgs, targetPkgs PkgProvider, v any) error {
 	}
 
 	for field, pkg := range pkg.Fields() {
-		// Ignore fields not implemnt [Pkg]
+		// Ignore fields not implement [Pkg]
 		if !field.Type.ConvertibleTo(reflect.TypeFor[Pkg]()) {
 			continue
 		}
@@ -76,17 +78,29 @@ func FillDeps(hostPkgs, targetPkgs PkgProvider, v any) error {
 			return fmt.Errorf("cannot fill dependency %s since there is no dep-name tag defined", field.Name)
 		}
 
-		var found Pkg
-		var err error
-		switch typ {
-		case "build":
-			found, err = hostPkgs.Provide(name)
-		case "sysroot", "runtime":
-			found, err = targetPkgs.Provide(name)
+		r, err := regexp.Compile(`\A(?:` + name + `)\z`)
+		if err != nil {
+			return fmt.Errorf("invalid dep-name cannot run as regexp: %w", err)
 		}
 
-		if err != nil {
-			return fmt.Errorf("cannot provide %s: %w", name, err)
+		var provider PkgProvider
+		switch typ {
+		case "build":
+			provider = hostPkgs
+		case "sysroot", "runtime":
+			provider = targetPkgs
+		default:
+			return fmt.Errorf("unsupported dep-type: %s", typ)
+		}
+
+		found := FindPkgByName(provider, r)
+		if found == nil {
+			var pkgList []string
+			for pkg := range provider.AllPkgs() {
+				pkgList = append(pkgList, pkg.Descriptor().Name)
+			}
+			slog.Error("Cannot found package", "want", name, "availiable", pkgList)
+			return fmt.Errorf("cannot provide %s: %w", name, errPkgNotFound)
 		}
 
 		foundPkg := reflect.ValueOf(found)
@@ -107,5 +121,14 @@ func FillDeps(hostPkgs, targetPkgs PkgProvider, v any) error {
 		return fmt.Errorf("cannot fill %s: %v not assignable to %v", name, foundPkg, pkg)
 	}
 
+	return nil
+}
+
+func FindPkgByName(provider PkgProvider, reg *regexp.Regexp) Pkg {
+	for pkg := range provider.AllPkgs() {
+		if reg.MatchString(pkg.Descriptor().Name) {
+			return pkg
+		}
+	}
 	return nil
 }

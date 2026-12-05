@@ -9,19 +9,16 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
-const Version = "2.44"
-
 type GLibCPkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
 
 	// Python is used by glibc's build scripts.
 	Python build.Pkg `dep-type:"build" dep-name:"python"`
 
 	// CC is the (cross) compiler that produces the target libc.
-	CC build.Pkg `dep-type:"build"`
+	CC build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 	// TargetBinUtils provides the target assembler/linker.
-	TargetBinUtils build.Pkg `dep-type:"build"`
+	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
 	// KernelHeaders provides the target kernel headers, mounted in sysroot.
 	KernelHeaders build.Pkg `dep-type:"sysroot" dep-name:"linux-headers"`
 
@@ -39,10 +36,17 @@ type GLibCPkg struct {
 	Name string
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, source *sm.SourceManager) *GLibCPkg {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *sm.SourceManager) (*GLibCPkg, error) {
 	var pkg GLibCPkg
-	build.FillDeps(hostPkgs, targetPkgs, &pkg)
-	return &pkg
+	src, err := sourceManager.Fetch("glibc")
+	if err != nil {
+		return nil, err
+	}
+	pkg.Source = src
+	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
+		return nil, err
+	}
+	return &pkg, nil
 }
 
 // Descriptor implements [build.Pkg].

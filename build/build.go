@@ -164,6 +164,9 @@ func (p *PkgDesc) Hash(h hash.Hash) {
 		hashString(h, p.Config)
 	}
 	for dep := range p.Dependencies() {
+		if dep == nil {
+			panic("package " + p.Name + " has nil dependency")
+		}
 		dep.Descriptor().Hash(h)
 	}
 }

@@ -10,12 +10,18 @@ const Version = "7.3.1"
 // HeaderPkg installs the userspace view of the kernel headers, e.g. for glibc.
 type HeaderPkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
 
-	// Rsync is used by the kernel's headers_install target.
-	Rsync build.Pkg `dep-type:"build" dep-name:"rsync"`
+	Bash build.Pkg `dep-type:"build" dep-name:"bash"`
+	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
+	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
+	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	// Arch is the kernel arch name, for example "arm64".
+	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
+	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
+	Rsync     build.Pkg `dep-type:"build" dep-name:"rsync"`
+	Make      build.Pkg `dep-type:"build" dep-name:"make"`
+
 	Arch string
 }
 
@@ -32,7 +38,7 @@ func FromSource(hostPkgs build.PkgProvider, source *source.SourcePkg) (*HeaderPk
 
 // Descriptor implements [build.Pkg].
 func (h *HeaderPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor(h.Source.Name, h.Source.Version, build.CategoryDefault, h)
+	desc := build.Descriptor("linux-headers", h.Source.Version, build.CategoryDefault, h)
 	desc.Config = h.Arch
 	return desc
 }

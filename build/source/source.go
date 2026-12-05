@@ -9,17 +9,20 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
 type SourceManager struct {
 	dl        string
+	hostPkgs  build.PkgProvider
 	hashCache hashCache
 }
 
-func NewSourceManager(targetDir string) *SourceManager {
+func NewSourceManager(targetDir string, hostPkgs build.PkgProvider) *SourceManager {
 	return &SourceManager{
-		dl: filepath.Join(targetDir, "dl"),
+		dl:       filepath.Join(targetDir, "dl"),
+		hostPkgs: hostPkgs,
 		hashCache: hashCache{
 			cacheFileName: filepath.Join(targetDir, "source-hash.json"),
 		},
@@ -35,7 +38,11 @@ func (s *SourceManager) Fetch(name string) (*source.SourcePkg, error) {
 	for _, entry := range entires {
 		if strings.HasPrefix(entry.Name(), name) {
 			baseName := filepath.Base(entry.Name())
-			baseName = strings.TrimSuffix(baseName, filepath.Ext(baseName))
+			var extName string
+			if dotIndex := strings.Index(baseName, ".tar"); dotIndex != -1 {
+				extName = baseName[dotIndex:]
+				baseName = strings.TrimSuffix(baseName, extName)
+			}
 			version := strings.TrimPrefix(baseName, name)
 			version = strings.Trim(version, "-")
 
@@ -44,12 +51,17 @@ func (s *SourceManager) Fetch(name string) (*source.SourcePkg, error) {
 				return nil, fmt.Errorf("failed to calculate hash: %w", err)
 			}
 
-			return &source.SourcePkg{
+			pkg := &source.SourcePkg{
 				Name:    name,
 				Version: version,
-				Path:    filepath.Join(s.dl, entry.Name()),
+				Path:    filepath.Join("dl", entry.Name()),
 				Hash:    hash,
-			}, nil
+			}
+
+			if err := build.FillDeps(s.hostPkgs, nil, pkg); err != nil {
+				return nil, fmt.Errorf("failed to fill build deps: %w", err)
+			}
+			return pkg, nil
 		}
 	}
 

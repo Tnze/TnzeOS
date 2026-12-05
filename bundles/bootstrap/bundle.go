@@ -4,26 +4,33 @@ package bootstrap
 import (
 	"fmt"
 	"iter"
+	"log/slog"
 	"os"
 	"reflect"
 	"regexp"
+	"slices"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
-	"github.com/Tnze/TnzeOS/bundles/base"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/glibc"
 	"github.com/Tnze/TnzeOS/pkgs/linux"
 	"github.com/Tnze/TnzeOS/pkgs/prebuilt"
+	"github.com/Tnze/TnzeOS/pkgs/rsync"
 )
 
 type Bundle struct {
-	LibC build.Pkg `dep-type:"build" dep-name:"glibc|musl"`
+	LinuxHeaders build.Pkg `dep-type:"sysroot" dep-name:"linux-headers"`
+	LibC         build.Pkg `dep-type:"build" dep-name:"glibc|musl"`
 
 	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
 	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
 	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
 	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
+
+	GMP  build.Pkg `dep-type:"build" dep-name:"gmp"`
+	MPFR build.Pkg `dep-type:"build" dep-name:"mpfr"`
+	MPC  build.Pkg `dep-type:"build" dep-name:"mpc"`
 
 	Bash build.Pkg `dep-type:"build" dep-name:"bash"`
 	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
@@ -32,55 +39,90 @@ type Bundle struct {
 
 	Bison build.Pkg `dep-type:"build" dep-name:"bison"`
 
-	Tar  build.Pkg `dep-type:"build" dep-name:"tar"`
-	GZip build.Pkg `dep-type:"build" dep-name:"gzip"`
-	LZip build.Pkg `dep-type:"build" dep-name:"lzip"`
-	Zstd build.Pkg `dep-type:"build" dep-name:"zstd"`
-	XZ   build.Pkg `dep-type:"build" dep-name:"xz"`
+	Tar   build.Pkg `dep-type:"build" dep-name:"tar"`
+	GZip  build.Pkg `dep-type:"build" dep-name:"gzip"`
+	CLZip build.Pkg `dep-type:"build" dep-name:"lzip"`
+	Zstd  build.Pkg `dep-type:"build" dep-name:"zstd"`
+	XZ    build.Pkg `dep-type:"build" dep-name:"xz"`
 
+	CC     build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make   build.Pkg `dep-type:"build" dep-name:"make"`
 	M4     build.Pkg `dep-type:"build" dep-name:"m4"`
 	Python build.Pkg `dep-type:"build" dep-name:"python"`
 }
 
-// Provide implements [build.PkgProvider].
-func (b *Bundle) Provide(name string) (build.Pkg, error) {
-	for _, pkg := range reflect.ValueOf(b).Elem().Fields() {
-		v, ok := reflect.TypeAssert[build.Pkg](pkg)
-		if !ok {
-			continue
-		}
+// Descriptor implements [build.Pkg].
+func (b *Bundle) Descriptor() *build.PkgDesc {
+	return &build.PkgDesc{
+		Name:        "bootstrap",
+		Version:     "1.0.0",
+		Category:    build.CategoryDefault,
+		RuntimeDeps: slices.Collect(b.AllPkgs()),
+	}
+}
 
-		if v.Descriptor().Name == name {
-			return v, nil
+// Evaluate implements [build.Pkg].
+func (b *Bundle) Evaluate(ctx build.BuildContext) error {
+	return nil
+}
+
+// AllPkgs implements [build.PkgProvider].
+func (b *Bundle) AllPkgs() iter.Seq[build.Pkg] {
+	return func(yield func(build.Pkg) bool) {
+		for _, pkg := range reflect.ValueOf(b).Elem().Fields() {
+			pkg, ok := reflect.TypeAssert[build.Pkg](pkg)
+			if !ok || pkg == nil {
+				continue
+			}
+			if !yield(pkg) {
+				break
+			}
 		}
 	}
-	return nil, build.ErrPkgNotFound()
 }
 
 var _ build.PkgProvider = (*Bundle)(nil)
+var _ build.Pkg = (*Bundle)(nil)
 
-func FromSource(prebuilts *Bundle, source *source.SourceManager) (*Bundle, error) {
-	linuxSource, err := source.Fetch("linux")
+type BundleOptions struct {
+	Arch string // amd64, aarch64
+}
+
+func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options *BundleOptions) (*Bundle, error) {
+	rsyncSource, err := sourceManager.Fetch("rsync")
+	if err != nil {
+		return nil, fmt.Errorf("rsync source not found: %w", err)
+	}
+
+	rsyncPkg := &rsync.RsyncPkg{
+		Source: rsyncSource,
+		Base:   prebuilts,
+	}
+
+	linuxSource, err := sourceManager.Fetch("linux")
 	if err != nil {
 		return nil, fmt.Errorf("linux source not found: %w", err)
 	}
 
-	linuxHeaders, err := linux.FromSource(prebuilts, linuxSource)
+	linuxHeaders, err := linux.FromSource(
+		build.MultiProvider{prebuilts, build.SimpleProvider{rsyncPkg}},
+		linuxSource,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create linux-header pkg: %w", err)
 	}
 
-	base, err := base.FromSource(prebuilts, source)
+	// extraPkgs := build.SimpleProvider{linuxHeaders}
+
+	glibcPkg, err := glibc.FromSource(
+		prebuilts,
+		build.SimpleProvider{linuxHeaders},
+		sourceManager,
+	)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create base bundle from prebuilts: %w", err)
+		return nil, fmt.Errorf("failed to create glibc pkg: %w", err)
 	}
 
-	glibcPkg := glibc.FromSource(
-		build.MultiProvider{prebuilts, build.SimpleProvider{base}},
-		build.SimpleProvider{linuxHeaders},
-		source,
-	)
 	return &Bundle{
 		LibC: glibcPkg,
 	}, nil
@@ -125,7 +167,7 @@ func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
 	v := reflect.ValueOf(&bundle).Elem()
 FillPkgs:
 	for field, pkg := range v.Fields() {
-		if !reflect.TypeFor[prebuilt.PrebuiltPkg]().AssignableTo(field.Type) {
+		if !reflect.TypeFor[*prebuilt.PrebuiltPkg]().AssignableTo(field.Type) {
 			continue
 		}
 		name, ok := field.Tag.Lookup("dep-name")
@@ -140,12 +182,11 @@ FillPkgs:
 
 		for _, v := range prebuilts {
 			if r.MatchString(v.name) {
-				pkg.Set(reflect.ValueOf(prebuilt.PrebuiltPkg{
+				slog.Debug("Found package for prebuilt bundle", "name", v.name, "version", v.version)
+				pkg.Set(reflect.ValueOf(&prebuilt.PrebuiltPkg{
 					Name:    v.name,
 					Version: v.version,
-					// This bundle must use as a whole,
-					// so there is no package wide depends
-					RuntimeDeps: nil,
+					Hash:    v.hash,
 				}))
 				continue FillPkgs
 			}
@@ -153,19 +194,35 @@ FillPkgs:
 		return nil, fmt.Errorf("package %s not found", name)
 	}
 
-	return &bundle, nil
-}
+	// Fix dependency relations
+	bundle.BinUtils.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+	bundle.CoreUtils.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+	bundle.DiffUtils.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+	bundle.FindUtils.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+	bundle.UtilLinux.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 
-func (b *Bundle) All() iter.Seq[build.Pkg] {
-	return func(yield func(build.Pkg) bool) {
-		for _, pkg := range reflect.ValueOf(b).Elem().Fields() {
-			pkg, ok := reflect.TypeAssert[build.Pkg](pkg)
-			if !ok {
-				continue
-			}
-			if !yield(pkg) {
-				break
-			}
-		}
+	bundle.GMP.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+	bundle.MPFR.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC, bundle.GMP}
+	bundle.MPC.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC, bundle.GMP, bundle.MPFR}
+
+	bundle.Bash.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+	bundle.GAwk.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC, bundle.MPFR, bundle.GMP}
+	bundle.Grep.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+	bundle.Sed.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+	bundle.Bison.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+
+	bundle.Tar.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+	bundle.GZip.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+	bundle.CLZip.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+	bundle.Zstd.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+	bundle.XZ.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+
+	bundle.CC.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC, bundle.MPFR, bundle.GMP, bundle.MPC}
+	bundle.Make.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+	bundle.M4.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+	bundle.Python.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{
+		bundle.LibC,
 	}
+
+	return &bundle, nil
 }

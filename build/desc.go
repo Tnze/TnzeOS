@@ -30,7 +30,7 @@ func descriptor(name, version string, cate PkgCategory, v any) *PkgDesc {
 	desc.Category = cate
 
 	for field, value := range val.Fields() {
-		if value.IsNil() {
+		if (value.Kind() == reflect.Interface || value.Kind() == reflect.Pointer) && value.IsNil() {
 			continue
 		}
 		pkg, ok := reflect.TypeAssert[Pkg](value)

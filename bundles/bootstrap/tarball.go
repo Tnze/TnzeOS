@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	"github.com/Tnze/TnzeOS/build"
 )
@@ -23,15 +24,21 @@ type TarballPkg struct {
 	bundle *Bundle
 
 	Tar  build.Pkg `dep-type:"build" dep-name:"tar"`
-	GZip build.Pkg
-	XZ   build.Pkg
-	LZip build.Pkg
-	ZSTD build.Pkg
+	GZip build.Pkg `dep-type:"build" dep-name:"gzip"`
+	XZ   build.Pkg `dep-type:"build" dep-name:"xz"`
+	LZip build.Pkg // `dep-type:"build" dep-name:"clzip"`
+	ZSTD build.Pkg `dep-type:"build" dep-name:"zstd"`
 }
 
 // Descriptor implements [build.Pkg].
 func (t *TarballPkg) Descriptor() *build.PkgDesc {
-	panic("unimplemented")
+	return &build.PkgDesc{
+		Name:      "bootstrap",
+		Version:   "1.0.0",
+		Category:  build.CategoryDefault,
+		BuildDeps: []build.Pkg{t.Tar, t.GZip, t.XZ, t.ZSTD},
+		InputDeps: slices.Collect(t.bundle.AllPkgs()),
+	}
 }
 
 // Evaluate implements [build.Pkg].
@@ -41,8 +48,15 @@ func (t *TarballPkg) Evaluate(ctx build.BuildContext) error {
 
 	cmd := []string{"tar", "-caf", filepath.Join(ctx.Output(), "bootstrap"+t.ext)}
 	lastDir := "/build"
-	for pkg := range t.bundle.All() {
-		path, err := ctx.Input(build.OutputPath(pkg))
+	pkgSet := make(map[string]struct{})
+	for pkg := range t.bundle.AllPkgs() {
+		path := build.OutputPath(pkg)
+		if _, ok := pkgSet[path]; ok {
+			return fmt.Errorf("duplicate packages in bootstrap bundle: %s", pkg.Descriptor().Name)
+		} else {
+			pkgSet[path] = struct{}{}
+		}
+		path, err := ctx.Input(path)
 		if err != nil {
 			return fmt.Errorf("cannot input package %s: %w", pkg.Descriptor().Name, err)
 		}
