@@ -10,11 +10,9 @@ import (
 )
 
 const (
-	Version = "16.2.0"
-
 	// languages are the front ends enabled in the compiler. C++ is required by
 	// build systems such as binutils' gprofng.
-	languages = "c,c++"
+	defaultLanguages = "c,c++"
 )
 
 // https://gcc.gnu.org/pub/gcc/releases/gcc-16.2.0/gcc-16.2.0.tar.xz
@@ -76,6 +74,8 @@ type GCCPkg struct {
 	Build  string
 	Host   string
 	Target string
+
+	Languages string
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*GCCPkg, error) {
@@ -86,6 +86,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg GCCPkg
 	pkg.Source = source
+	pkg.Languages = defaultLanguages
 	// Set a placeholder so FillDeps skips the manually filled input dependency.
 	pkg.HostSysroot = &sysrootPkg{Name: "gcc-host-sysroot"}
 
@@ -114,7 +115,9 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 // Descriptor implements [build.Pkg].
 func (g *GCCPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("gcc", g.Source.Descriptor().Version, build.CategoryDefault, g)
+	desc := build.Descriptor("gcc", g.Source.Descriptor().Version, build.CategoryDefault, g)
+	desc.Config += strings.Join([]string{g.Build, g.Host, g.Target, g.Languages}, "-")
+	return desc
 }
 
 // configureArgs returns the arguments for GCC's configure script.
@@ -128,7 +131,7 @@ func (g *GCCPkg) configureArgs(hostSysroot string) []string {
 		"--with-gmp=" + filepath.Join(hostSysroot, "usr"),
 		"--with-mpfr=" + filepath.Join(hostSysroot, "usr"),
 		"--with-mpc=" + filepath.Join(hostSysroot, "usr"),
-		"--enable-languages=" + languages,
+		"--enable-languages=" + g.Languages,
 		"--disable-bootstrap",
 		"--disable-multilib",
 		"--disable-nls",
