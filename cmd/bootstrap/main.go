@@ -56,9 +56,12 @@ func main() {
 	}
 
 	for {
-		err := run(tarball)
+		if err := run(tarball); err != nil {
+			if !*fixPrebuilts {
+				slog.Error("Failed to build bootstrap bundle", "err", err)
+				os.Exit(1)
+			}
 
-		if *fixPrebuilts {
 			if err2, ok := errors.AsType[prebuilt.ErrNotBuilt](err); ok {
 				pkg := err2.Pkg
 				source := filepath.Join(*target, "prebuilts", pkg.Name+"-"+pkg.Version+"-"+pkg.Hash)
@@ -71,11 +74,6 @@ func main() {
 				slog.Warn("Renamed prebuilt pkg", "source", source, "target", target)
 				continue
 			}
-			os.Exit(2)
-		}
-
-		if err != nil {
-			slog.Error("Failed to build bootstrap bundle", "err", err)
 			os.Exit(1)
 		}
 
