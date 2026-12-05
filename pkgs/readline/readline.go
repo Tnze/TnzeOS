@@ -1,12 +1,12 @@
 package readline
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/pkgs/autoconf"
-	"github.com/Tnze/TnzeOS/pkgs/source"
+	"github.com/Tnze/TnzeOS/build/source"
 )
 
 const Version = "8.3"
@@ -27,43 +27,60 @@ var configureArgs = []string{
 
 // ReadlinePkg builds GNU readline.
 type ReadlinePkg struct {
-	Source  *source.SourcePkg `dep-type:"input"`
-	Base    build.Pkg         `dep-type:"build" dep-name:"base"`
-	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
+	Source build.Pkg `dep-type:"input"`
 
-	// NCurses provides the termcap functions used by readline. It must be
-	// reachable by the target compiler, so it is a runtime dep too: runtime deps
-	// are mounted in /sysroot.
-	NCurses build.Pkg `dep-type:"build,runtime" dep-name:"ncurses"`
+	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
+	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
+	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
+	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
+	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
 
-	Target string
-	Build  string
-	Name   string
+	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
+	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
+	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+
+	// NCurses provides the termcap functions used by readline.
+	NCurses build.Pkg `dep-type:"build" dep-name:"ncurses"`
+
+	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg `dep-type:"build" dep-name:"make"`
+}
+
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*ReadlinePkg, error) {
+	source, err := sourceManager.Fetch("readline")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch source code for readline: %w", err)
+	}
+
+	var pkg ReadlinePkg
+	pkg.Source = source
+
+	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for readline: %w", err)
+	}
+	return &pkg, nil
 }
 
 // Descriptor implements [build.Pkg].
 func (r *ReadlinePkg) Descriptor() *build.PkgDesc {
-	name := r.Name
-	if name == "" {
-		name = "readline"
-	}
-	desc := build.Descriptor(name, r.Source.Version, build.CategoryDefault, r)
-	desc.Config = strings.Join(configureArgs, " ") + " " + r.Target + " " + r.Build
+	desc := build.Descriptor("readline", r.Source.Descriptor().Version, build.CategoryDefault, r)
+	desc.Config = strings.Join(configureArgs, " ")
 	return desc
 }
 
 // Evaluate implements [build.Pkg].
 func (r *ReadlinePkg) Evaluate(ctx build.BuildContext) error {
-	src, err := r.Source.Input(ctx)
+	src, err := ctx.Input(build.OutputPath(r.Source))
 	if err != nil {
 		return err
 	}
+
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
-	args = append(args, autoconf.CrossArgs(r.Target, r.Build)...)
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}

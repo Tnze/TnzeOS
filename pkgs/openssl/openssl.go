@@ -1,11 +1,12 @@
 package openssl
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/pkgs/source"
+	"github.com/Tnze/TnzeOS/build/source"
 )
 
 const Version = "4.1.0"
@@ -22,69 +23,73 @@ var configureArgs = []string{
 // OpenSSLPkg builds OpenSSL. The _ssl and _hashlib extension modules of Python
 // link against it.
 type OpenSSLPkg struct {
-	Source  *source.SourcePkg `dep-type:"input"`
-	Base    build.Pkg         `dep-type:"build" dep-name:"base"`
-	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
+	Source build.Pkg `dep-type:"input"`
 
-	Name string
+	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
+	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
+	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
+	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
+	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
 
-	// Target is the GNU triplet to build for. Empty means native.
-	Target string
-	// Build is the GNU triplet of the build machine for a Canadian cross.
-	Build string
+	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
+	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
+	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+
+	// Perl runs OpenSSL's Configure script.
+	Perl build.Pkg `dep-type:"build" dep-name:"perl"`
+
+	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg `dep-type:"build" dep-name:"make"`
+}
+
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*OpenSSLPkg, error) {
+	source, err := sourceManager.Fetch("openssl")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch source code for openssl: %w", err)
+	}
+
+	var pkg OpenSSLPkg
+	pkg.Source = source
+
+	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for openssl: %w", err)
+	}
+	return &pkg, nil
 }
 
 // Descriptor implements [build.Pkg].
 func (o *OpenSSLPkg) Descriptor() *build.PkgDesc {
-	name := o.Name
-	if name == "" {
-		name = "openssl"
-	}
-	desc := build.Descriptor(name, o.Source.Version, build.CategoryDefault, o)
-	desc.Config = strings.Join(configureArgs, " ") + " " + o.Target + " " + o.Build
+	desc := build.Descriptor("openssl", o.Source.Descriptor().Version, build.CategoryDefault, o)
+	desc.Config = strings.Join(configureArgs, " ")
 	return desc
-}
-
-// opensslTarget maps a GNU triplet to the OpenSSL configure target name. It
-// returns "" for an unknown triplet, which makes Configure autodetect.
-func opensslTarget(triplet string) string {
-	arch, _, _ := strings.Cut(triplet, "-")
-	switch arch {
-	case "x86_64":
-		return "linux-x86_64"
-	case "aarch64":
-		return "linux-aarch64"
-	case "riscv64":
-		return "linux64-riscv64"
-	case "i686":
-		return "linux-x86"
-	case "arm", "armv7l":
-		return "linux-armv4"
-	default:
-		return ""
-	}
 }
 
 // Evaluate implements [build.Pkg].
 func (o *OpenSSLPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := o.Source.Input(ctx)
+	src, err := ctx.Input(build.OutputPath(o.Source))
 	if err != nil {
 		return err
 	}
+
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	args := []string{"perl", filepath.Join(src, "Configure")}
-	if o.Target != "" {
-		// OpenSSL names its targets explicitly and applies a tool prefix for
-		// cross builds. Configure still runs with the build machine's perl.
-		if name := opensslTarget(o.Target); name != "" {
-			args = append(args, name)
-		}
-		args = append(args, "--cross-compile-prefix="+o.Target+"-")
+	// OpenSSL's mkerr.pl derives its state file name with s/.ec/.txt/, which
+	// matches the first ".ec" anywhere in the path. Build from a stable copy so
+	// a package hash containing "3ec" cannot corrupt that path.
+	const workSrc = "source"
+	if err := ctx.Run("cp", "-a", src, workSrc); err != nil {
+		return err
 	}
-	args = append(args, configureArgs...)
+
+	// Configure records SRCDIR verbatim in the generated Makefile. Use an
+	// absolute path so the relative source mount also works from recursive
+	// make invocations, and so generated files stay in the writable build dir.
+	src = filepath.Join("/build", workSrc)
+
+	args := append([]string{"perl", filepath.Join(src, "Configure")}, configureArgs...)
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}

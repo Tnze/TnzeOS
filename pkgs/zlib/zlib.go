@@ -1,63 +1,71 @@
 package zlib
 
 import (
+	"fmt"
 	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/pkgs/source"
+	"github.com/Tnze/TnzeOS/build/source"
 )
 
 const Version = "1.4"
 
 // https://www.zlib.net/zlib-1.4.tar.xz
 
-// ZlibPkg builds zlib for the host platform.
+// ZlibPkg builds zlib.
 //
 // zlib does not use autotools: its configure script is hand written and falls
 // back to "cc" when CC is unset, while the prebuilt compiler is installed as
 // "gcc" only.
 type ZlibPkg struct {
-	Source  *source.SourcePkg `dep-type:"input"`
-	Base    build.Pkg         `dep-type:"build" dep-name:"base"`
-	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
+	Source build.Pkg `dep-type:"input"`
 
-	// Name overrides the package name used in the output path.
-	Name string
+	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
+	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
+	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
+	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
+	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
 
-	// Target is the GNU triplet to build for. Empty means native.
-	Target string
-	// Build is the GNU triplet of the build machine for a Canadian cross.
-	Build string
+	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
+	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
+	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+
+	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg `dep-type:"build" dep-name:"make"`
+}
+
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*ZlibPkg, error) {
+	source, err := sourceManager.Fetch("zlib")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch source code for zlib: %w", err)
+	}
+
+	var pkg ZlibPkg
+	pkg.Source = source
+
+	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for zlib: %w", err)
+	}
+	return &pkg, nil
 }
 
 // Descriptor implements [build.Pkg].
 func (z *ZlibPkg) Descriptor() *build.PkgDesc {
-	name := z.Name
-	if name == "" {
-		name = "zlib"
-	}
-	desc := build.Descriptor(name, z.Source.Version, build.CategoryDefault, z)
-	desc.Config = z.Target + " " + z.Build
-	return desc
+	return build.Descriptor("zlib", z.Source.Descriptor().Version, build.CategoryDefault, z)
 }
 
 // Evaluate implements [build.Pkg].
 func (z *ZlibPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := z.Source.Input(ctx)
+	src, err := ctx.Input(build.OutputPath(z.Source))
 	if err != nil {
 		return err
 	}
+
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 	ctx.SetEnv("CC", "gcc")
-	if z.Target != "" {
-		// zlib's configure has no --host; it reads the tool names from the
-		// environment.
-		ctx.SetEnv("CC", z.Target+"-gcc")
-		ctx.SetEnv("AR", z.Target+"-ar")
-		ctx.SetEnv("RANLIB", z.Target+"-ranlib")
-	}
 
 	if err := ctx.Run(filepath.Join(src, "configure"), "--prefix=/usr"); err != nil {
 		return err

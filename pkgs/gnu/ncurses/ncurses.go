@@ -1,9 +1,11 @@
 package ncurses
 
 import (
+	"fmt"
+	"path/filepath"
+
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/pkgs/autoconf"
-	"github.com/Tnze/TnzeOS/pkgs/source"
+	"github.com/Tnze/TnzeOS/build/source"
 )
 
 const Version = "6.6"
@@ -18,43 +20,62 @@ var configureArgs = []string{
 
 // NcursesPkg builds ncurses.
 type NcursesPkg struct {
-	Source  *source.SourcePkg `dep-type:"input"`
-	Base    build.Pkg         `dep-type:"build" dep-name:"base"`
-	Sysroot build.Pkg         `dep-type:"sysroot" dep-name:"sysroot"`
+	Source build.Pkg `dep-type:"input"`
 
-	// HostTic is a build machine tic. Cross installs cannot run the target tic
-	// to compile the terminfo database, so ncurses' run_tic.sh uses a host one.
-	HostTic build.Pkg `dep-type:"build"`
+	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
+	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
+	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
+	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
+	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
 
-	Target string
-	Build  string
+	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
+	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
+	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+
+	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg `dep-type:"build" dep-name:"make"`
 }
 
-func (p *NcursesPkg) args() []string {
-	args := append([]string{}, configureArgs...)
-	args = append(args, autoconf.CrossArgs(p.Target, p.Build)...)
-	// ncurses builds helper programs with its own variable instead of
-	// CC_FOR_BUILD, so name the build machine compiler explicitly.
-	if p.Build != "" && p.Build != p.Target {
-		args = append(args, "--with-build-cc=gcc")
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*NcursesPkg, error) {
+	source, err := sourceManager.Fetch("ncurses")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch source code for ncurses: %w", err)
 	}
-	if p.Target != "" {
-		// `install -s` runs the host strip, which cannot strip a target binary.
-		args = append(args, "--disable-stripping")
+
+	var pkg NcursesPkg
+	pkg.Source = source
+
+	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for ncurses: %w", err)
 	}
-	return args
+	return &pkg, nil
 }
 
 // Descriptor implements [build.Pkg].
 func (p *NcursesPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor("ncurses", p.Source.Version, build.CategoryDefault, p)
-	desc.Config = autoconf.Config(p.args(), nil)
-	return desc
+	return build.Descriptor("ncurses", p.Source.Descriptor().Version, build.CategoryDefault, p)
 }
 
 // Evaluate implements [build.Pkg].
 func (p *NcursesPkg) Evaluate(ctx build.BuildContext) error {
-	return autoconf.Build(ctx, p.Source, p.args(), nil)
+	src, err := ctx.Input(build.OutputPath(p.Source))
+	if err != nil {
+		return err
+	}
+
+	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
+	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+
+	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
+	if err := ctx.Run(args...); err != nil {
+		return err
+	}
+	if err := ctx.Run("make"); err != nil {
+		return err
+	}
+	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*NcursesPkg)(nil)
