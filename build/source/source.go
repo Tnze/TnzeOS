@@ -39,7 +39,7 @@ func (s *SourceManager) Fetch(name string) (*source.SourcePkg, error) {
 			version := strings.TrimPrefix(baseName, name)
 			version = strings.Trim(version, "-")
 
-			hash, err := s.hashCache.Get(entry.Name())
+			hash, err := s.hashCache.Get(filepath.Join(s.dl, entry.Name()))
 			if err != nil {
 				return nil, fmt.Errorf("failed to calculate hash: %w", err)
 			}

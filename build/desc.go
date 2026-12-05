@@ -30,8 +30,11 @@ func descriptor(name, version string, cate PkgCategory, v any) *PkgDesc {
 	desc.Category = cate
 
 	for field, value := range val.Fields() {
+		if value.IsNil() {
+			continue
+		}
 		pkg, ok := reflect.TypeAssert[Pkg](value)
-		if !ok || isNilPkg(pkg) {
+		if !ok {
 			continue
 		}
 		tag, ok := field.Tag.Lookup("dep-type")

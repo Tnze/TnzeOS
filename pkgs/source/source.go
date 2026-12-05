@@ -3,7 +3,9 @@ package source
 import "github.com/Tnze/TnzeOS/build"
 
 type SourcePkg struct {
-	Name, Version, Path string
+	Name, Version string
+	Path          string
+	Hash          [32]byte
 
 	// Base provides the extraction tools (tar, gzip, lzip, xz).
 	Base build.Pkg `dep-type:"build" dep-name:"base"`
@@ -11,7 +13,12 @@ type SourcePkg struct {
 
 // Descriptor implements [build.Pkg].
 func (s *SourcePkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor(s.Name, s.Version, build.CategorySourceCode, s)
+	return &build.PkgDesc{
+		Name:      s.Name,
+		Version:   s.Version,
+		Category:  build.CategorySourceCode,
+		BuildDeps: []build.Pkg{s.Base},
+	}
 }
 
 // Input exposes the extracted source tree in the build container and returns

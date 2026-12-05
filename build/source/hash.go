@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // We keep tracking source code tarballs' hash,
@@ -30,7 +31,7 @@ func (h *hashCache) Get(filename string) ([32]byte, error) {
 			}
 
 			h.cache = make(map[string]hashValue)
-			if err := json.UnmarshalRead(f, h.cache); err != nil {
+			if err := json.UnmarshalRead(f, &h.cache); err != nil {
 				f.Close()
 				return [32]byte{}, fmt.Errorf("failed to read cache file: %w", err)
 			}
@@ -38,6 +39,8 @@ func (h *hashCache) Get(filename string) ([32]byte, error) {
 			if err := f.Close(); err != nil {
 				return [32]byte{}, fmt.Errorf("failed to close cache file: %w", err)
 			}
+		} else {
+			h.cache = make(map[string]hashValue)
 		}
 	}
 
@@ -45,7 +48,13 @@ func (h *hashCache) Get(filename string) ([32]byte, error) {
 
 	// Read cache
 	if cache, ok := h.cache[filename]; ok {
-		return cache, nil
+		stat, err := os.Stat(filename)
+		if err != nil {
+			return [32]byte{}, fmt.Errorf("failed to get mtime: %w", err)
+		}
+		if !stat.ModTime().After(cache.MTime) {
+			return cache.Hash, nil
+		}
 	}
 
 	// Cache miss, execute calculation
@@ -56,46 +65,58 @@ func (h *hashCache) Get(filename string) ([32]byte, error) {
 
 	hash := sha3.New256()
 	if _, err := io.Copy(hash, f); err != nil {
-		f.Close()
+		_ = f.Close()
 		return [32]byte{}, fmt.Errorf("failed to calculate hash: %w", err)
+	}
+
+	stat, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return [32]byte{}, fmt.Errorf("failed to get mtime: %w", err)
 	}
 
 	if err := f.Close(); err != nil {
 		return [32]byte{}, fmt.Errorf("failed to close file: %w", err)
 	}
 
-	value := hashValue(hash.Sum(nil))
+	value := hashValue{
+		Hash:  [32]byte(hash.Sum(nil)),
+		MTime: stat.ModTime(),
+	}
 
 	// Update cache
 	h.cache[filename] = value
 	f, err = os.Create(h.cacheFileName)
 	if err != nil {
-		return [32]byte(value), fmt.Errorf("failed to create cache file: %w", err)
+		return [32]byte(value.Hash), fmt.Errorf("failed to create cache file: %w", err)
 	}
 
 	if err := json.MarshalWrite(f, h.cache); err != nil {
 		f.Close()
-		return [32]byte(value), fmt.Errorf("failed to write cache file: %w", err)
+		return [32]byte(value.Hash), fmt.Errorf("failed to write cache file: %w", err)
 	}
 
 	if err := f.Close(); err != nil {
-		return [32]byte(value), fmt.Errorf("failed to close cache file: %w", err)
+		return [32]byte(value.Hash), fmt.Errorf("failed to close cache file: %w", err)
 	}
 
-	return [32]byte(value), nil
+	return [32]byte(value.Hash), nil
 }
 
-type hashValue [32]byte
+type hashValue struct {
+	Hash  [32]byte  `json:"hash"`
+	MTime time.Time `json:"mtime"`
+}
 
 func (h hashValue) MarshalText() ([]byte, error) {
-	value := make([]byte, hex.EncodedLen(len(h)))
-	hex.Encode(value, h[:])
+	value := make([]byte, hex.EncodedLen(len(h.Hash)))
+	hex.Encode(value, h.Hash[:])
 	return value, nil
 }
 
 func (h hashValue) UnmarshalText(b []byte) error {
-	if hex.DecodedLen(len(b)) == len(h) {
-		_, err := hex.Decode(h[:], b)
+	if hex.DecodedLen(len(b)) == len(h.Hash) {
+		_, err := hex.Decode(h.Hash[:], b)
 		return err
 	}
 	return fmt.Errorf("invalid hash length: %d", len(b))

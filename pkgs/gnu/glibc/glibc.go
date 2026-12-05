@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
+	sm "github.com/Tnze/TnzeOS/build/source"
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
@@ -36,6 +37,12 @@ type GLibCPkg struct {
 	LibDir string
 	// Name overrides the package name used in the output path.
 	Name string
+}
+
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, source *sm.SourceManager) *GLibCPkg {
+	var pkg GLibCPkg
+	build.FillDeps(hostPkgs, targetPkgs, &pkg)
+	return &pkg
 }
 
 // Descriptor implements [build.Pkg].
