@@ -1,4 +1,4 @@
-package bootstrap
+package gcc
 
 import (
 	"runtime"
@@ -30,14 +30,4 @@ func gnuArch(arch string) string {
 // targetTriplet returns the GNU triplet of a glibc host for arch.
 func targetTriplet(arch string) string {
 	return gnuArch(arch) + "-linux-gnu"
-}
-
-// buildTriplet returns the GNU triplet of the machine running the build.
-func buildTriplet() string {
-	switch gnu := gnuArch(runtime.GOARCH); gnu {
-	case "x86_64", "i686":
-		return gnu + "-pc-linux-gnu"
-	default:
-		return gnu + "-unknown-linux-gnu"
-	}
 }

@@ -340,9 +340,9 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gcc pkg: %w", err)
 	}
-	gccPkg.Build = buildTriplet()
-	gccPkg.Host = targetTriplet(options.Arch)
-	gccPkg.Target = targetTriplet(options.Arch)
+	gccPkg.Build = ""
+	gccPkg.Host = options.Arch
+	gccPkg.Target = options.Arch
 	bundle.CC = gccPkg
 
 	// findutils

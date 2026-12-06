@@ -122,21 +122,30 @@ func (g *GCCPkg) Descriptor() *build.PkgDesc {
 
 // configureArgs returns the arguments for GCC's configure script.
 func (g *GCCPkg) configureArgs(hostSysroot string) []string {
-	return []string{
+	args := []string{
 		"--prefix=/usr",
-		"--build=" + g.Build,
-		"--host=" + g.Host,
-		"--target=" + g.Target,
-		"--with-build-sysroot=" + hostSysroot,
-		"--with-gmp=" + filepath.Join(hostSysroot, "usr"),
-		"--with-mpfr=" + filepath.Join(hostSysroot, "usr"),
-		"--with-mpc=" + filepath.Join(hostSysroot, "usr"),
-		"--enable-languages=" + g.Languages,
-		"--disable-bootstrap",
+	}
+	if len(g.Build) > 0 {
+		args = append(args, "--build="+targetTriplet(g.Build))
+	}
+	if len(g.Host) > 0 {
+		args = append(args, "--host="+targetTriplet(g.Host))
+	}
+	if len(g.Target) > 0 {
+		args = append(args, "--target="+targetTriplet(g.Target))
+	}
+	args = append(args,
+		"--with-build-sysroot="+hostSysroot,
+		"--with-gmp="+filepath.Join(hostSysroot, "usr"),
+		"--with-mpfr="+filepath.Join(hostSysroot, "usr"),
+		"--with-mpc="+filepath.Join(hostSysroot, "usr"),
+		"--enable-languages="+g.Languages,
+		// "--disable-bootstrap",
 		"--disable-multilib",
 		"--disable-nls",
 		"--disable-libsanitizer",
-	}
+	)
+	return args
 }
 
 // Evaluate implements [build.Pkg].
@@ -156,14 +165,15 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 
 	// When the host differs from the build machine, the compiler that builds
 	// this GCC must itself be a cross compiler that runs on the build machine.
-	cc, cxx := "gcc", "g++"
-	if !sameArch(g.Build, g.Host) {
-		cc, cxx = g.Host+"-gcc", g.Host+"-g++"
-		ctx.SetEnv("CC_FOR_BUILD", "gcc")
-		ctx.SetEnv("CXX_FOR_BUILD", "g++")
-	}
-	ctx.SetEnv("CC", cc)
-	ctx.SetEnv("CXX", cxx)
+	// cc, cxx := "gcc", "g++"
+	// if g.Build != g.Host {
+	// 	cc = targetTriplet(g.Host) + "-gcc"
+	// 	cxx = targetTriplet(g.Host) + "-g++"
+	// 	ctx.SetEnv("CC_FOR_BUILD", "gcc")
+	// 	ctx.SetEnv("CXX_FOR_BUILD", "g++")
+	// }
+	// ctx.SetEnv("CC", cc)
+	// ctx.SetEnv("CXX", cxx)
 
 	absSrc := filepath.Join("/build", src)
 	absHost := filepath.Join("/build", hostSysroot)
@@ -176,12 +186,6 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 		return err
 	}
 	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
-}
-
-func sameArch(a, b string) bool {
-	a, _, _ = strings.Cut(a, "-")
-	b, _, _ = strings.Cut(b, "-")
-	return a == b
 }
 
 var _ build.Pkg = (*GCCPkg)(nil)
