@@ -75,10 +75,10 @@ type Bundle struct {
 	Zstd  build.Pkg `dep-type:"build" dep-name:"zstd"`
 	XZ    build.Pkg `dep-type:"build" dep-name:"xz"`
 
-	CC     build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make   build.Pkg `dep-type:"build" dep-name:"make"`
-	M4     build.Pkg `dep-type:"build" dep-name:"m4"`
-	Perl   build.Pkg `dep-type:"build" dep-name:"perl"`
+	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg `dep-type:"build" dep-name:"make"`
+	M4   build.Pkg `dep-type:"build" dep-name:"m4"`
+	// Perl   build.Pkg `dep-type:"build" dep-name:"perl"`
 	Python build.Pkg `dep-type:"build" dep-name:"python"`
 
 	// Libraries used by Python's optional extension modules.
@@ -122,21 +122,28 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	var bundle Bundle
 
 	// linux-headers
-	linuxHeaders, err := linux.FromSource(
+	linuxHeadersPkg, err := linux.FromSource(
 		build.MultiProvider{prebuilts, build.SimpleProvider{rsyncPkg}},
 		sourceManager,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create linux-header pkg: %w", err)
 	}
-	linuxHeaders.Arch = options.Arch
-	bundle.LinuxHeaders = linuxHeaders
+	linuxHeadersPkg.Arch = options.Arch
+	bundle.LinuxHeaders = linuxHeadersPkg
+
+	// cross-gcc
+	crossGCCPkg, err := crossGCC(prebuilts, linuxHeadersPkg, sourceManager, options.Arch)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create cross gcc pkg: %w", err)
+	}
 
 	// glibc
 	glibcPkg, err := glibc.FromSource(prebuilts, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create glibc pkg: %w", err)
 	}
+	glibcPkg.CC = crossGCCPkg
 	bundle.LibC = glibcPkg
 
 	// binutils
@@ -144,6 +151,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create binutils pkg: %w", err)
 	}
+	binutilsPkg.CC = crossGCCPkg
 	bundle.BinUtils = binutilsPkg
 
 	// coreutils
@@ -151,6 +159,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create coreutils pkg: %w", err)
 	}
+	coreutilsPkg.CC = crossGCCPkg
 	bundle.CoreUtils = coreutilsPkg
 
 	// diffutils
@@ -158,6 +167,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create diffutils pkg: %w", err)
 	}
+	diffutilsPkg.CC = crossGCCPkg
 	bundle.DiffUtils = diffutilsPkg
 
 	// util-linux
@@ -165,6 +175,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create util-linux pkg: %w", err)
 	}
+	utilLinuxPkg.CC = crossGCCPkg
 	bundle.UtilLinux = utilLinuxPkg
 
 	// bash
@@ -172,6 +183,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create bash pkg: %w", err)
 	}
+	bashPkg.CC = crossGCCPkg
 	bundle.Bash = bashPkg
 
 	// gawk
@@ -179,6 +191,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gawk pkg: %w", err)
 	}
+	gawkPkg.CC = crossGCCPkg
 	bundle.GAwk = gawkPkg
 
 	// gmp
@@ -186,6 +199,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gmp pkg: %w", err)
 	}
+	gmpPkg.CC = crossGCCPkg
 	bundle.GMP = gmpPkg
 
 	// mpfr
@@ -193,6 +207,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create mpfr pkg: %w", err)
 	}
+	mpfrPkg.CC = crossGCCPkg
 	bundle.MPFR = mpfrPkg
 
 	// mpc
@@ -200,6 +215,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create mpc pkg: %w", err)
 	}
+	mpcPkg.CC = crossGCCPkg
 	bundle.MPC = mpcPkg
 
 	// grep
@@ -207,6 +223,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create grep pkg: %w", err)
 	}
+	grepPkg.CC = crossGCCPkg
 	bundle.Grep = grepPkg
 
 	// sed
@@ -214,6 +231,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create sed pkg: %w", err)
 	}
+	sedPkg.CC = crossGCCPkg
 	bundle.Sed = sedPkg
 
 	// bison
@@ -221,6 +239,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create bison pkg: %w", err)
 	}
+	bisonPkg.CC = crossGCCPkg
 	bundle.Bison = bisonPkg
 
 	// tar
@@ -228,6 +247,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create tar pkg: %w", err)
 	}
+	tarPkg.CC = crossGCCPkg
 	bundle.Tar = tarPkg
 
 	// gzip
@@ -235,6 +255,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gzip pkg: %w", err)
 	}
+	gzipPkg.CC = crossGCCPkg
 	bundle.GZip = gzipPkg
 
 	// xz
@@ -242,6 +263,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create xz pkg: %w", err)
 	}
+	xzPkg.CC = crossGCCPkg
 	bundle.XZ = xzPkg
 
 	// make
@@ -249,6 +271,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create make pkg: %w", err)
 	}
+	makePkg.CC = crossGCCPkg
 	bundle.Make = makePkg
 
 	// m4
@@ -256,6 +279,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create m4 pkg: %w", err)
 	}
+	m4Pkg.CC = crossGCCPkg
 	bundle.M4 = m4Pkg
 
 	// zstd
@@ -263,6 +287,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create zstd pkg: %w", err)
 	}
+	zstdPkg.CC = crossGCCPkg
 	bundle.Zstd = zstdPkg
 
 	// zlib
@@ -270,6 +295,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create zlib pkg: %w", err)
 	}
+	zlibPkg.CC = crossGCCPkg
 	bundle.ZLib = zlibPkg
 
 	// libffi
@@ -277,6 +303,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create libffi pkg: %w", err)
 	}
+	libffiPkg.CC = crossGCCPkg
 	bundle.LibFFI = libffiPkg
 
 	// ncurses
@@ -284,6 +311,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create ncurses pkg: %w", err)
 	}
+	ncursesPkg.CC = crossGCCPkg
 	bundle.NCurses = ncursesPkg
 
 	// readline
@@ -291,6 +319,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create readline pkg: %w", err)
 	}
+	readlinePkg.CC = crossGCCPkg
 	bundle.Readline = readlinePkg
 
 	// sqlite
@@ -298,6 +327,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create sqlite pkg: %w", err)
 	}
+	sqlitePkg.CC = crossGCCPkg
 	bundle.SQLite = sqlitePkg
 
 	// bzip2
@@ -305,6 +335,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create bzip2 pkg: %w", err)
 	}
+	bzip2Pkg.CC = crossGCCPkg
 	bundle.BZip2 = bzip2Pkg
 
 	// gdbm
@@ -312,21 +343,29 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gdbm pkg: %w", err)
 	}
+	gdbmPkg.CC = crossGCCPkg
 	bundle.GDBM = gdbmPkg
-
-	// openssl
-	opensslPkg, err := openssl.FromSource(prebuilts, &bundle, sourceManager)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create openssl pkg: %w", err)
-	}
-	bundle.OpenSSL = opensslPkg
 
 	// perl
 	perlPkg, err := perl.FromSource(prebuilts, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create perl pkg: %w", err)
 	}
-	bundle.Perl = perlPkg
+
+	// openssl
+	opensslPkg, err := openssl.FromSource(
+		build.MultiProvider{
+			prebuilts,
+			build.SimpleProvider{perlPkg},
+		},
+		&bundle,
+		sourceManager,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create openssl pkg: %w", err)
+	}
+	opensslPkg.CC = crossGCCPkg
+	bundle.OpenSSL = opensslPkg
 
 	// python
 	pythonPkg, err := python.FromSource(prebuilts, &bundle, sourceManager)
@@ -336,7 +375,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.Python = pythonPkg
 
 	// gcc
-	gccPkg, err := gcc.FromSource(prebuilts, &bundle, sourceManager)
+	gccPkg, err := gcc.FromSource(prebuilts, &bundle, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gcc pkg: %w", err)
 	}
@@ -457,7 +496,7 @@ FillPkgs:
 	}
 	bundle.Make.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	bundle.M4.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
-	bundle.Perl.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+	// bundle.Perl.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 
 	bundle.ZLib.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	bundle.LibFFI.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}

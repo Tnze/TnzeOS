@@ -10,8 +10,6 @@ import (
 
 const Version = "6.3.0"
 
-var configureArgs = []string{"--prefix=/usr", "CFLAGS=-std=c17"}
-
 // GMPPkg builds GNU MP.
 type GMPPkg struct {
 	Source build.Pkg `dep-type:"input"`
@@ -31,6 +29,10 @@ type GMPPkg struct {
 
 	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
+
+	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+
+	ExtraConfigureArgs []string
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*GMPPkg, error) {
@@ -64,13 +66,21 @@ func (g *GMPPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
+	args := []string{
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--with-sysroot=/sysroot",
+		"CFLAGS=-std=c17",
+	}
+	args = append(args, g.ExtraConfigureArgs...)
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}
+
 	if err := ctx.Run("make"); err != nil {
 		return err
 	}
+
 	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
 }
 

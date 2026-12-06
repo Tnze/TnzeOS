@@ -27,7 +27,7 @@ func gnuArch(arch string) string {
 	}
 }
 
-// targetTriplet returns the GNU triplet of a glibc host for arch.
-func targetTriplet(arch string) string {
+// TargetTriplet returns the GNU triplet of a glibc host for arch.
+func TargetTriplet(arch string) string {
 	return gnuArch(arch) + "-linux-gnu"
 }

@@ -8,15 +8,7 @@ import (
 	"github.com/Tnze/TnzeOS/build/source"
 )
 
-const Version = "1.4.0"
-
 // https://www.multiprecision.org/downloads/mpc-1.4.0.tar.xz
-
-var configureArgs = []string{
-	"--prefix=/usr",
-	"--with-gmp=/sysroot/usr",
-	"--with-mpfr=/sysroot/usr",
-}
 
 // MPCPkg builds GNU MPC.
 type MPCPkg struct {
@@ -40,6 +32,8 @@ type MPCPkg struct {
 
 	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
+
+	ExtraConfigureArgs []string
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*MPCPkg, error) {
@@ -73,10 +67,20 @@ func (m *MPCPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
+	// args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
+	args := []string{
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--with-sysroot=/sysroot",
+		// "--with-gmp=/sysroot/usr",
+		// "--with-mpfr=/sysroot/usr",
+	}
+	args = append(args, m.ExtraConfigureArgs...)
+
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}
+
 	if err := ctx.Run("make"); err != nil {
 		return err
 	}

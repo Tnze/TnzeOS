@@ -8,11 +8,7 @@ import (
 	"github.com/Tnze/TnzeOS/build/source"
 )
 
-const Version = "4.2.2"
-
 // https://www.mpfr.org/mpfr-current/mpfr-4.2.2.tar.xz
-
-var configureArgs = []string{"--prefix=/usr", "--with-gmp=/sysroot/usr"}
 
 // MPFRPkg builds GNU MPFR.
 type MPFRPkg struct {
@@ -35,6 +31,8 @@ type MPFRPkg struct {
 
 	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
+
+	ExtraConfigureArgs []string
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*MPFRPkg, error) {
@@ -68,10 +66,18 @@ func (m *MPFRPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
+	args := []string{
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--with-sysroot=/sysroot",
+		// "--with-gmp=/sysroot/usr",
+	}
+	args = append(args, m.ExtraConfigureArgs...)
+
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}
+
 	if err := ctx.Run("make"); err != nil {
 		return err
 	}

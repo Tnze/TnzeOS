@@ -49,10 +49,6 @@ type GCCPkg struct {
 	// host binaries.
 	BuildCC build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 
-	// Target sysroot: headers and libraries for code produced by this compiler.
-	LibC         build.Pkg `dep-type:"sysroot" dep-name:"glibc|musl"`
-	LinuxHeaders build.Pkg `dep-type:"sysroot" dep-name:"linux-headers"`
-
 	// Host sysroot members: the libraries the compiler itself links against.
 	HostGMP  build.Pkg `dep-type:"sysroot" dep-name:"gmp"`
 	HostMPFR build.Pkg `dep-type:"sysroot" dep-name:"mpfr"`
@@ -60,10 +56,11 @@ type GCCPkg struct {
 
 	// Runtime deps are mounted at / when another package uses this compiler as
 	// a build dependency, so the compiler and its shared libraries can run.
-	HostLibC    build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
-	RuntimeGMP  build.Pkg `dep-type:"runtime" dep-name:"gmp"`
-	RuntimeMPFR build.Pkg `dep-type:"runtime" dep-name:"mpfr"`
-	RuntimeMPC  build.Pkg `dep-type:"runtime" dep-name:"mpc"`
+	HostLibC      build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+	RuntimeGMP    build.Pkg `dep-type:"runtime" dep-name:"gmp"`
+	RuntimeMPFR   build.Pkg `dep-type:"runtime" dep-name:"mpfr"`
+	RuntimeMPC    build.Pkg `dep-type:"runtime" dep-name:"mpc"`
+	CrossBinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
 
 	// HostSysroot merges the host sysroot members into a single input
 	// directory exposed with [build.BuildContext.Input].
@@ -75,10 +72,11 @@ type GCCPkg struct {
 	Host   string
 	Target string
 
-	Languages string
+	Languages          string
+	ExtraConfigureArgs []string
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*GCCPkg, error) {
+func FromSource(buildPkgs, hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*GCCPkg, error) {
 	source, err := sourceManager.Fetch("gcc")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for gcc: %w", err)
@@ -90,8 +88,20 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	// Set a placeholder so FillDeps skips the manually filled input dependency.
 	pkg.HostSysroot = &sysrootPkg{Name: "gcc-host-sysroot"}
 
-	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
+	if err := build.FillDeps(buildPkgs, hostPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gcc: %w", err)
+	}
+
+	var sysrootPkgs struct {
+		LibC         build.Pkg `dep-type:"runtime" dep-name:"glibc"`
+		LinuxHeaders build.Pkg `dep-type:"runtime" dep-name:"linux-headers"`
+		// GMP          build.Pkg `dep-type:"runtime" dep-name:"gmp"`
+		// MPFR         build.Pkg `dep-type:"runtime" dep-name:"mpfr"`
+		// MPC          build.Pkg `dep-type:"runtime" dep-name:"mpc"`
+	}
+
+	if err := build.FillDeps(buildPkgs, targetPkgs, &sysrootPkgs); err != nil {
+		return nil, fmt.Errorf("failed to fill sysroot: %w", err)
 	}
 
 	// The host sysroot reuses the target packages because the compiler runs on
@@ -99,14 +109,14 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	pkg.HostSysroot = &sysrootPkg{
 		Name: "gcc-host-sysroot",
 		Packages: []build.Pkg{
-			pkg.LibC,
-			pkg.LinuxHeaders,
-			pkg.HostGMP,
-			pkg.HostMPFR,
-			pkg.HostMPC,
+			sysrootPkgs.LibC,
+			sysrootPkgs.LinuxHeaders,
+			// sysrootPkgs.GMP,
+			// sysrootPkgs.MPFR,
+			// sysrootPkgs.MPC,
 		},
 	}
-	if err := build.FillDeps(hostPkgs, targetPkgs, pkg.HostSysroot); err != nil {
+	if err := build.FillDeps(buildPkgs, hostPkgs, pkg.HostSysroot); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gcc host sysroot: %w", err)
 	}
 
@@ -120,65 +130,49 @@ func (g *GCCPkg) Descriptor() *build.PkgDesc {
 	return desc
 }
 
-// configureArgs returns the arguments for GCC's configure script.
-func (g *GCCPkg) configureArgs(hostSysroot string) []string {
-	args := []string{
-		"--prefix=/usr",
-	}
-	if len(g.Build) > 0 {
-		args = append(args, "--build="+targetTriplet(g.Build))
-	}
-	if len(g.Host) > 0 {
-		args = append(args, "--host="+targetTriplet(g.Host))
-	}
-	if len(g.Target) > 0 {
-		args = append(args, "--target="+targetTriplet(g.Target))
-	}
-	args = append(args,
-		"--with-build-sysroot="+hostSysroot,
-		"--with-gmp="+filepath.Join(hostSysroot, "usr"),
-		"--with-mpfr="+filepath.Join(hostSysroot, "usr"),
-		"--with-mpc="+filepath.Join(hostSysroot, "usr"),
-		"--enable-languages="+g.Languages,
-		// "--disable-bootstrap",
-		"--disable-multilib",
-		"--disable-nls",
-		"--disable-libsanitizer",
-	)
-	return args
-}
-
 // Evaluate implements [build.Pkg].
 func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 	src, err := ctx.Input(build.OutputPath(g.Source))
 	if err != nil {
 		return err
 	}
+
 	hostSysroot, err := ctx.Input(build.OutputPath(g.HostSysroot))
 	if err != nil {
 		return err
 	}
+	hostSysroot = filepath.Join(ctx.WorkDir(), hostSysroot)
 
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	// When the host differs from the build machine, the compiler that builds
-	// this GCC must itself be a cross compiler that runs on the build machine.
-	// cc, cxx := "gcc", "g++"
-	// if g.Build != g.Host {
-	// 	cc = targetTriplet(g.Host) + "-gcc"
-	// 	cxx = targetTriplet(g.Host) + "-g++"
-	// 	ctx.SetEnv("CC_FOR_BUILD", "gcc")
-	// 	ctx.SetEnv("CXX_FOR_BUILD", "g++")
-	// }
-	// ctx.SetEnv("CC", cc)
-	// ctx.SetEnv("CXX", cxx)
+	args := []string{
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+	}
+	if len(g.Build) > 0 {
+		args = append(args, "--build="+g.Build)
+	}
+	if len(g.Host) > 0 {
+		args = append(args, "--host="+g.Host)
+	}
+	if len(g.Target) > 0 {
+		args = append(args, "--target="+g.Target)
+	}
+	args = append(args,
+		"--with-build-sysroot="+hostSysroot,
+		"--with-gmp=/sysroot/usr",
+		"--with-mpfr=/sysroot/usr",
+		"--with-mpc=/sysroot/usr",
+		"--enable-languages="+g.Languages,
+		// "--disable-bootstrap",
+		"--disable-multilib",
+		"--disable-nls",
+		"--disable-libsanitizer",
+	)
+	args = append(args, g.ExtraConfigureArgs...)
 
-	absSrc := filepath.Join("/build", src)
-	absHost := filepath.Join("/build", hostSysroot)
-
-	args := append([]string{filepath.Join(absSrc, "configure")}, g.configureArgs(absHost)...)
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}

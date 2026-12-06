@@ -96,11 +96,13 @@ func FillDeps(hostPkgs, targetPkgs PkgProvider, v any) error {
 		found := FindPkgByName(provider, r)
 		if found == nil {
 			var pkgList []string
-			for pkg := range provider.AllPkgs() {
-				pkgList = append(pkgList, pkg.Descriptor().Name)
+			if provider != nil {
+				for pkg := range provider.AllPkgs() {
+					pkgList = append(pkgList, pkg.Descriptor().Name)
+				}
 			}
 			slog.Error("Cannot found package", "want", name, "availiable", pkgList)
-			return fmt.Errorf("cannot provide %s: %w", name, errPkgNotFound)
+			return fmt.Errorf("cannot provide %s dependency %s: %w", typ, name, errPkgNotFound)
 		}
 
 		foundPkg := reflect.ValueOf(found)
@@ -125,6 +127,9 @@ func FillDeps(hostPkgs, targetPkgs PkgProvider, v any) error {
 }
 
 func FindPkgByName(provider PkgProvider, reg *regexp.Regexp) Pkg {
+	if provider == nil {
+		return nil
+	}
 	for pkg := range provider.AllPkgs() {
 		if reg.MatchString(pkg.Descriptor().Name) {
 			return pkg

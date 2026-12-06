@@ -177,6 +177,7 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, onerror func(error), tar
 			onerror(err)
 			return
 		}
+		b.logger.Info("Build succeed", "name", fullName)
 	}()
 	return ch
 }
@@ -323,6 +324,11 @@ func (b *bubbleWrapContext) Input(path string) (string, error) {
 // Output implements [build.BuildContext].
 func (b *bubbleWrapContext) Output() string {
 	return b.output
+}
+
+// WorkDir implements [build.BuildContext].
+func (b *bubbleWrapContext) WorkDir() string {
+	return b.workdir
 }
 
 // JobServer implements [build.BuildContext].

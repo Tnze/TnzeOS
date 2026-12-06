@@ -53,6 +53,9 @@ type BuildContext interface {
 	// Example: ctx.Run("make", "install", "DESTDIR="+ctx.Output())
 	Output() string
 
+	// WorkDir returns the working directory path when executing building commands
+	WorkDir() string
+
 	// JobServer returns path inside the container to access
 	// the fifo of the JobServer. Or return empty string if the
 	// executor implement doesn't support the jobserver protocol.
