@@ -38,16 +38,18 @@ func NewBubbleWrapExecutor(jobServer *JobServer, target string) *BubbleWrapExecu
 }
 
 func (b *BubbleWrapExecutor) Build(ctx context.Context, target build.Pkg) error {
+	var wg sync.WaitGroup
 	ctx, onerror := context.WithCancelCause(ctx)
-	ch := b.build(ctx, onerror, target)
+	ch := b.build(ctx, &wg, onerror, target)
 	select {
 	case <-ctx.Done():
 	case <-ch:
 	}
+	wg.Wait()
 	return context.Cause(ctx)
 }
 
-func (b *BubbleWrapExecutor) build(ctx context.Context, onerror func(error), target build.Pkg) <-chan struct{} {
+func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, onerror func(error), target build.Pkg) <-chan struct{} {
 	desc := target.Descriptor()
 	h := sha3.New256()
 	desc.Hash(h)
@@ -73,11 +75,11 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, onerror func(error), tar
 
 	deps := make([]<-chan struct{}, 0, 1+len(desc.BuildDeps)+len(desc.RuntimeDeps)+len(desc.SysrootDeps)+len(desc.InputDeps))
 	for dep := range desc.Dependencies() {
-		ch := b.build(ctx, onerror, dep)
+		ch := b.build(ctx, wg, onerror, dep)
 		deps = append(deps, ch)
 	}
 
-	go func() {
+	wg.Go(func() {
 		defer close(ch)
 
 		for _, dep := range deps {
@@ -106,10 +108,10 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, onerror func(error), tar
 		}()
 
 		var hostPkgs, targetPkgs []string
-		for pkgPath := range b.allPkgFullName(walkBuildPkgs, desc) {
+		for pkgPath := range b.allPkgFullName(walkHostDeps, desc) {
 			hostPkgs = append(hostPkgs, pkgPath)
 		}
-		for pkgPath := range b.allPkgFullName(walkTargetPkgs, desc) {
+		for pkgPath := range b.allPkgFullName(walkSysrootDeps, desc) {
 			targetPkgs = append(targetPkgs, pkgPath)
 		}
 
@@ -178,17 +180,14 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, onerror func(error), tar
 			return
 		}
 		b.logger.Info("Build succeed", "name", fullName)
-	}()
+	})
 	return ch
 }
 
-func walkBuildPkgs(
-	desc *build.PkgDesc,
-	yield func(*build.PkgDesc) bool,
-) bool {
+func walkHostDeps(desc *build.PkgDesc, yield func(*build.PkgDesc) bool) bool {
 	for _, pkg := range desc.BuildDeps {
 		desc := pkg.Descriptor()
-		if !walkRuntimePkgs(desc, yield) {
+		if !walkRuntimeDeps(desc, yield) {
 			return false
 		}
 		if !yield(desc) {
@@ -198,13 +197,10 @@ func walkBuildPkgs(
 	return true
 }
 
-func walkRuntimePkgs(
-	desc *build.PkgDesc,
-	yield func(*build.PkgDesc) bool,
-) bool {
+func walkRuntimeDeps(desc *build.PkgDesc, yield func(*build.PkgDesc) bool) bool {
 	for _, pkg := range desc.RuntimeDeps {
 		desc := pkg.Descriptor()
-		if !walkRuntimePkgs(desc, yield) {
+		if !walkRuntimeDeps(desc, yield) {
 			return false
 		}
 		if !yield(desc) {
@@ -214,28 +210,18 @@ func walkRuntimePkgs(
 	return true
 }
 
-// walkTargetPkgs walks the target packages that must be mounted at /sysroot
-// while building desc: its runtime deps (which define the target system) and
-// its build-only sysroot deps. Each dep's own runtime closure is included, but
-// its sysroot-only deps are not, so a rootfs packager does not accidentally
-// install build-only packages such as kernel headers.
-func walkTargetPkgs(
-	desc *build.PkgDesc,
-	yield func(*build.PkgDesc) bool,
-) bool {
-	walk := func(deps []build.Pkg) bool {
-		for _, pkg := range deps {
-			desc := pkg.Descriptor()
-			if !walkRuntimePkgs(desc, yield) {
-				return false
-			}
-			if !yield(desc) {
-				return false
-			}
+func walkSysrootDeps(desc *build.PkgDesc, yield func(*build.PkgDesc) bool) bool {
+	for _, pkg := range desc.SysrootDeps {
+		desc := pkg.Descriptor()
+		if !walkSysrootDeps(desc, yield) {
+			return false
 		}
-		return true
+		if !yield(desc) {
+			return false
+		}
 	}
-	return walk(desc.RuntimeDeps) && walk(desc.SysrootDeps)
+	// Runtime deps also needs to be in sysroot
+	return walkRuntimeDeps(desc, yield)
 }
 
 func (b *BubbleWrapExecutor) allPkgFullName(
@@ -431,8 +417,8 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 
 	b.logger.Info("Run command", "command", command)
 	if err := cmd.Run(); err != nil {
-		b.logger.Error("failed to execute command", "err", err, "log", logFilePath)
-		return fmt.Errorf("failed to execute command: %w", err)
+		b.logger.Error("Failed to execute command", "err", err, "log", logFilePath)
+		return fmt.Errorf("failed to execute command %v: %w", command, err)
 	}
 
 	return nil
