@@ -29,8 +29,8 @@ type TarPkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
+	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg   `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }
@@ -67,6 +67,7 @@ func (p *TarPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
+	args = append(args, "CC="+p.CC.CC())
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}

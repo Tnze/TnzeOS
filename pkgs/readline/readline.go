@@ -44,8 +44,8 @@ type ReadlinePkg struct {
 	// NCurses provides the termcap functions used by readline.
 	NCurses build.Pkg `dep-type:"build" dep-name:"ncurses"`
 
-	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
+	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg   `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }
@@ -84,6 +84,7 @@ func (r *ReadlinePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
+	args = append(args, "CC="+r.CC.CC())
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}

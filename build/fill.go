@@ -120,7 +120,7 @@ func FillDeps(hostPkgs, targetPkgs PkgProvider, v any) error {
 		}
 
 		// Nothing we can do
-		return fmt.Errorf("cannot fill %s: %v not assignable to %v", name, foundPkg, pkg)
+		return fmt.Errorf("cannot fill %s: %v not assignable to %v", name, foundPkg.Type(), pkg.Type())
 	}
 
 	return nil

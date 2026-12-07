@@ -39,8 +39,8 @@ type OpenSSLPkg struct {
 	// Perl runs OpenSSL's Configure script.
 	Perl build.Pkg `dep-type:"build" dep-name:"perl"`
 
-	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
+	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg   `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }
@@ -92,6 +92,7 @@ func (o *OpenSSLPkg) Evaluate(ctx build.BuildContext) error {
 	src = filepath.Join("/build", workSrc)
 
 	args := append([]string{"perl", filepath.Join(src, "Configure")}, configureArgs...)
+	args = append(args, "CC="+o.CC.CC())
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}

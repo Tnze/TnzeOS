@@ -24,8 +24,8 @@ type ClzipPkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
+	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg   `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }
@@ -60,7 +60,7 @@ func (p *ClzipPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	if err := ctx.Run(filepath.Join(src, "configure"), "--prefix=/usr", "--with-sysroot=/sysroot"); err != nil {
+	if err := ctx.Run(filepath.Join(src, "configure"), "--prefix=/usr", "--with-sysroot=/sysroot", "CC="+p.CC.CC()); err != nil {
 		return err
 	}
 	if err := ctx.Run("make"); err != nil {

@@ -31,7 +31,7 @@ type GLibCPkg struct {
 	Python build.Pkg `dep-type:"build" dep-name:"python"`
 
 	// CC is the (cross) compiler that produces the target libc.
-	CC build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	CC build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
 	// TargetBinUtils provides the target assembler/linker.
 	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
 	// KernelHeaders provides the target kernel headers, mounted in sysroot.
@@ -75,8 +75,9 @@ func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
 		"--prefix=/usr",
 		"--with-headers=/sysroot/usr/include",
 	}
-
 	args = append(args, g.ExtraConfigureArgs...)
+	args = append(args, "CC="+g.CC.CC())
+
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}

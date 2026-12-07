@@ -22,8 +22,8 @@ type BinutilsPkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
+	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg   `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 
@@ -48,7 +48,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 // args returns the configure arguments. Host selects the machine binutils run
 // on; Target selects what they assemble and link for.
-func (p *BinutilsPkg) args() []string {
+func (b *BinutilsPkg) args() []string {
 	args := []string{
 		"--prefix=/usr",
 		"--with-sysroot=/sysroot",
@@ -56,22 +56,23 @@ func (p *BinutilsPkg) args() []string {
 		"--disable-nls",
 		"--disable-werror",
 	}
-	if p.Target != "" {
-		args = append(args, "--target="+p.Target)
+	if b.Target != "" {
+		args = append(args, "--target="+b.Target)
 	}
+	args = append(args, "CC="+b.CC.CC())
 	return args
 }
 
 // Descriptor implements [build.Pkg].
-func (p *BinutilsPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor("binutils", p.Source.Descriptor().Version, build.CategoryDefault, p)
-	desc.Config = p.Target
+func (b *BinutilsPkg) Descriptor() *build.PkgDesc {
+	desc := build.Descriptor("binutils", b.Source.Descriptor().Version, build.CategoryDefault, b)
+	desc.Config = b.Target
 	return desc
 }
 
 // Evaluate implements [build.Pkg].
-func (p *BinutilsPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(p.Source))
+func (b *BinutilsPkg) Evaluate(ctx build.BuildContext) error {
+	src, err := ctx.Input(build.OutputPath(b.Source))
 	if err != nil {
 		return err
 	}
@@ -79,7 +80,7 @@ func (p *BinutilsPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	args := append([]string{filepath.Join(src, "configure")}, p.args()...)
+	args := append([]string{filepath.Join(src, "configure")}, b.args()...)
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}
@@ -87,6 +88,11 @@ func (p *BinutilsPkg) Evaluate(ctx build.BuildContext) error {
 		return err
 	}
 	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+}
+
+// Prefix implements [build.BinUtilsPkg]
+func (b *BinutilsPkg) Prefix() string {
+	return b.Target + "-"
 }
 
 var _ build.Pkg = (*BinutilsPkg)(nil)

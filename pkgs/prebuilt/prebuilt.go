@@ -33,3 +33,12 @@ func (p *PrebuiltPkg) Evaluate(ctx build.BuildContext) error {
 }
 
 var _ build.Pkg = (*PrebuiltPkg)(nil)
+
+type PrebuiltCCPkg struct {
+	PrebuiltPkg
+	CCName string
+}
+
+func (p *PrebuiltCCPkg) CC() string {
+	return p.CCName
+}

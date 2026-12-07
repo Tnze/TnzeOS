@@ -30,8 +30,8 @@ type MPCPkg struct {
 	GMP  build.Pkg `dep-type:"sysroot" dep-name:"gmp"`
 	MPFR build.Pkg `dep-type:"sysroot" dep-name:"mpfr"`
 
-	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
+	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg   `dep-type:"build" dep-name:"make"`
 
 	ExtraConfigureArgs []string
 }
@@ -76,6 +76,7 @@ func (m *MPCPkg) Evaluate(ctx build.BuildContext) error {
 		// "--with-mpfr=/sysroot/usr",
 	}
 	args = append(args, m.ExtraConfigureArgs...)
+	args = append(args, "CC="+m.CC.CC())
 
 	if err := ctx.Run(args...); err != nil {
 		return err

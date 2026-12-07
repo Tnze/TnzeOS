@@ -25,13 +25,12 @@ type UtilLinuxPkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
+	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg   `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 
 	Build, Host string
-	OverrideCC  string
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*UtilLinuxPkg, error) {
@@ -81,10 +80,7 @@ func (p *UtilLinuxPkg) Evaluate(ctx build.BuildContext) error {
 	if len(p.Host) > 0 {
 		cmds = append(cmds, "--host="+p.Host)
 	}
-	if len(p.OverrideCC) > 0 {
-		cmds = append(cmds, "CC="+p.OverrideCC)
-	}
-
+	cmds = append(cmds, "CC="+p.CC.CC())
 	if err := ctx.Run(cmds...); err != nil {
 		return err
 	}

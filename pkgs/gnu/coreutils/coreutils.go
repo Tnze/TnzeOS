@@ -27,8 +27,8 @@ type CoreutilsPkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
+	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg   `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }
@@ -70,6 +70,7 @@ func (c *CoreutilsPkg) Evaluate(ctx build.BuildContext) error {
 		"--prefix=/usr",
 		"--with-sysroot=/sysroot",
 		"--disable-nls",
+		"CC=" + c.CC.CC(),
 	}
 
 	if err := ctx.Run(args...); err != nil {

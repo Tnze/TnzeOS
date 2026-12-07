@@ -76,7 +76,7 @@ type Bundle struct {
 	Zstd  build.Pkg `dep-type:"build" dep-name:"zstd"`
 	XZ    build.Pkg `dep-type:"build" dep-name:"xz"`
 
-	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	GCC  build.Pkg `dep-type:"build" dep-name:"gcc"`
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
 	M4   build.Pkg `dep-type:"build" dep-name:"m4"`
 	// Perl   build.Pkg `dep-type:"build" dep-name:"perl"`
@@ -139,7 +139,6 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failed to create cross gcc pkg: %w", err)
 	}
 	target := gcc.TargetTriplet(options.Arch)
-	cc := target + "-gcc"
 	ar := target + "-ar"
 
 	// glibc
@@ -341,7 +340,6 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failed to create bzip2 pkg: %w", err)
 	}
 	bzip2Pkg.CC = crossGCCPkg
-	bzip2Pkg.OverrideCC = cc
 	bzip2Pkg.OverrideAR = ar
 	bundle.BZip2 = bzip2Pkg
 
@@ -389,7 +387,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	gccPkg.Build = gcc.TargetTriplet(runtime.GOARCH)
 	gccPkg.Host = target
 	gccPkg.Target = target
-	bundle.CC = gccPkg
+	bundle.GCC = gccPkg
 
 	// findutils
 	findutilsPkg, err := findutils.FromSource(prebuilts, &bundle, sourceManager)
@@ -498,10 +496,15 @@ FillPkgs:
 	bundle.Zstd.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	bundle.XZ.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 
-	bundle.CC.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{
+	gccPkg := &prebuilt.PrebuiltCCPkg{
+		PrebuiltPkg: *bundle.GCC.(*prebuilt.PrebuiltPkg),
+		CCName:      "gcc",
+	}
+	gccPkg.RuntimeDeps = []build.Pkg{
 		bundle.LibC, bundle.LinuxHeaders,
 		bundle.MPFR, bundle.GMP, bundle.MPC,
 	}
+	bundle.GCC = gccPkg
 	bundle.Make.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	bundle.M4.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	// bundle.Perl.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}

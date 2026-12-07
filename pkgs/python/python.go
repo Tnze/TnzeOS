@@ -46,8 +46,8 @@ type PythonPkg struct {
 	GDBM     build.Pkg `dep-type:"build" dep-name:"gdbm"`
 	OpenSSL  build.Pkg `dep-type:"build" dep-name:"openssl"`
 
-	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
+	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg   `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }
@@ -110,6 +110,7 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 	}
 
 	args := append([]string{filepath.Join(workSrc, "configure")}, configureArgs...)
+	args = append(args, "CC="+p.CC.CC())
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}

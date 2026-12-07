@@ -47,7 +47,7 @@ type GCCPkg struct {
 
 	// BuildCC is the compiler that runs on the build machine and produces the
 	// host binaries.
-	BuildCC build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	BuildCC build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
 
 	// Host sysroot members: the libraries the compiler itself links against.
 	HostGMP  build.Pkg `dep-type:"sysroot" dep-name:"gmp"`
@@ -181,6 +181,11 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 		return err
 	}
 	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+}
+
+// CC implements [build.CCPkg]
+func (g *GCCPkg) CC() string {
+	return g.Target + "-gcc"
 }
 
 var _ build.Pkg = (*GCCPkg)(nil)

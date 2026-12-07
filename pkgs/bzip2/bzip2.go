@@ -18,7 +18,6 @@ type Bzip2Pkg struct {
 	Source build.Pkg `dep-type:"input"`
 
 	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
-	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
 	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
 	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
@@ -28,12 +27,12 @@ type Bzip2Pkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
+	CC       build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
+	BinUtils build.Pkg   `dep-type:"build" dep-name:"binutils"`
+	Make     build.Pkg   `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 
-	OverrideCC string
 	OverrideAR string
 }
 
@@ -68,9 +67,7 @@ func (b *Bzip2Pkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	if len(b.OverrideCC) > 0 {
-		ctx.SetEnv("CC", b.OverrideCC+" --sysroot=/sysroot")
-	}
+	ctx.SetEnv("CC", b.CC.CC()+" --sysroot=/sysroot")
 	if len(b.OverrideAR) > 0 {
 		ctx.SetEnv("AR", b.OverrideAR)
 	}

@@ -29,12 +29,10 @@ type GDBMPkg struct {
 
 	M4 build.Pkg `dep-type:"build" dep-name:"m4"`
 
-	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
+	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg   `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
-
-	OverrideCC string
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*GDBMPkg, error) {
@@ -74,9 +72,7 @@ func (p *GDBMPkg) Evaluate(ctx build.BuildContext) error {
 		"--with-sysroot=/sysroot",
 		"--enable-libgdbm-compat",
 	}
-	if len(p.OverrideCC) > 0 {
-		cmds = append(cmds, "CC="+p.OverrideCC)
-	}
+	cmds = append(cmds, "CC="+p.CC.CC())
 	if err := ctx.Run(cmds...); err != nil {
 		return err
 	}

@@ -18,6 +18,17 @@ type Pkg interface {
 	Evaluate(ctx BuildContext) error
 }
 
+// CCPkg is a [Pkg] which is also a C compiler
+type CCPkg interface {
+	Pkg
+	CC() string
+}
+
+type BinUtilsPkg interface {
+	Pkg
+	Prefix() string
+}
+
 // FullName returns the on-disk name of pkg's output, e.g.
 // "bash-5.3-<hash>". It is derived entirely from the package descriptor.
 func FullName(pkg Pkg) string {
