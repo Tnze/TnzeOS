@@ -12,14 +12,6 @@ const Version = "5.3"
 
 // https://ftp.gnu.org/gnu/bash/bash-5.3.tar.gz
 
-var configureArgs = []string{
-	"--prefix=/usr",
-	"--disable-nls",
-	// Use the libc allocator. Bash's bundled malloc fails to initialize under
-	// musl, because its configure does not detect malloc there.
-	"--without-bash-malloc",
-}
-
 // BashPkg builds GNU bash.
 type BashPkg struct {
 	Source build.Pkg `dep-type:"input"`
@@ -37,6 +29,8 @@ type BashPkg struct {
 
 	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
+
+	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*BashPkg, error) {
@@ -70,8 +64,15 @@ func (b *BashPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
-	if err := ctx.Run(args...); err != nil {
+	cmds := []string{
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--with-sysroot=/sysroot",
+		"--disable-nls",
+		"--without-bash-malloc",
+	}
+
+	if err := ctx.Run(cmds...); err != nil {
 		return err
 	}
 	if err := ctx.Run("make"); err != nil {

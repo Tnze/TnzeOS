@@ -25,6 +25,8 @@ type BinutilsPkg struct {
 	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
 
+	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+
 	Target string // triplet
 }
 
@@ -49,6 +51,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 func (p *BinutilsPkg) args() []string {
 	args := []string{
 		"--prefix=/usr",
+		"--with-sysroot=/sysroot",
 		"--disable-multilib",
 		"--disable-nls",
 		"--disable-werror",

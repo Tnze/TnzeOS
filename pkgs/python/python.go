@@ -48,6 +48,8 @@ type PythonPkg struct {
 
 	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
+
+	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*PythonPkg, error) {
@@ -76,6 +78,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 // does not allow.
 var configureArgs = []string{
 	"--prefix=/usr",
+	"--with-sysroot=/sysroot",
 	"--with-ensurepip=install",
 	"--with-pkg-config=no",
 	"--without-system-libmpdec",

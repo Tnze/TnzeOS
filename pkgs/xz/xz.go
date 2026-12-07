@@ -12,7 +12,7 @@ const Version = "5.8.4"
 
 // https://tukaani.org/xz/xz-5.8.4.tar.xz
 
-var configureArgs = []string{"--prefix=/usr", "--disable-nls", "--disable-doc"}
+var configureArgs = []string{"--prefix=/usr", "--with-sysroot=/sysroot", "--disable-nls", "--disable-doc"}
 
 // XZPkg builds xz/liblzma.
 type XZPkg struct {
@@ -31,6 +31,8 @@ type XZPkg struct {
 
 	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
+
+	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*XZPkg, error) {

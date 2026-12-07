@@ -12,7 +12,7 @@ const Version = "4.10"
 
 // https://ftp.gnu.org/gnu/sed/sed-4.10.tar.xz
 
-var configureArgs = []string{"--prefix=/usr", "--disable-nls"}
+var configureArgs = []string{"--prefix=/usr", "--with-sysroot=/sysroot", "--disable-nls"}
 
 // SedPkg builds GNU sed.
 type SedPkg struct {
@@ -31,6 +31,8 @@ type SedPkg struct {
 
 	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
+
+	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*SedPkg, error) {

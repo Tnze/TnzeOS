@@ -24,9 +24,11 @@ type RsyncPkg struct {
 
 	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
+
+	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }
 
-func FromSource(hostPkgs build.PkgProvider, sourceManager *source.SourceManager) (*RsyncPkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*RsyncPkg, error) {
 	source, err := sourceManager.Fetch("rsync")
 	if err != nil {
 		return nil, fmt.Errorf("rsync source not found: %w", err)
@@ -35,7 +37,7 @@ func FromSource(hostPkgs build.PkgProvider, sourceManager *source.SourceManager)
 	var pkg RsyncPkg
 	pkg.Source = source
 
-	if err := build.FillDeps(hostPkgs, nil, &pkg); err != nil {
+	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill depends for rsync: %w", err)
 	}
 	return &pkg, nil
@@ -59,6 +61,7 @@ func (r *RsyncPkg) Evaluate(ctx build.BuildContext) error {
 	if err := ctx.Run(
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
+		"--with-sysroot=/sysroot",
 		"--disable-openssl",
 		"--disable-xxhash",
 		"--disable-zstd",

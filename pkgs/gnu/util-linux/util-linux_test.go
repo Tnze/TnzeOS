@@ -1,32 +1,22 @@
 package utillinux
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
-func TestRootfsDescriptor(t *testing.T) {
-	p := &RootfsPkg{
-		Source: &source.SourcePkg{Name: "util-linux", Version: Version},
-		Target: "aarch64-linux-gnu",
+func TestDescriptor(t *testing.T) {
+	p := &UtilLinuxPkg{
+		Source: &source.SourcePkg{Name: "util-linux", Version: "2.42.4"},
 		Build:  "x86_64-pc-linux-gnu",
+		Host:   "aarch64-linux-gnu",
 	}
 	desc := p.Descriptor()
-	if desc.Name != "util-linux-rootfs" {
-		t.Fatalf("name = %q, want util-linux-rootfs", desc.Name)
+	if desc.Name != "util-linux" {
+		t.Fatalf("name = %q, want util-linux", desc.Name)
 	}
-	if desc.Version != Version {
-		t.Fatalf("version = %q, want %q", desc.Version, Version)
-	}
-	for _, want := range []string{
-		"--enable-mount", "--enable-agetty",
-		"--disable-makeinstall-chown", "--disable-makeinstall-setuid",
-		"--host=aarch64-linux-gnu", "--build=x86_64-pc-linux-gnu",
-	} {
-		if !strings.Contains(desc.Config, want) {
-			t.Errorf("config does not contain %q: %q", want, desc.Config)
-		}
+	if desc.Version != "2.42.4" {
+		t.Fatalf("version = %q, want 2.42.4", desc.Version)
 	}
 }

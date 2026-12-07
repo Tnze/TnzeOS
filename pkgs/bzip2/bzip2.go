@@ -8,8 +8,6 @@ import (
 	"github.com/Tnze/TnzeOS/build/source"
 )
 
-const Version = "1.0.8"
-
 // https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz
 
 // Bzip2Pkg builds libbz2 and the bzip2 tools.
@@ -32,6 +30,11 @@ type Bzip2Pkg struct {
 
 	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
+
+	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+
+	OverrideCC string
+	OverrideAR string
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*Bzip2Pkg, error) {
@@ -64,7 +67,13 @@ func (b *Bzip2Pkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
-	ctx.SetEnv("CC", "gcc")
+
+	if len(b.OverrideCC) > 0 {
+		ctx.SetEnv("CC", b.OverrideCC+" --sysroot=/sysroot")
+	}
+	if len(b.OverrideAR) > 0 {
+		ctx.SetEnv("AR", b.OverrideAR)
+	}
 
 	// The Makefile writes its object files next to the sources, which are
 	// mounted read-only, so build from a writable copy.

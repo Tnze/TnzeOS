@@ -12,7 +12,7 @@ const Version = "3.12"
 
 // https://ftp.gnu.org/gnu/grep/grep-3.12.tar.xz
 
-var configureArgs = []string{"--prefix=/usr", "--disable-nls"}
+var configureArgs = []string{"--prefix=/usr", "--with-sysroot=/sysroot", "--disable-nls"}
 
 // GrepPkg builds GNU grep.
 type GrepPkg struct {
@@ -31,6 +31,8 @@ type GrepPkg struct {
 
 	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
+
+	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*GrepPkg, error) {

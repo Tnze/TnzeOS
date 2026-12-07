@@ -63,7 +63,6 @@ func (p *SQLitePkg) Evaluate(ctx build.BuildContext) error {
 	args := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
-		"--with-sysroot=/sysroot",
 	}
 	if err := ctx.Run(args...); err != nil {
 		return err

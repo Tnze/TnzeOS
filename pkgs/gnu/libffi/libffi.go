@@ -12,7 +12,7 @@ const Version = "3.8.2"
 
 // https://github.com/libffi/libffi/releases/download/v3.8.2/libffi-3.8.2.tar.gz
 
-var configureArgs = []string{"--prefix=/usr"}
+var configureArgs = []string{"--prefix=/usr", "--with-sysroot=/sysroot"}
 
 // LibFFIPkg builds libffi.
 type LibFFIPkg struct {
@@ -31,6 +31,8 @@ type LibFFIPkg struct {
 
 	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
+
+	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*LibFFIPkg, error) {

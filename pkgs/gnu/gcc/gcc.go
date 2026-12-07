@@ -127,6 +127,7 @@ func FromSource(buildPkgs, hostPkgs, targetPkgs build.PkgProvider, sourceManager
 func (g *GCCPkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor("gcc", g.Source.Descriptor().Version, build.CategoryDefault, g)
 	desc.Config += strings.Join([]string{g.Build, g.Host, g.Target, g.Languages}, "-")
+	desc.Config += strings.Join(g.ExtraConfigureArgs, "-")
 	return desc
 }
 

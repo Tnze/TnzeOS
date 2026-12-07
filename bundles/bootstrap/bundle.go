@@ -8,6 +8,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"runtime"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
@@ -114,7 +115,7 @@ type BundleOptions struct {
 }
 
 func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options *BundleOptions) (*Bundle, error) {
-	rsyncPkg, err := rsync.FromSource(prebuilts, sourceManager)
+	rsyncPkg, err := rsync.FromSource(prebuilts, prebuilts, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create rsync pkg: %w", err)
 	}
@@ -137,6 +138,9 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create cross gcc pkg: %w", err)
 	}
+	target := gcc.TargetTriplet(options.Arch)
+	cc := target + "-gcc"
+	ar := target + "-ar"
 
 	// glibc
 	glibcPkg, err := glibc.FromSource(prebuilts, &bundle, sourceManager)
@@ -176,6 +180,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failed to create util-linux pkg: %w", err)
 	}
 	utilLinuxPkg.CC = crossGCCPkg
+	utilLinuxPkg.Host = target
 	bundle.UtilLinux = utilLinuxPkg
 
 	// bash
@@ -336,6 +341,8 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failed to create bzip2 pkg: %w", err)
 	}
 	bzip2Pkg.CC = crossGCCPkg
+	bzip2Pkg.OverrideCC = cc
+	bzip2Pkg.OverrideAR = ar
 	bundle.BZip2 = bzip2Pkg
 
 	// gdbm
@@ -379,9 +386,9 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gcc pkg: %w", err)
 	}
-	gccPkg.Build = ""
-	gccPkg.Host = options.Arch
-	gccPkg.Target = options.Arch
+	gccPkg.Build = gcc.TargetTriplet(runtime.GOARCH)
+	gccPkg.Host = target
+	gccPkg.Target = target
 	bundle.CC = gccPkg
 
 	// findutils

@@ -29,6 +29,8 @@ type DiffutilsPkg struct {
 
 	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
+
+	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*DiffutilsPkg, error) {
@@ -65,6 +67,7 @@ func (p *DiffutilsPkg) Evaluate(ctx build.BuildContext) error {
 	args := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
+		"--with-sysroot=/sysroot",
 		"--disable-nls",
 	}
 

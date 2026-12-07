@@ -12,8 +12,6 @@ const Version = "1.26"
 
 // https://ftp.gnu.org/gnu/gdbm/gdbm-1.26.tar.gz
 
-var configureArgs = []string{"--prefix=/usr", "--enable-libgdbm-compat"}
-
 // GDBMPkg builds GNU dbm.
 type GDBMPkg struct {
 	Source build.Pkg `dep-type:"input"`
@@ -33,6 +31,10 @@ type GDBMPkg struct {
 
 	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
+
+	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+
+	OverrideCC string
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*GDBMPkg, error) {
@@ -66,8 +68,16 @@ func (p *GDBMPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
-	if err := ctx.Run(args...); err != nil {
+	cmds := []string{
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--with-sysroot=/sysroot",
+		"--enable-libgdbm-compat",
+	}
+	if len(p.OverrideCC) > 0 {
+		cmds = append(cmds, "CC="+p.OverrideCC)
+	}
+	if err := ctx.Run(cmds...); err != nil {
 		return err
 	}
 	if err := ctx.Run("make"); err != nil {

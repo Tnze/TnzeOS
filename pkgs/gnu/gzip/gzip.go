@@ -12,7 +12,7 @@ const Version = "1.15"
 
 // https://ftp.gnu.org/gnu/gzip/gzip-1.15.tar.xz
 
-var configureArgs = []string{"--prefix=/usr", "--disable-nls"}
+var configureArgs = []string{"--prefix=/usr", "--with-sysroot=/sysroot", "--disable-nls"}
 
 // GzipPkg builds GNU gzip.
 type GzipPkg struct {
@@ -31,6 +31,8 @@ type GzipPkg struct {
 
 	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
+
+	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*GzipPkg, error) {

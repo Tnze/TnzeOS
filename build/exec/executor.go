@@ -212,16 +212,26 @@ func walkRuntimeDeps(desc *build.PkgDesc, yield func(*build.PkgDesc) bool) bool 
 
 func walkSysrootDeps(desc *build.PkgDesc, yield func(*build.PkgDesc) bool) bool {
 	for _, pkg := range desc.SysrootDeps {
-		desc := pkg.Descriptor()
-		if !walkSysrootDeps(desc, yield) {
+		dep := pkg.Descriptor()
+		if !walkSysrootDeps(dep, yield) {
 			return false
 		}
-		if !yield(desc) {
+		if !yield(dep) {
 			return false
 		}
 	}
-	// Runtime deps also needs to be in sysroot
-	return walkRuntimeDeps(desc, yield)
+	// Runtime deps are mounted in the sysroot as well, together with their own
+	// sysroot dependencies (e.g. the kernel headers of a libc).
+	for _, pkg := range desc.RuntimeDeps {
+		dep := pkg.Descriptor()
+		if !walkSysrootDeps(dep, yield) {
+			return false
+		}
+		if !yield(dep) {
+			return false
+		}
+	}
+	return true
 }
 
 func (b *BubbleWrapExecutor) allPkgFullName(
