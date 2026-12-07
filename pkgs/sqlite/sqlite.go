@@ -8,12 +8,6 @@ import (
 	"github.com/Tnze/TnzeOS/build/source"
 )
 
-const Version = "3.54.1"
-
-// https://www.sqlite.org/2025/sqlite-autoconf-3540100.tar.gz
-
-var configureArgs = []string{"--prefix=/usr"}
-
 // SQLitePkg builds SQLite.
 type SQLitePkg struct {
 	Source build.Pkg `dep-type:"input"`
@@ -31,6 +25,8 @@ type SQLitePkg struct {
 
 	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
+
+	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*SQLitePkg, error) {
@@ -64,7 +60,11 @@ func (p *SQLitePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
+	args := []string{
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--with-sysroot=/sysroot",
+	}
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}
