@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 
@@ -55,8 +56,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
 	for {
-		if err := run(tarball); err != nil {
+		if err := run(ctx, tarball); err != nil {
 			if !*fixPrebuilts {
 				slog.Error("Failed to build bootstrap bundle", "err", err)
 				os.Exit(1)
@@ -84,7 +88,7 @@ func main() {
 	slog.Info("Build success", "out", out)
 }
 
-func run(targetPkg build.Pkg) error {
+func run(ctx context.Context, targetPkg build.Pkg) error {
 	jobServer, err := exec.NewJobServer()
 	if err != nil {
 		return fmt.Errorf("failed to create jobserver: %w", err)
@@ -97,7 +101,7 @@ func run(targetPkg build.Pkg) error {
 	}
 
 	executor := exec.NewBubbleWrapExecutor(jobServer, *target)
-	if err := executor.Build(context.Background(), targetPkg); err != nil {
+	if err := executor.Build(ctx, targetPkg); err != nil {
 		_ = jobServer.Close()
 		return err
 	}
