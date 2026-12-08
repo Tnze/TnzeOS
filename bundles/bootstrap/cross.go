@@ -27,17 +27,26 @@ func crossGCC(
 	}
 	crossBinUtilsPkg.Target = target
 
-	// gcc-initial
-	gccInitialPkg, err := gcc.FromSource(prebuilts, prebuilts, prebuilts, sourceManager)
+	// cross-gcc-initial
+	gccInitialPkg, err := gcc.FromSource(
+		prebuilts,
+		prebuilts,
+		build.SimpleProvider{targetLinuxHeaders},
+		sourceManager,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gcc-initial pkg: %w", err)
 	}
+	// BinUtils is used while building this GCC; CrossBinUtils is what the
+	// finished compiler invokes. Keep the native BinUtils as the tool for
+	// host programs and add the cross binutils for target libraries.
 	gccInitialPkg.CrossBinUtils = crossBinUtilsPkg
 	gccInitialPkg.Build = host
 	gccInitialPkg.Host = host
 	gccInitialPkg.Target = target
 	gccInitialPkg.Languages = "c"
 	gccInitialPkg.ExtraConfigureArgs = []string{
+		"--with-sysroot=/sysroot",
 		"--without-headers",
 		"--with-newlib",
 		"--disable-bootstrap",
@@ -53,8 +62,6 @@ func crossGCC(
 		"--disable-gcov",
 	}
 
-	cc := target + "-gcc"
-
 	// glibc-initial
 	glibcInitial, err := glibc.FromSource(
 		prebuilts,
@@ -69,7 +76,6 @@ func crossGCC(
 	glibcInitial.ExtraConfigureArgs = []string{
 		"--build=" + host,
 		"--host=" + target,
-		"CC=" + cc,
 	}
 
 	// gcc
@@ -90,5 +96,7 @@ func crossGCC(
 		"--with-sysroot=/sysroot",
 	}
 
+	gccInitialPkg.Name = "gcc-init"
+	glibcInitial.Name = "glibc-init"
 	return crossGCCPkg, nil
 }

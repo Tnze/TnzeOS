@@ -13,23 +13,37 @@ import (
 // separately. Members are merged in order, with later members overriding
 // earlier ones, matching the overlay precedence the executor uses.
 type sysrootPkg struct {
-	Name     string
-	Packages []build.Pkg
+	Name   string
+	Inputs struct {
+		// When building with --without-headers, allowed to without this dep
+		LibC         build.Pkg `dep-type:"runtime,optional" dep-name:"glibc"`
+		LinuxHeaders build.Pkg `dep-type:"runtime" dep-name:"linux-headers"`
+	}
 
 	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
 }
 
+func (s *sysrootPkg) Packages() []build.Pkg {
+	var pkgs []build.Pkg
+	if s.Inputs.LibC != nil {
+		pkgs = append(pkgs, s.Inputs.LibC)
+	}
+	pkgs = append(pkgs, s.Inputs.LinuxHeaders)
+	return pkgs
+}
+
 // Descriptor implements [build.Pkg].
 func (s *sysrootPkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor(s.Name, "1", build.CategoryDefault, s)
-	desc.InputDeps = append(desc.InputDeps, s.Packages...)
+	desc.InputDeps = append(desc.InputDeps, s.Packages()...)
 	return desc
 }
 
 // Evaluate implements [build.Pkg].
 func (s *sysrootPkg) Evaluate(ctx build.BuildContext) error {
-	if len(s.Packages) == 0 {
+	inputs := s.Packages()
+	if len(inputs) == 0 {
 		return nil
 	}
 
@@ -38,9 +52,9 @@ func (s *sysrootPkg) Evaluate(ctx build.BuildContext) error {
 
 	// `cp -a SRC/. DST/` merges the tree at SRC into DST without nesting it
 	// under DST/SRC. Passing several sources at once applies them in order.
-	args := make([]string, 0, len(s.Packages)+1)
+	args := make([]string, 0, len(inputs)+1)
 	args = append(args, "-a")
-	for _, pkg := range s.Packages {
+	for _, pkg := range inputs {
 		src, err := ctx.Input(build.OutputPath(pkg))
 		if err != nil {
 			return fmt.Errorf("%s: expose %s: %w", s.Name, build.FullName(pkg), err)

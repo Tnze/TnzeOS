@@ -28,6 +28,7 @@ const (
 // separate from the target sysroot makes the recipe identical when the host and
 // target triplets actually differ.
 type GCCPkg struct {
+	Name   string
 	Source build.Pkg `dep-type:"input"`
 
 	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
@@ -60,7 +61,7 @@ type GCCPkg struct {
 	RuntimeGMP    build.Pkg `dep-type:"runtime" dep-name:"gmp"`
 	RuntimeMPFR   build.Pkg `dep-type:"runtime" dep-name:"mpfr"`
 	RuntimeMPC    build.Pkg `dep-type:"runtime" dep-name:"mpc"`
-	CrossBinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
+	CrossBinUtils build.Pkg `dep-type:"runtime" dep-name:"binutils"`
 
 	// HostSysroot merges the host sysroot members into a single input
 	// directory exposed with [build.BuildContext.Input].
@@ -83,40 +84,24 @@ func FromSource(buildPkgs, hostPkgs, targetPkgs build.PkgProvider, sourceManager
 	}
 
 	var pkg GCCPkg
+	pkg.Name = "gcc"
 	pkg.Source = source
 	pkg.Languages = defaultLanguages
 	// Set a placeholder so FillDeps skips the manually filled input dependency.
-	pkg.HostSysroot = &sysrootPkg{Name: "gcc-host-sysroot"}
+	var sysrootPkgs sysrootPkg
+	sysrootPkgs.Name = "gcc-host-sysroot"
+	pkg.HostSysroot = &sysrootPkgs
 
 	if err := build.FillDeps(buildPkgs, hostPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gcc: %w", err)
 	}
 
-	var sysrootPkgs struct {
-		LibC         build.Pkg `dep-type:"runtime" dep-name:"glibc"`
-		LinuxHeaders build.Pkg `dep-type:"runtime" dep-name:"linux-headers"`
-		// GMP          build.Pkg `dep-type:"runtime" dep-name:"gmp"`
-		// MPFR         build.Pkg `dep-type:"runtime" dep-name:"mpfr"`
-		// MPC          build.Pkg `dep-type:"runtime" dep-name:"mpc"`
-	}
-
-	if err := build.FillDeps(buildPkgs, targetPkgs, &sysrootPkgs); err != nil {
-		return nil, fmt.Errorf("failed to fill sysroot: %w", err)
-	}
-
 	// The host sysroot reuses the target packages because the compiler runs on
 	// the host machine, which is the target machine here.
-	pkg.HostSysroot = &sysrootPkg{
-		Name: "gcc-host-sysroot",
-		Packages: []build.Pkg{
-			sysrootPkgs.LibC,
-			sysrootPkgs.LinuxHeaders,
-			// sysrootPkgs.GMP,
-			// sysrootPkgs.MPFR,
-			// sysrootPkgs.MPC,
-		},
+	if err := build.FillDeps(buildPkgs, targetPkgs, &sysrootPkgs.Inputs); err != nil {
+		return nil, fmt.Errorf("failed to fill sysroot: %w", err)
 	}
-	if err := build.FillDeps(buildPkgs, hostPkgs, pkg.HostSysroot); err != nil {
+	if err := build.FillDeps(buildPkgs, hostPkgs, &sysrootPkgs); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gcc host sysroot: %w", err)
 	}
 
@@ -125,7 +110,7 @@ func FromSource(buildPkgs, hostPkgs, targetPkgs build.PkgProvider, sourceManager
 
 // Descriptor implements [build.Pkg].
 func (g *GCCPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor("gcc", g.Source.Descriptor().Version, build.CategoryDefault, g)
+	desc := build.Descriptor(g.Name, g.Source.Descriptor().Version, build.CategoryDefault, g)
 	desc.Config += strings.Join([]string{g.Build, g.Host, g.Target, g.Languages}, "-")
 	desc.Config += strings.Join(g.ExtraConfigureArgs, "-")
 	return desc
@@ -173,6 +158,7 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 		"--disable-libsanitizer",
 	)
 	args = append(args, g.ExtraConfigureArgs...)
+	args = append(args, "CC="+g.BuildCC.CC())
 
 	if err := ctx.Run(args...); err != nil {
 		return err

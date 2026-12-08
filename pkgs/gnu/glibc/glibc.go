@@ -10,6 +10,7 @@ import (
 )
 
 type GLibCPkg struct {
+	Name   string
 	Source build.Pkg `dep-type:"input"`
 
 	// Bash provides /bin/sh for the configure script and its helpers.
@@ -42,6 +43,7 @@ type GLibCPkg struct {
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*GLibCPkg, error) {
 	var pkg GLibCPkg
+	pkg.Name = "glibc"
 	src, err := sourceManager.Fetch("glibc")
 	if err != nil {
 		return nil, err
@@ -55,7 +57,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 // Descriptor implements [build.Pkg].
 func (g *GLibCPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor("glibc", g.Source.Descriptor().Version, build.CategoryDefault, g)
+	desc := build.Descriptor(g.Name, g.Source.Descriptor().Version, build.CategoryDefault, g)
 	desc.Config = strings.Join(g.ExtraConfigureArgs, "-")
 	return desc
 }

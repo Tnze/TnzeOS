@@ -2,7 +2,6 @@ package build
 
 import (
 	"reflect"
-	"strings"
 )
 
 // Descriptor builds the default [PkgDesc] for a package by reflecting over
@@ -37,20 +36,9 @@ func Descriptor(name, version string, cate PkgCategory, v any) *PkgDesc {
 			continue
 		}
 
-		var deps depType
-		for typ := range strings.SplitSeq(tag, ",") {
-			switch strings.TrimSpace(typ) {
-			case "source":
-				panic(`dep-type "source" was removed; use "input"`)
-			case "build":
-				deps |= depBuild
-			case "runtime":
-				deps |= depRuntime
-			case "sysroot":
-				deps |= depSysroot
-			case "input":
-				deps |= depInput
-			}
+		deps := parseDepType(tag)
+		if deps.has(depOptional) && pkg == nil {
+			continue
 		}
 
 		if deps.has(depInput) {
@@ -61,8 +49,6 @@ func Descriptor(name, version string, cate PkgCategory, v any) *PkgDesc {
 			desc.BuildDeps = append(desc.BuildDeps, pkg)
 		}
 		if deps.has(depRuntime) {
-			// Runtime deps are target packages, so they are also mounted in
-			// the build sysroot. "sysroot" only marks build-only packages.
 			desc.RuntimeDeps = append(desc.RuntimeDeps, pkg)
 		} else if deps.has(depSysroot) {
 			desc.SysrootDeps = append(desc.SysrootDeps, pkg)

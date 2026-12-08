@@ -147,6 +147,10 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failed to create glibc pkg: %w", err)
 	}
 	glibcPkg.CC = crossGCCPkg
+	glibcPkg.ExtraConfigureArgs = append(glibcPkg.ExtraConfigureArgs,
+		"--build="+gcc.TargetTriplet(runtime.GOARCH),
+		"--host="+target,
+	)
 	bundle.LibC = glibcPkg
 
 	// binutils

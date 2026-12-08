@@ -73,6 +73,8 @@ func FillDeps(hostPkgs, targetPkgs PkgProvider, v any) error {
 			continue
 		}
 
+		depType := parseDepType(typ)
+
 		name, ok := field.Tag.Lookup("dep-name")
 		if !ok {
 			return fmt.Errorf("cannot fill dependency %s since there is no dep-name tag defined", field.Name)
@@ -84,10 +86,10 @@ func FillDeps(hostPkgs, targetPkgs PkgProvider, v any) error {
 		}
 
 		var provider PkgProvider
-		switch typ {
-		case "build":
+		switch {
+		case depType.has(depBuild):
 			provider = hostPkgs
-		case "sysroot", "runtime":
+		case depType.has(depRuntime | depSysroot):
 			provider = targetPkgs
 		default:
 			return fmt.Errorf("unsupported dep-type: %s", typ)
@@ -95,6 +97,10 @@ func FillDeps(hostPkgs, targetPkgs PkgProvider, v any) error {
 
 		found := FindPkgByName(provider, r)
 		if found == nil {
+			if depType&depOptional != 0 {
+				continue
+			}
+
 			var pkgList []string
 			if provider != nil {
 				for pkg := range provider.AllPkgs() {

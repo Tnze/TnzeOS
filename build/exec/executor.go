@@ -51,6 +51,7 @@ func (b *BubbleWrapExecutor) Build(ctx context.Context, target build.Pkg) error 
 
 func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, onerror func(error), target build.Pkg) <-chan struct{} {
 	desc := target.Descriptor()
+
 	h := sha3.New256()
 	desc.Hash(h)
 	hash := [32]byte(h.Sum(nil))
@@ -63,6 +64,12 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 	ch := make(chan struct{})
 	b.cache[hash] = ch
 	b.cacheLock.Unlock()
+
+	if len(desc.Name) == 0 {
+		close(ch)
+		onerror(fmt.Errorf("package name must not empty: %T", target))
+		return ch
+	}
 
 	fullName := fmt.Sprintf("%s-%s-%02x", desc.Name, desc.Version, hash)
 

@@ -8,6 +8,7 @@ import (
 	"hash"
 	"iter"
 	"path/filepath"
+	"strings"
 )
 
 // Pkg is a package that the executor can build and that can appear in the
@@ -104,9 +105,28 @@ const (
 	depRuntime
 	depSysroot
 	depInput
+	depOptional
 )
 
 func (t depType) has(other depType) bool { return t&other != 0 }
+
+func parseDepType(tag string) (deps depType) {
+	for typ := range strings.SplitSeq(tag, ",") {
+		switch strings.TrimSpace(typ) {
+		case "build":
+			deps |= depBuild
+		case "runtime":
+			deps |= depRuntime
+		case "sysroot":
+			deps |= depSysroot
+		case "input":
+			deps |= depInput
+		case "optional":
+			deps |= depOptional
+		}
+	}
+	return
+}
 
 type PkgDesc struct {
 	Name     string
