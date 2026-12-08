@@ -133,20 +133,32 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	linuxHeadersPkg.Arch = options.Arch
 	bundle.LinuxHeaders = linuxHeadersPkg
 
+	target := gcc.TargetTriplet(options.Arch)
+
+	// cross binutils
+	crossBinUtilsPkg, err := binutils.FromSource(prebuilts, prebuilts, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create cross binutils: %w", err)
+	}
+	crossBinUtilsPkg.Target = target
+
 	// cross-gcc
-	crossGCCPkg, err := crossGCC(prebuilts, linuxHeadersPkg, sourceManager, options.Arch)
+	crossGCCPkg, err := crossGCC(prebuilts, crossBinUtilsPkg, linuxHeadersPkg, sourceManager, options.Arch)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create cross gcc pkg: %w", err)
 	}
-	target := gcc.TargetTriplet(options.Arch)
-	ar := target + "-ar"
+
+	// Host packages
+	hostPkgs := build.MultiProvider{
+		build.SimpleProvider{crossGCCPkg, crossBinUtilsPkg},
+		prebuilts,
+	}
 
 	// glibc
-	glibcPkg, err := glibc.FromSource(prebuilts, &bundle, sourceManager)
+	glibcPkg, err := glibc.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create glibc pkg: %w", err)
 	}
-	glibcPkg.CC = crossGCCPkg
 	glibcPkg.ExtraConfigureArgs = append(glibcPkg.ExtraConfigureArgs,
 		"--build="+gcc.TargetTriplet(runtime.GOARCH),
 		"--host="+target,
@@ -154,209 +166,184 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.LibC = glibcPkg
 
 	// binutils
-	binutilsPkg, err := binutils.FromSource(prebuilts, &bundle, sourceManager)
+	binutilsPkg, err := binutils.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create binutils pkg: %w", err)
 	}
-	binutilsPkg.CC = crossGCCPkg
+	binutilsPkg.Target = target
 	bundle.BinUtils = binutilsPkg
 
 	// coreutils
-	coreutilsPkg, err := coreutils.FromSource(prebuilts, &bundle, sourceManager)
+	coreutilsPkg, err := coreutils.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create coreutils pkg: %w", err)
 	}
-	coreutilsPkg.CC = crossGCCPkg
 	bundle.CoreUtils = coreutilsPkg
 
 	// diffutils
-	diffutilsPkg, err := diffutils.FromSource(prebuilts, &bundle, sourceManager)
+	diffutilsPkg, err := diffutils.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create diffutils pkg: %w", err)
 	}
-	diffutilsPkg.CC = crossGCCPkg
 	bundle.DiffUtils = diffutilsPkg
 
 	// util-linux
-	utilLinuxPkg, err := utillinux.FromSource(prebuilts, &bundle, sourceManager)
+	utilLinuxPkg, err := utillinux.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create util-linux pkg: %w", err)
 	}
-	utilLinuxPkg.CC = crossGCCPkg
 	utilLinuxPkg.Host = target
 	bundle.UtilLinux = utilLinuxPkg
 
 	// bash
-	bashPkg, err := bash.FromSource(prebuilts, &bundle, sourceManager)
+	bashPkg, err := bash.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create bash pkg: %w", err)
 	}
-	bashPkg.CC = crossGCCPkg
 	bundle.Bash = bashPkg
 
 	// gawk
-	gawkPkg, err := gawk.FromSource(prebuilts, &bundle, sourceManager)
+	gawkPkg, err := gawk.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gawk pkg: %w", err)
 	}
-	gawkPkg.CC = crossGCCPkg
 	bundle.GAwk = gawkPkg
 
 	// gmp
-	gmpPkg, err := gmp.FromSource(prebuilts, &bundle, sourceManager)
+	gmpPkg, err := gmp.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gmp pkg: %w", err)
 	}
-	gmpPkg.CC = crossGCCPkg
 	bundle.GMP = gmpPkg
 
 	// mpfr
-	mpfrPkg, err := mpfr.FromSource(prebuilts, &bundle, sourceManager)
+	mpfrPkg, err := mpfr.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create mpfr pkg: %w", err)
 	}
-	mpfrPkg.CC = crossGCCPkg
 	bundle.MPFR = mpfrPkg
 
 	// mpc
-	mpcPkg, err := mpc.FromSource(prebuilts, &bundle, sourceManager)
+	mpcPkg, err := mpc.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create mpc pkg: %w", err)
 	}
-	mpcPkg.CC = crossGCCPkg
 	bundle.MPC = mpcPkg
 
 	// grep
-	grepPkg, err := grep.FromSource(prebuilts, &bundle, sourceManager)
+	grepPkg, err := grep.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create grep pkg: %w", err)
 	}
-	grepPkg.CC = crossGCCPkg
 	bundle.Grep = grepPkg
 
 	// sed
-	sedPkg, err := sed.FromSource(prebuilts, &bundle, sourceManager)
+	sedPkg, err := sed.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create sed pkg: %w", err)
 	}
-	sedPkg.CC = crossGCCPkg
 	bundle.Sed = sedPkg
 
 	// bison
-	bisonPkg, err := bison.FromSource(prebuilts, &bundle, sourceManager)
+	bisonPkg, err := bison.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create bison pkg: %w", err)
 	}
-	bisonPkg.CC = crossGCCPkg
 	bundle.Bison = bisonPkg
 
 	// tar
-	tarPkg, err := tar.FromSource(prebuilts, &bundle, sourceManager)
+	tarPkg, err := tar.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create tar pkg: %w", err)
 	}
-	tarPkg.CC = crossGCCPkg
 	bundle.Tar = tarPkg
 
 	// gzip
-	gzipPkg, err := gzip.FromSource(prebuilts, &bundle, sourceManager)
+	gzipPkg, err := gzip.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gzip pkg: %w", err)
 	}
-	gzipPkg.CC = crossGCCPkg
 	bundle.GZip = gzipPkg
 
 	// xz
-	xzPkg, err := xz.FromSource(prebuilts, &bundle, sourceManager)
+	xzPkg, err := xz.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create xz pkg: %w", err)
 	}
-	xzPkg.CC = crossGCCPkg
 	bundle.XZ = xzPkg
 
 	// make
-	makePkg, err := gnumake.FromSource(prebuilts, &bundle, sourceManager)
+	makePkg, err := gnumake.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create make pkg: %w", err)
 	}
-	makePkg.CC = crossGCCPkg
 	bundle.Make = makePkg
 
 	// m4
-	m4Pkg, err := m4.FromSource(prebuilts, &bundle, sourceManager)
+	m4Pkg, err := m4.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create m4 pkg: %w", err)
 	}
-	m4Pkg.CC = crossGCCPkg
 	bundle.M4 = m4Pkg
 
 	// zstd
-	zstdPkg, err := zstd.FromSource(prebuilts, &bundle, sourceManager)
+	zstdPkg, err := zstd.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create zstd pkg: %w", err)
 	}
-	zstdPkg.CC = crossGCCPkg
 	bundle.Zstd = zstdPkg
 
 	// zlib
-	zlibPkg, err := zlib.FromSource(prebuilts, &bundle, sourceManager)
+	zlibPkg, err := zlib.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create zlib pkg: %w", err)
 	}
-	zlibPkg.CC = crossGCCPkg
 	bundle.ZLib = zlibPkg
 
 	// libffi
-	libffiPkg, err := libffi.FromSource(prebuilts, &bundle, sourceManager)
+	libffiPkg, err := libffi.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create libffi pkg: %w", err)
 	}
-	libffiPkg.CC = crossGCCPkg
 	bundle.LibFFI = libffiPkg
 
 	// ncurses
-	ncursesPkg, err := ncurses.FromSource(prebuilts, &bundle, sourceManager)
+	ncursesPkg, err := ncurses.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create ncurses pkg: %w", err)
 	}
-	ncursesPkg.CC = crossGCCPkg
 	bundle.NCurses = ncursesPkg
 
 	// readline
-	readlinePkg, err := readline.FromSource(prebuilts, &bundle, sourceManager)
+	readlinePkg, err := readline.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create readline pkg: %w", err)
 	}
-	readlinePkg.CC = crossGCCPkg
 	bundle.Readline = readlinePkg
 
 	// sqlite
-	sqlitePkg, err := sqlite.FromSource(prebuilts, &bundle, sourceManager)
+	sqlitePkg, err := sqlite.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create sqlite pkg: %w", err)
 	}
-	sqlitePkg.CC = crossGCCPkg
 	bundle.SQLite = sqlitePkg
 
 	// bzip2
-	bzip2Pkg, err := bzip2.FromSource(prebuilts, &bundle, sourceManager)
+	bzip2Pkg, err := bzip2.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create bzip2 pkg: %w", err)
 	}
-	bzip2Pkg.CC = crossGCCPkg
-	bzip2Pkg.OverrideAR = ar
 	bundle.BZip2 = bzip2Pkg
 
 	// gdbm
-	gdbmPkg, err := gdbm.FromSource(prebuilts, &bundle, sourceManager)
+	gdbmPkg, err := gdbm.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gdbm pkg: %w", err)
 	}
-	gdbmPkg.CC = crossGCCPkg
 	bundle.GDBM = gdbmPkg
 
 	// perl
-	perlPkg, err := perl.FromSource(prebuilts, &bundle, sourceManager)
+	perlPkg, err := perl.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create perl pkg: %w", err)
 	}
@@ -364,7 +351,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	// openssl
 	opensslPkg, err := openssl.FromSource(
 		build.MultiProvider{
-			prebuilts,
+			hostPkgs,
 			build.SimpleProvider{perlPkg},
 		},
 		&bundle,
@@ -373,18 +360,17 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create openssl pkg: %w", err)
 	}
-	opensslPkg.CC = crossGCCPkg
 	bundle.OpenSSL = opensslPkg
 
 	// python
-	pythonPkg, err := python.FromSource(prebuilts, &bundle, sourceManager)
+	pythonPkg, err := python.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create python pkg: %w", err)
 	}
 	bundle.Python = pythonPkg
 
 	// gcc
-	gccPkg, err := gcc.FromSource(prebuilts, &bundle, &bundle, sourceManager)
+	gccPkg, err := gcc.FromSource(hostPkgs, &bundle, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gcc pkg: %w", err)
 	}
@@ -394,14 +380,14 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.GCC = gccPkg
 
 	// findutils
-	findutilsPkg, err := findutils.FromSource(prebuilts, &bundle, sourceManager)
+	findutilsPkg, err := findutils.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create findutils pkg: %w", err)
 	}
 	bundle.FindUtils = findutilsPkg
 
 	// clzip
-	clzipPkg, err := clzip.FromSource(prebuilts, &bundle, sourceManager)
+	clzipPkg, err := clzip.FromSource(hostPkgs, &bundle, sourceManager)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create clzip pkg: %w", err)
 	}
@@ -500,15 +486,10 @@ FillPkgs:
 	bundle.Zstd.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	bundle.XZ.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 
-	gccPkg := &prebuilt.PrebuiltCCPkg{
-		PrebuiltPkg: *bundle.GCC.(*prebuilt.PrebuiltPkg),
-		CCName:      "gcc",
-	}
-	gccPkg.RuntimeDeps = []build.Pkg{
+	bundle.GCC.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{
 		bundle.LibC, bundle.LinuxHeaders,
 		bundle.MPFR, bundle.GMP, bundle.MPC,
 	}
-	bundle.GCC = gccPkg
 	bundle.Make.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	bundle.M4.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	// bundle.Perl.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}

@@ -22,8 +22,8 @@ type BinutilsPkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg   `dep-type:"build" dep-name:"make"`
+	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 
@@ -59,7 +59,9 @@ func (b *BinutilsPkg) args() []string {
 	if b.Target != "" {
 		args = append(args, "--target="+b.Target)
 	}
-	args = append(args, "CC="+b.CC.CC())
+	if cc, ok := b.CC.(build.CCPkg); ok {
+		args = append(args, "CC="+cc.CC())
+	}
 	return args
 }
 

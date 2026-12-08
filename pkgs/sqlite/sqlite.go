@@ -23,8 +23,8 @@ type SQLitePkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg   `dep-type:"build" dep-name:"make"`
+	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }
@@ -45,13 +45,13 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 }
 
 // Descriptor implements [build.Pkg].
-func (p *SQLitePkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("sqlite", p.Source.Descriptor().Version, build.CategoryDefault, p)
+func (s *SQLitePkg) Descriptor() *build.PkgDesc {
+	return build.Descriptor("sqlite", s.Source.Descriptor().Version, build.CategoryDefault, s)
 }
 
 // Evaluate implements [build.Pkg].
-func (p *SQLitePkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(p.Source))
+func (s *SQLitePkg) Evaluate(ctx build.BuildContext) error {
+	src, err := ctx.Input(build.OutputPath(s.Source))
 	if err != nil {
 		return err
 	}
@@ -59,13 +59,17 @@ func (p *SQLitePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
-	ctx.SetEnv("CC", p.CC.CC())
 
-	args := []string{
+	if cc, ok := s.CC.(build.CCPkg); ok {
+		ctx.SetEnv("CC", cc.CC())
+	}
+
+	cmdline := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
 	}
-	if err := ctx.Run(args...); err != nil {
+
+	if err := ctx.Run(cmdline...); err != nil {
 		return err
 	}
 	if err := ctx.Run("make"); err != nil {

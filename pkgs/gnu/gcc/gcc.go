@@ -48,7 +48,7 @@ type GCCPkg struct {
 
 	// BuildCC is the compiler that runs on the build machine and produces the
 	// host binaries.
-	BuildCC build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
+	BuildCC build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 
 	// Host sysroot members: the libraries the compiler itself links against.
 	HostGMP  build.Pkg `dep-type:"sysroot" dep-name:"gmp"`
@@ -61,7 +61,7 @@ type GCCPkg struct {
 	RuntimeGMP    build.Pkg `dep-type:"runtime" dep-name:"gmp"`
 	RuntimeMPFR   build.Pkg `dep-type:"runtime" dep-name:"mpfr"`
 	RuntimeMPC    build.Pkg `dep-type:"runtime" dep-name:"mpc"`
-	CrossBinUtils build.Pkg `dep-type:"runtime" dep-name:"binutils"`
+	CrossBinUtils build.Pkg `dep-type:"build,runtime" dep-name:"binutils"`
 
 	// HostSysroot merges the host sysroot members into a single input
 	// directory exposed with [build.BuildContext.Input].
@@ -158,7 +158,10 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 		"--disable-libsanitizer",
 	)
 	args = append(args, g.ExtraConfigureArgs...)
-	args = append(args, "CC="+g.BuildCC.CC())
+
+	if cc, ok := g.BuildCC.(build.CCPkg); ok {
+		args = append(args, "CC="+cc.CC())
+	}
 
 	if err := ctx.Run(args...); err != nil {
 		return err

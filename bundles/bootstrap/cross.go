@@ -6,32 +6,24 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
-	"github.com/Tnze/TnzeOS/pkgs/gnu/binutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gcc"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/glibc"
 )
 
 func crossGCC(
 	prebuilts *Bundle,
-	targetLinuxHeaders build.Pkg,
+	crossBinUtilsPkg, linuxHeadersPkg build.Pkg,
 	sourceManager *source.SourceManager,
 	arch string,
 ) (*gcc.GCCPkg, error) {
 	host := gcc.TargetTriplet(runtime.GOARCH)
 	target := gcc.TargetTriplet(arch)
 
-	// cross binutils
-	crossBinUtilsPkg, err := binutils.FromSource(prebuilts, prebuilts, sourceManager)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create cross binutils: %w", err)
-	}
-	crossBinUtilsPkg.Target = target
-
 	// cross-gcc-initial
 	gccInitialPkg, err := gcc.FromSource(
 		prebuilts,
 		prebuilts,
-		build.SimpleProvider{targetLinuxHeaders},
+		build.SimpleProvider{linuxHeadersPkg},
 		sourceManager,
 	)
 	if err != nil {
@@ -65,7 +57,7 @@ func crossGCC(
 	// glibc-initial
 	glibcInitial, err := glibc.FromSource(
 		prebuilts,
-		build.SimpleProvider{targetLinuxHeaders},
+		build.SimpleProvider{linuxHeadersPkg},
 		sourceManager,
 	)
 	if err != nil {
@@ -82,7 +74,7 @@ func crossGCC(
 	crossGCCPkg, err := gcc.FromSource(
 		prebuilts,
 		prebuilts,
-		build.SimpleProvider{targetLinuxHeaders, glibcInitial},
+		build.SimpleProvider{linuxHeadersPkg, glibcInitial},
 		sourceManager,
 	)
 	if err != nil {

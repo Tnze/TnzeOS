@@ -3,23 +3,12 @@ package perl
 import (
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
 )
 
-const Version = "5.44.0"
-
 // https://www.cpan.org/src/5.0/perl-5.44.0.tar.gz
-
-// configureArgs are the answers passed to Perl's interactive Configure script.
-// -des accepts the defaults for everything not given here.
-var configureArgs = []string{
-	"-des",
-	"-Dprefix=/usr",
-	"-Dcc=gcc",
-}
 
 // PerlPkg builds Perl. It is needed to run OpenSSL's Configure script.
 type PerlPkg struct {
@@ -38,6 +27,8 @@ type PerlPkg struct {
 
 	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
+
+	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*PerlPkg, error) {
@@ -57,9 +48,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 // Descriptor implements [build.Pkg].
 func (p *PerlPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor("perl", p.Source.Descriptor().Version, build.CategoryDefault, p)
-	desc.Config = strings.Join(configureArgs, " ")
-	return desc
+	return build.Descriptor("perl", p.Source.Descriptor().Version, build.CategoryDefault, p)
 }
 
 // Evaluate implements [build.Pkg].
@@ -82,9 +71,17 @@ func (p *PerlPkg) Evaluate(ctx build.BuildContext) error {
 
 	// Invoke Configure through an absolute path: Configure locates its source
 	// tree from $0.
-	absSrc := filepath.Join("/build", workSrc)
-	configure := "cd " + absSrc + " && sh " + absSrc + "/Configure " + strings.Join(configureArgs, " ")
-	if err := ctx.Run("bash", "-c", configure); err != nil {
+	cmdline := []string{
+		filepath.Join(src, "Configure"),
+		"-des",
+		"-Dprefix=/usr",
+		"-Dsysroot=/sysroot",
+	}
+	if cc, ok := p.CC.(build.CCPkg); ok {
+		cmdline = append(cmdline, "-Dcc="+cc.CC())
+	}
+
+	if err := ctx.Run(cmdline...); err != nil {
 		return err
 	}
 

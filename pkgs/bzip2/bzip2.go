@@ -27,13 +27,11 @@ type Bzip2Pkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC       build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
-	BinUtils build.Pkg   `dep-type:"build" dep-name:"binutils"`
-	Make     build.Pkg   `dep-type:"build" dep-name:"make"`
+	CC       build.CCPkg       `dep-type:"build" dep-name:"gcc|clang"`
+	BinUtils build.BinUtilsPkg `dep-type:"build" dep-name:"binutils"`
+	Make     build.Pkg         `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
-
-	OverrideAR string
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*Bzip2Pkg, error) {
@@ -67,9 +65,11 @@ func (b *Bzip2Pkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	ctx.SetEnv("CC", b.CC.CC()+" --sysroot=/sysroot")
-	if len(b.OverrideAR) > 0 {
-		ctx.SetEnv("AR", b.OverrideAR)
+	// bzip2's non-autotools Makefiles hardcode CC=gcc and AR=ar; command-line
+	// overrides are the only way to use the cross toolchain.
+	makeArgs := []string{
+		"CC=" + b.CC.CC() + " --sysroot=/sysroot",
+		"AR=" + b.BinUtils.Prefix() + "-ar",
 	}
 
 	// The Makefile writes its object files next to the sources, which are
@@ -81,10 +81,10 @@ func (b *Bzip2Pkg) Evaluate(ctx build.BuildContext) error {
 
 	// The default Makefile only builds static libraries, so build the shared
 	// library separately for the _bz2 extension module.
-	if err := ctx.Run("make", "-C", workSrc, "-f", "Makefile-libbz2_so"); err != nil {
+	if err := ctx.Run(append([]string{"make", "-C", workSrc, "-f", "Makefile-libbz2_so"}, makeArgs...)...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make", "-C", workSrc); err != nil {
+	if err := ctx.Run(append([]string{"make", "-C", workSrc}, makeArgs...)...); err != nil {
 		return err
 	}
 
