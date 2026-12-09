@@ -34,6 +34,8 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu/tar"
 	utillinux "github.com/Tnze/TnzeOS/pkgs/gnu/util-linux"
 	"github.com/Tnze/TnzeOS/pkgs/linux"
+	"github.com/Tnze/TnzeOS/pkgs/openssl"
+	"github.com/Tnze/TnzeOS/pkgs/perl"
 	"github.com/Tnze/TnzeOS/pkgs/prebuilt"
 	"github.com/Tnze/TnzeOS/pkgs/rsync"
 	"github.com/Tnze/TnzeOS/pkgs/sqlite"
@@ -146,15 +148,15 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	}
 
 	// host perl
-	// hostPerlPkg, err := perl.FromSource(
-	// 	build.MultiProvider{
-	// 		build.SimpleProvider{hostCC},
-	// 		prebuilts,
-	// 	},
-	// 	prebuilts, sourceManager)
-	// if err != nil {
-	// 	return nil, fmt.Errorf("failed to create perl pkg: %w", err)
-	// }
+	hostPerlPkg, err := perl.FromSource(
+		build.MultiProvider{
+			build.SimpleProvider{hostCC},
+			prebuilts,
+		},
+		prebuilts, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create perl pkg: %w", err)
+	}
 
 	// Host packages
 	hostPkgs := build.MultiProvider{
@@ -351,18 +353,19 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.GDBM = gdbmPkg
 
 	// openssl
-	// opensslPkg, err := openssl.FromSource(
-	// 	build.MultiProvider{
-	// 		hostPkgs,
-	// 		build.SimpleProvider{hostPerlPkg},
-	// 	},
-	// 	&bundle,
-	// 	sourceManager,
-	// )
-	// if err != nil {
-	// 	return nil, fmt.Errorf("failed to create openssl pkg: %w", err)
-	// }
-	// bundle.OpenSSL = opensslPkg
+	opensslPkg, err := openssl.FromSource(
+		build.MultiProvider{
+			hostPkgs,
+			build.SimpleProvider{hostPerlPkg},
+		},
+		&bundle,
+		sourceManager,
+		options.Arch,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create openssl pkg: %w", err)
+	}
+	bundle.OpenSSL = opensslPkg
 
 	// // host python
 	// hostPythonPkg, err := python.FromSource(prebuilts, &bundle, sourceManager, crossToolsTriplets)

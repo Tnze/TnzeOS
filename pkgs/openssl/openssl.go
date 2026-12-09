@@ -3,7 +3,6 @@ package openssl
 import (
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
@@ -13,20 +12,12 @@ const Version = "4.1.0"
 
 // https://www.openssl.org/source/openssl-4.1.0.tar.gz
 
-// configureArgs are the arguments for OpenSSL's Configure script.
-var configureArgs = []string{
-	"--prefix=/usr",
-	"--openssldir=/etc/ssl",
-	"--libdir=lib",
-}
-
 // OpenSSLPkg builds OpenSSL. The _ssl and _hashlib extension modules of Python
 // link against it.
 type OpenSSLPkg struct {
 	Source build.Pkg `dep-type:"input"`
 
 	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
-	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
 	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
 	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
@@ -39,13 +30,16 @@ type OpenSSLPkg struct {
 	// Perl runs OpenSSL's Configure script.
 	Perl build.Pkg `dep-type:"build" dep-name:"perl"`
 
-	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg   `dep-type:"build" dep-name:"make"`
+	CC       build.Pkg         `dep-type:"build" dep-name:"gcc|clang"`
+	BinUtils build.BinUtilsPkg `dep-type:"build" dep-name:"binutils"`
+	Make     build.Pkg         `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+
+	Target, CrossCompilePrefix string
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*OpenSSLPkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, target string) (*OpenSSLPkg, error) {
 	source, err := sourceManager.Fetch("openssl")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for openssl: %w", err)
@@ -53,17 +47,31 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg OpenSSLPkg
 	pkg.Source = source
+	pkg.Target = Target(target)
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for openssl: %w", err)
 	}
+
+	pkg.CrossCompilePrefix = pkg.BinUtils.Target() + "-"
+
 	return &pkg, nil
+}
+
+func Target(arch string) string {
+	switch arch {
+	case "arm64":
+		return "linux-aarch64"
+	case "x86_64", "amd64":
+		return "linux-x86_64"
+	default:
+		panic("unsupported arch " + arch)
+	}
 }
 
 // Descriptor implements [build.Pkg].
 func (o *OpenSSLPkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor("openssl", o.Source.Descriptor().Version, build.CategoryDefault, o)
-	desc.Config = strings.Join(configureArgs, " ")
 	return desc
 }
 
@@ -89,11 +97,17 @@ func (o *OpenSSLPkg) Evaluate(ctx build.BuildContext) error {
 	// Configure records SRCDIR verbatim in the generated Makefile. Use an
 	// absolute path so the relative source mount also works from recursive
 	// make invocations, and so generated files stay in the writable build dir.
-	src = filepath.Join("/build", workSrc)
+	src = filepath.Join(ctx.WorkDir(), workSrc)
 
-	args := append([]string{"perl", filepath.Join(src, "Configure")}, configureArgs...)
-	args = append(args, "CC="+o.CC.CC())
-	if err := ctx.Run(args...); err != nil {
+	cmdline := []string{
+		filepath.Join(src, "Configure"),
+		o.Target,
+		"--cross-compile-prefix=" + o.CrossCompilePrefix,
+		"--prefix=/usr",
+		"--openssldir=/etc/ssl",
+		"--libdir=lib",
+	}
+	if err := ctx.Run(cmdline...); err != nil {
 		return err
 	}
 	if err := ctx.Run("make"); err != nil {
