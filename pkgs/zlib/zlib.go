@@ -22,7 +22,6 @@ type ZlibPkg struct {
 	Source build.Pkg `dep-type:"input"`
 
 	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
-	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
 	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
 	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
@@ -32,8 +31,9 @@ type ZlibPkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg   `dep-type:"build" dep-name:"make"`
+	CC       build.CCPkg       `dep-type:"build" dep-name:"gcc|clang"`
+	BinUtils build.BinUtilsPkg `dep-type:"build" dep-name:"binutils"`
+	Make     build.Pkg         `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 
@@ -72,10 +72,13 @@ func (z *ZlibPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
+	ctx.SetEnv("CC", z.CC.CC())
+	ctx.SetEnv("CFLAGS", "--sysroot=/sysroot")
+	ctx.SetEnv("AR", z.BinUtils.Target()+"-ar")
+
 	cmdline := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
-		"CC=" + z.CC.CC(),
 	}
 	if err := ctx.Run(cmdline...); err != nil {
 		return err

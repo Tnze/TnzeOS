@@ -37,6 +37,7 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/rsync"
 	"github.com/Tnze/TnzeOS/pkgs/sqlite"
 	"github.com/Tnze/TnzeOS/pkgs/xz"
+	"github.com/Tnze/TnzeOS/pkgs/zlib"
 	"github.com/Tnze/TnzeOS/pkgs/zstd"
 )
 
@@ -298,11 +299,11 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.Zstd = zstdPkg
 
 	// zlib
-	// zlibPkg, err := zlib.FromSource(hostPkgs, &bundle, sourceManager, triplets)
-	// if err != nil {
-	// 	return nil, fmt.Errorf("failed to create zlib pkg: %w", err)
-	// }
-	// bundle.ZLib = zlibPkg
+	zlibPkg, err := zlib.FromSource(hostPkgs, &bundle, sourceManager, triplets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create zlib pkg: %w", err)
+	}
+	bundle.ZLib = zlibPkg
 
 	// libffi
 	libffiPkg, err := libffi.FromSource(hostPkgs, &bundle, sourceManager, triplets)
