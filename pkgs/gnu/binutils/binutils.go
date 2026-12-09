@@ -23,8 +23,9 @@ type BinutilsPkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
+	CC     build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	HostCC build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make   build.Pkg `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 
@@ -77,6 +78,9 @@ func (b *BinutilsPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	if cc, ok := b.CC.(build.CCPkg); ok {
 		cmdline = append(cmdline, "CC="+cc.CC())
+	}
+	if cc, ok := b.HostCC.(build.CCPkg); ok {
+		cmdline = append(cmdline, "CC_FOR_BUILD="+cc.CC())
 	}
 	if err := ctx.Run(cmdline...); err != nil {
 		return err

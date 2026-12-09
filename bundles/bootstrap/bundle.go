@@ -165,11 +165,12 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.LibC = glibcPkg
 
 	// binutils
-	// binutilsPkg, err := binutils.FromSource(hostPkgs, &bundle, sourceManager, triplets)
-	// if err != nil {
-	// 	return nil, fmt.Errorf("failed to create binutils pkg: %w", err)
-	// }
-	// bundle.BinUtils = binutilsPkg
+	binutilsPkg, err := binutils.FromSource(hostPkgs, &bundle, sourceManager, triplets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create binutils pkg: %w", err)
+	}
+	binutilsPkg.HostCC = hostCC
+	bundle.BinUtils = binutilsPkg
 
 	// coreutils
 	coreutilsPkg, err := coreutils.FromSource(hostPkgs, &bundle, sourceManager, triplets)
