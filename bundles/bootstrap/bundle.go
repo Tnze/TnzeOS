@@ -23,6 +23,7 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu/glibc"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gmp"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/grep"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/gzip"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/libffi"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/m4"
 	gnumake "github.com/Tnze/TnzeOS/pkgs/gnu/make"
@@ -36,6 +37,7 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/rsync"
 	"github.com/Tnze/TnzeOS/pkgs/sqlite"
 	"github.com/Tnze/TnzeOS/pkgs/xz"
+	"github.com/Tnze/TnzeOS/pkgs/zstd"
 )
 
 type Bundle struct {
@@ -260,11 +262,12 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.Tar = tarPkg
 
 	// gzip
-	// gzipPkg, err := gzip.FromSource(hostPkgs, &bundle, sourceManager, triplets)
-	// if err != nil {
-	// 	return nil, fmt.Errorf("failed to create gzip pkg: %w", err)
-	// }
-	// bundle.GZip = gzipPkg
+	gzipPkg, err := gzip.FromSource(hostPkgs, &bundle, sourceManager, triplets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create gzip pkg: %w", err)
+	}
+	gzipPkg.HostCC = hostCC
+	bundle.GZip = gzipPkg
 
 	// xz
 	xzPkg, err := xz.FromSource(hostPkgs, &bundle, sourceManager, triplets)
@@ -288,11 +291,11 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.M4 = m4Pkg
 
 	// zstd
-	// zstdPkg, err := zstd.FromSource(hostPkgs, &bundle, sourceManager)
-	// if err != nil {
-	// 	return nil, fmt.Errorf("failed to create zstd pkg: %w", err)
-	// }
-	// bundle.Zstd = zstdPkg
+	zstdPkg, err := zstd.FromSource(hostPkgs, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create zstd pkg: %w", err)
+	}
+	bundle.Zstd = zstdPkg
 
 	// zlib
 	// zlibPkg, err := zlib.FromSource(hostPkgs, &bundle, sourceManager, triplets)
