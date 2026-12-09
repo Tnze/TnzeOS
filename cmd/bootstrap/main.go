@@ -10,6 +10,10 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"time"
+
+	"github.com/lmittmann/tint"
+	"github.com/mattn/go-isatty"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/exec"
@@ -29,11 +33,19 @@ var (
 
 func main() {
 	flag.Parse()
+
+	w := os.Stderr
+	logLevel := slog.LevelInfo
 	if *debug {
 		slog.SetLogLoggerLevel(slog.LevelDebug)
-	} else {
-		slog.SetLogLoggerLevel(slog.LevelInfo)
 	}
+	slog.SetDefault(slog.New(
+		tint.NewTextHandler(w, &tint.Options{
+			Level:      logLevel,
+			TimeFormat: time.Kitchen,
+			NoColor:    !isatty.IsTerminal(w.Fd()),
+		}),
+	))
 
 	prebuilts, err := bootstrap.FromPrebuilts(filepath.Join(*target, "prebuilts"))
 	if err != nil {

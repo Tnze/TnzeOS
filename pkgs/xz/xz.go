@@ -6,13 +6,12 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 const Version = "5.8.4"
 
 // https://tukaani.org/xz/xz-5.8.4.tar.xz
-
-var configureArgs = []string{"--prefix=/usr", "--with-sysroot=/sysroot", "--disable-nls", "--disable-doc"}
 
 // XZPkg builds xz/liblzma.
 type XZPkg struct {
@@ -32,10 +31,11 @@ type XZPkg struct {
 	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg   `dep-type:"build" dep-name:"make"`
 
-	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+	LibC             build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*XZPkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*XZPkg, error) {
 	source, err := sourceManager.Fetch("xz")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for xz: %w", err)
@@ -43,6 +43,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg XZPkg
 	pkg.Source = source
+	pkg.PlatformTriplets = triplets
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for xz: %w", err)
@@ -66,9 +67,17 @@ func (p *XZPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
-	args = append(args, "CC="+p.CC.CC())
-	if err := ctx.Run(args...); err != nil {
+	cmdline := []string{
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--with-sysroot=/sysroot",
+		p.PlatformTriplets.BuildArg(),
+		p.PlatformTriplets.HostArg(),
+		"--disable-nls",
+		"--disable-doc",
+		"CC=" + p.CC.CC(),
+	}
+	if err := ctx.Run(cmdline...); err != nil {
 		return err
 	}
 	if err := ctx.Run("make"); err != nil {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 const Version = "9.12"
@@ -31,9 +32,11 @@ type CoreutilsPkg struct {
 	Make build.Pkg   `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+
+	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*CoreutilsPkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*CoreutilsPkg, error) {
 	source, err := sourceManager.Fetch("coreutils")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for coreutils: %w", err)
@@ -41,6 +44,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg CoreutilsPkg
 	pkg.Source = source
+	pkg.PlatformTriplets = triplets
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for coreutils: %w", err)
@@ -69,6 +73,8 @@ func (c *CoreutilsPkg) Evaluate(ctx build.BuildContext) error {
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
 		"--with-sysroot=/sysroot",
+		c.PlatformTriplets.BuildArg(),
+		c.PlatformTriplets.HostArg(),
 		"--disable-nls",
 		"CC=" + c.CC.CC(),
 	}

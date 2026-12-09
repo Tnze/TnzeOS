@@ -134,20 +134,19 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	linuxHeadersPkg.Arch = options.Arch
 	bundle.LinuxHeaders = linuxHeadersPkg
 
-	triplets := gnu.PlatformTriplets{
-		Build:  gcc.TargetTriplet(runtime.GOARCH),
-		Host:   options.Arch,
-		Target: options.Arch,
-	}
+	host := gnu.TargetTriplet(runtime.GOARCH)
+	target := gnu.TargetTriplet(options.Arch)
+	crossToolsTriplets := gnu.PlatformTriplets{Build: host, Host: host, Target: target}
+	triplets := gnu.PlatformTriplets{Build: host, Host: target, Target: target}
 
 	// cross binutils
-	crossBinUtilsPkg, err := binutils.FromSource(prebuilts, prebuilts, sourceManager, triplets)
+	crossBinUtilsPkg, err := binutils.FromSource(prebuilts, prebuilts, sourceManager, crossToolsTriplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create cross binutils: %w", err)
 	}
 
 	// cross-gcc
-	crossGCCPkg, err := crossGCC(prebuilts, crossBinUtilsPkg, linuxHeadersPkg, sourceManager, triplets)
+	crossGCCPkg, err := crossGCC(prebuilts, crossBinUtilsPkg, linuxHeadersPkg, sourceManager, crossToolsTriplets, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create cross gcc pkg: %w", err)
 	}
@@ -173,14 +172,14 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.BinUtils = binutilsPkg
 
 	// coreutils
-	coreutilsPkg, err := coreutils.FromSource(hostPkgs, &bundle, sourceManager)
+	coreutilsPkg, err := coreutils.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create coreutils pkg: %w", err)
 	}
 	bundle.CoreUtils = coreutilsPkg
 
 	// diffutils
-	diffutilsPkg, err := diffutils.FromSource(hostPkgs, &bundle, sourceManager)
+	diffutilsPkg, err := diffutils.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create diffutils pkg: %w", err)
 	}
@@ -250,21 +249,21 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.Bison = bisonPkg
 
 	// tar
-	tarPkg, err := tar.FromSource(hostPkgs, &bundle, sourceManager)
+	tarPkg, err := tar.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create tar pkg: %w", err)
 	}
 	bundle.Tar = tarPkg
 
 	// gzip
-	gzipPkg, err := gzip.FromSource(hostPkgs, &bundle, sourceManager)
+	gzipPkg, err := gzip.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gzip pkg: %w", err)
 	}
 	bundle.GZip = gzipPkg
 
 	// xz
-	xzPkg, err := xz.FromSource(hostPkgs, &bundle, sourceManager)
+	xzPkg, err := xz.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create xz pkg: %w", err)
 	}
@@ -306,7 +305,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.LibFFI = libffiPkg
 
 	// ncurses
-	ncursesPkg, err := ncurses.FromSource(hostPkgs, &bundle, sourceManager)
+	ncursesPkg, err := ncurses.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create ncurses pkg: %w", err)
 	}

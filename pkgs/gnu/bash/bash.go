@@ -77,7 +77,7 @@ func (b *BashPkg) Evaluate(ctx build.BuildContext) error {
 		"--prefix=/usr",
 		"--with-sysroot=/sysroot",
 		b.PlatformTriplets.BuildArg(),
-		b.PlatformTriplets.TargetArg(),
+		b.PlatformTriplets.HostArg(),
 		"--disable-nls",
 		"--without-bash-malloc",
 	}
