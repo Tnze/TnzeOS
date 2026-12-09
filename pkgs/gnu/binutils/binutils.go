@@ -6,6 +6,7 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 type BinutilsPkg struct {
@@ -27,10 +28,10 @@ type BinutilsPkg struct {
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 
-	Target string // triplet
+	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*BinutilsPkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*BinutilsPkg, error) {
 	source, err := sourceManager.Fetch("binutils")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for binutils: %w", err)
@@ -38,6 +39,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg BinutilsPkg
 	pkg.Source = source
+	pkg.PlatformTriplets = triplets
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for binutils: %w", err)
@@ -46,29 +48,9 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// args returns the configure arguments. Host selects the machine binutils run
-// on; Target selects what they assemble and link for.
-func (b *BinutilsPkg) args() []string {
-	args := []string{
-		"--prefix=/usr",
-		"--with-sysroot=/sysroot",
-		"--disable-multilib",
-		"--disable-nls",
-		"--disable-werror",
-	}
-	if b.Target != "" {
-		args = append(args, "--target="+b.Target)
-	}
-	if cc, ok := b.CC.(build.CCPkg); ok {
-		args = append(args, "CC="+cc.CC())
-	}
-	return args
-}
-
 // Descriptor implements [build.Pkg].
 func (b *BinutilsPkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor("binutils", b.Source.Descriptor().Version, build.CategoryDefault, b)
-	desc.Config = b.Target
 	return desc
 }
 
@@ -82,8 +64,21 @@ func (b *BinutilsPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	args := append([]string{filepath.Join(src, "configure")}, b.args()...)
-	if err := ctx.Run(args...); err != nil {
+	cmdline := []string{
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--with-sysroot=/sysroot",
+		b.PlatformTriplets.BuildArg(),
+		b.PlatformTriplets.HostArg(),
+		b.PlatformTriplets.TargetArg(),
+		"--disable-multilib",
+		"--disable-nls",
+		"--disable-werror",
+	}
+	if cc, ok := b.CC.(build.CCPkg); ok {
+		cmdline = append(cmdline, "CC="+cc.CC())
+	}
+	if err := ctx.Run(cmdline...); err != nil {
 		return err
 	}
 	if err := ctx.Run("make"); err != nil {
@@ -92,9 +87,9 @@ func (b *BinutilsPkg) Evaluate(ctx build.BuildContext) error {
 	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
 }
 
-// Prefix implements [build.BinUtilsPkg]
-func (b *BinutilsPkg) Prefix() string {
-	return b.Target + "-"
+// Target implements [build.BinUtilsPkg]
+func (b *BinutilsPkg) Target() string {
+	return b.PlatformTriplets.Target
 }
 
 var _ build.Pkg = (*BinutilsPkg)(nil)

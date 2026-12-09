@@ -6,13 +6,12 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 const Version = "4.10"
 
 // https://ftp.gnu.org/gnu/sed/sed-4.10.tar.xz
-
-var configureArgs = []string{"--prefix=/usr", "--with-sysroot=/sysroot", "--disable-nls"}
 
 // SedPkg builds GNU sed.
 type SedPkg struct {
@@ -32,10 +31,11 @@ type SedPkg struct {
 	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg   `dep-type:"build" dep-name:"make"`
 
-	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+	LibC             build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*SedPkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*SedPkg, error) {
 	source, err := sourceManager.Fetch("sed")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for sed: %w", err)
@@ -43,6 +43,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg SedPkg
 	pkg.Source = source
+	pkg.PlatformTriplets = triplets
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for sed: %w", err)
@@ -51,13 +52,13 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 }
 
 // Descriptor implements [build.Pkg].
-func (p *SedPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("sed", p.Source.Descriptor().Version, build.CategoryDefault, p)
+func (s *SedPkg) Descriptor() *build.PkgDesc {
+	return build.Descriptor("sed", s.Source.Descriptor().Version, build.CategoryDefault, s)
 }
 
 // Evaluate implements [build.Pkg].
-func (p *SedPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(p.Source))
+func (s *SedPkg) Evaluate(ctx build.BuildContext) error {
+	src, err := ctx.Input(build.OutputPath(s.Source))
 	if err != nil {
 		return err
 	}
@@ -66,9 +67,17 @@ func (p *SedPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
-	args = append(args, "CC="+p.CC.CC())
-	if err := ctx.Run(args...); err != nil {
+	cmdline := []string{
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--with-sysroot=/sysroot",
+		s.PlatformTriplets.BuildArg(),
+		s.PlatformTriplets.HostArg(),
+		s.PlatformTriplets.TargetArg(),
+		"--disable-nls",
+	}
+	cmdline = append(cmdline, "CC="+s.CC.CC())
+	if err := ctx.Run(cmdline...); err != nil {
 		return err
 	}
 	if err := ctx.Run("make"); err != nil {

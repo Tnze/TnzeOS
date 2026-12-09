@@ -6,6 +6,7 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 const Version = "6.3.0"
@@ -32,10 +33,11 @@ type GMPPkg struct {
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 
+	PlatformTriplets   gnu.PlatformTriplets
 	ExtraConfigureArgs []string
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*GMPPkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*GMPPkg, error) {
 	source, err := sourceManager.Fetch("gmp")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for gmp: %w", err)
@@ -43,6 +45,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg GMPPkg
 	pkg.Source = source
+	pkg.PlatformTriplets = triplets
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gmp: %w", err)
@@ -70,6 +73,8 @@ func (g *GMPPkg) Evaluate(ctx build.BuildContext) error {
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
 		"--with-sysroot=/sysroot",
+		g.PlatformTriplets.BuildArg(),
+		g.PlatformTriplets.HostArg(),
 		"CFLAGS=-std=c17",
 	}
 	args = append(args, g.ExtraConfigureArgs...)

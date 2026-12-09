@@ -27,7 +27,7 @@ type CCPkg interface {
 
 type BinUtilsPkg interface {
 	Pkg
-	Prefix() string
+	Target() string
 }
 
 // FullName returns the on-disk name of pkg's output, e.g.

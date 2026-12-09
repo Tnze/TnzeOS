@@ -6,6 +6,7 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 // https://www.multiprecision.org/downloads/mpc-1.4.0.tar.xz
@@ -33,10 +34,11 @@ type MPCPkg struct {
 	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg   `dep-type:"build" dep-name:"make"`
 
+	PlatformTriplets   gnu.PlatformTriplets
 	ExtraConfigureArgs []string
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*MPCPkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*MPCPkg, error) {
 	source, err := sourceManager.Fetch("mpc")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for mpc: %w", err)
@@ -44,6 +46,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg MPCPkg
 	pkg.Source = source
+	pkg.PlatformTriplets = triplets
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for mpc: %w", err)
@@ -67,13 +70,12 @@ func (m *MPCPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	// args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
 	args := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
 		"--with-sysroot=/sysroot",
-		// "--with-gmp=/sysroot/usr",
-		// "--with-mpfr=/sysroot/usr",
+		m.PlatformTriplets.BuildArg(),
+		m.PlatformTriplets.HostArg(),
 	}
 	args = append(args, m.ExtraConfigureArgs...)
 	args = append(args, "CC="+m.CC.CC())

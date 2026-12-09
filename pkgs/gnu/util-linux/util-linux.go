@@ -6,6 +6,7 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 // https://mirrors.edge.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-2.42.4.tar.xz
@@ -30,10 +31,10 @@ type UtilLinuxPkg struct {
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 
-	Build, Host string
+	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*UtilLinuxPkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*UtilLinuxPkg, error) {
 	source, err := sourceManager.Fetch("util-linux")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for util-linux: %w", err)
@@ -41,6 +42,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg UtilLinuxPkg
 	pkg.Source = source
+	pkg.PlatformTriplets = triplets
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for util-linux: %w", err)
@@ -67,19 +69,13 @@ func (p *UtilLinuxPkg) Evaluate(ctx build.BuildContext) error {
 	cmds := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
-		"--libdir=/usr/lib",
-		"--bindir=/usr/bin",
-		"--sbindir=/usr/sbin",
 		"--with-sysroot=/sysroot",
+		p.PlatformTriplets.BuildArg(),
+		p.PlatformTriplets.HostArg(),
 		"--disable-all-programs",
 		"--enable-libuuid",
 	}
-	if len(p.Build) > 0 {
-		cmds = append(cmds, "--build="+p.Build)
-	}
-	if len(p.Host) > 0 {
-		cmds = append(cmds, "--host="+p.Host)
-	}
+
 	cmds = append(cmds, "CC="+p.CC.CC())
 	if err := ctx.Run(cmds...); err != nil {
 		return err

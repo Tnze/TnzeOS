@@ -14,6 +14,7 @@ import (
 	"github.com/Tnze/TnzeOS/build/source"
 	"github.com/Tnze/TnzeOS/pkgs/bzip2"
 	"github.com/Tnze/TnzeOS/pkgs/clzip"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/bash"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/binutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/bison"
@@ -133,17 +134,20 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	linuxHeadersPkg.Arch = options.Arch
 	bundle.LinuxHeaders = linuxHeadersPkg
 
-	target := gcc.TargetTriplet(options.Arch)
+	triplets := gnu.PlatformTriplets{
+		Build:  gcc.TargetTriplet(runtime.GOARCH),
+		Host:   options.Arch,
+		Target: options.Arch,
+	}
 
 	// cross binutils
-	crossBinUtilsPkg, err := binutils.FromSource(prebuilts, prebuilts, sourceManager)
+	crossBinUtilsPkg, err := binutils.FromSource(prebuilts, prebuilts, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create cross binutils: %w", err)
 	}
-	crossBinUtilsPkg.Target = target
 
 	// cross-gcc
-	crossGCCPkg, err := crossGCC(prebuilts, crossBinUtilsPkg, linuxHeadersPkg, sourceManager, options.Arch)
+	crossGCCPkg, err := crossGCC(prebuilts, crossBinUtilsPkg, linuxHeadersPkg, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create cross gcc pkg: %w", err)
 	}
@@ -155,22 +159,17 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	}
 
 	// glibc
-	glibcPkg, err := glibc.FromSource(hostPkgs, &bundle, sourceManager)
+	glibcPkg, err := glibc.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create glibc pkg: %w", err)
 	}
-	glibcPkg.ExtraConfigureArgs = append(glibcPkg.ExtraConfigureArgs,
-		"--build="+gcc.TargetTriplet(runtime.GOARCH),
-		"--host="+target,
-	)
 	bundle.LibC = glibcPkg
 
 	// binutils
-	binutilsPkg, err := binutils.FromSource(hostPkgs, &bundle, sourceManager)
+	binutilsPkg, err := binutils.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create binutils pkg: %w", err)
 	}
-	binutilsPkg.Target = target
 	bundle.BinUtils = binutilsPkg
 
 	// coreutils
@@ -188,64 +187,63 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.DiffUtils = diffutilsPkg
 
 	// util-linux
-	utilLinuxPkg, err := utillinux.FromSource(hostPkgs, &bundle, sourceManager)
+	utilLinuxPkg, err := utillinux.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create util-linux pkg: %w", err)
 	}
-	utilLinuxPkg.Host = target
 	bundle.UtilLinux = utilLinuxPkg
 
 	// bash
-	bashPkg, err := bash.FromSource(hostPkgs, &bundle, sourceManager)
+	bashPkg, err := bash.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create bash pkg: %w", err)
 	}
 	bundle.Bash = bashPkg
 
 	// gawk
-	gawkPkg, err := gawk.FromSource(hostPkgs, &bundle, sourceManager)
+	gawkPkg, err := gawk.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gawk pkg: %w", err)
 	}
 	bundle.GAwk = gawkPkg
 
 	// gmp
-	gmpPkg, err := gmp.FromSource(hostPkgs, &bundle, sourceManager)
+	gmpPkg, err := gmp.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gmp pkg: %w", err)
 	}
 	bundle.GMP = gmpPkg
 
 	// mpfr
-	mpfrPkg, err := mpfr.FromSource(hostPkgs, &bundle, sourceManager)
+	mpfrPkg, err := mpfr.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create mpfr pkg: %w", err)
 	}
 	bundle.MPFR = mpfrPkg
 
 	// mpc
-	mpcPkg, err := mpc.FromSource(hostPkgs, &bundle, sourceManager)
+	mpcPkg, err := mpc.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create mpc pkg: %w", err)
 	}
 	bundle.MPC = mpcPkg
 
 	// grep
-	grepPkg, err := grep.FromSource(hostPkgs, &bundle, sourceManager)
+	grepPkg, err := grep.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create grep pkg: %w", err)
 	}
 	bundle.Grep = grepPkg
 
 	// sed
-	sedPkg, err := sed.FromSource(hostPkgs, &bundle, sourceManager)
+	sedPkg, err := sed.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create sed pkg: %w", err)
 	}
 	bundle.Sed = sedPkg
 
 	// bison
-	bisonPkg, err := bison.FromSource(hostPkgs, &bundle, sourceManager)
+	bisonPkg, err := bison.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create bison pkg: %w", err)
 	}
@@ -326,6 +324,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create sqlite pkg: %w", err)
 	}
+	sqlitePkg.HostCC = prebuilts.GCC
 	bundle.SQLite = sqlitePkg
 
 	// bzip2
@@ -370,13 +369,10 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.Python = pythonPkg
 
 	// gcc
-	gccPkg, err := gcc.FromSource(hostPkgs, &bundle, &bundle, sourceManager)
+	gccPkg, err := gcc.FromSource(hostPkgs, &bundle, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gcc pkg: %w", err)
 	}
-	gccPkg.Build = gcc.TargetTriplet(runtime.GOARCH)
-	gccPkg.Host = target
-	gccPkg.Target = target
 	bundle.GCC = gccPkg
 
 	// findutils

@@ -2,10 +2,10 @@ package bootstrap
 
 import (
 	"fmt"
-	"runtime"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gcc"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/glibc"
 )
@@ -14,17 +14,15 @@ func crossGCC(
 	prebuilts *Bundle,
 	crossBinUtilsPkg, linuxHeadersPkg build.Pkg,
 	sourceManager *source.SourceManager,
-	arch string,
+	triplets gnu.PlatformTriplets,
 ) (*gcc.GCCPkg, error) {
-	host := gcc.TargetTriplet(runtime.GOARCH)
-	target := gcc.TargetTriplet(arch)
-
 	// cross-gcc-initial
 	gccInitialPkg, err := gcc.FromSource(
 		prebuilts,
 		prebuilts,
 		build.SimpleProvider{linuxHeadersPkg},
 		sourceManager,
+		triplets,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gcc-initial pkg: %w", err)
@@ -33,9 +31,6 @@ func crossGCC(
 	// finished compiler invokes. Keep the native BinUtils as the tool for
 	// host programs and add the cross binutils for target libraries.
 	gccInitialPkg.CrossBinUtils = crossBinUtilsPkg
-	gccInitialPkg.Build = host
-	gccInitialPkg.Host = host
-	gccInitialPkg.Target = target
 	gccInitialPkg.Languages = "c"
 	gccInitialPkg.ExtraConfigureArgs = []string{
 		"--with-sysroot=/sysroot",
@@ -59,16 +54,13 @@ func crossGCC(
 		prebuilts,
 		build.SimpleProvider{linuxHeadersPkg},
 		sourceManager,
+		triplets,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create glibc-initial pkg: %w", err)
 	}
 	glibcInitial.CC = gccInitialPkg
 	glibcInitial.BinUtils = crossBinUtilsPkg
-	glibcInitial.ExtraConfigureArgs = []string{
-		"--build=" + host,
-		"--host=" + target,
-	}
 
 	// gcc
 	crossGCCPkg, err := gcc.FromSource(
@@ -76,14 +68,12 @@ func crossGCC(
 		prebuilts,
 		build.SimpleProvider{linuxHeadersPkg, glibcInitial},
 		sourceManager,
+		triplets,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create final cross gcc pkg: %w", err)
 	}
 	crossGCCPkg.CrossBinUtils = crossBinUtilsPkg
-	crossGCCPkg.Build = host
-	crossGCCPkg.Host = host
-	crossGCCPkg.Target = target
 	crossGCCPkg.ExtraConfigureArgs = []string{
 		"--with-sysroot=/sysroot",
 	}

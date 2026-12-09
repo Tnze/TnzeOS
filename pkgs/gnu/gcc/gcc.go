@@ -7,6 +7,7 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 const (
@@ -67,17 +68,12 @@ type GCCPkg struct {
 	// directory exposed with [build.BuildContext.Input].
 	HostSysroot build.Pkg `dep-type:"input"`
 
-	// Build, Host and Target are the GNU triplets of the build machine, the
-	// machine the compiler runs on, and the machine it generates code for.
-	Build  string
-	Host   string
-	Target string
-
+	PlatformTriplets   gnu.PlatformTriplets
 	Languages          string
 	ExtraConfigureArgs []string
 }
 
-func FromSource(buildPkgs, hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*GCCPkg, error) {
+func FromSource(buildPkgs, hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*GCCPkg, error) {
 	source, err := sourceManager.Fetch("gcc")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for gcc: %w", err)
@@ -86,7 +82,9 @@ func FromSource(buildPkgs, hostPkgs, targetPkgs build.PkgProvider, sourceManager
 	var pkg GCCPkg
 	pkg.Name = "gcc"
 	pkg.Source = source
+	pkg.PlatformTriplets = triplets
 	pkg.Languages = defaultLanguages
+
 	// Set a placeholder so FillDeps skips the manually filled input dependency.
 	var sysrootPkgs sysrootPkg
 	sysrootPkgs.Name = "gcc-host-sysroot"
@@ -111,7 +109,6 @@ func FromSource(buildPkgs, hostPkgs, targetPkgs build.PkgProvider, sourceManager
 // Descriptor implements [build.Pkg].
 func (g *GCCPkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor(g.Name, g.Source.Descriptor().Version, build.CategoryDefault, g)
-	desc.Config += strings.Join([]string{g.Build, g.Host, g.Target, g.Languages}, "-")
 	desc.Config += strings.Join(g.ExtraConfigureArgs, "-")
 	return desc
 }
@@ -136,27 +133,19 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 	args := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
-	}
-	if len(g.Build) > 0 {
-		args = append(args, "--build="+g.Build)
-	}
-	if len(g.Host) > 0 {
-		args = append(args, "--host="+g.Host)
-	}
-	if len(g.Target) > 0 {
-		args = append(args, "--target="+g.Target)
-	}
-	args = append(args,
-		"--with-build-sysroot="+hostSysroot,
+		"--with-build-sysroot=" + hostSysroot,
 		"--with-gmp=/sysroot/usr",
 		"--with-mpfr=/sysroot/usr",
 		"--with-mpc=/sysroot/usr",
-		"--enable-languages="+g.Languages,
+		g.PlatformTriplets.BuildArg(),
+		g.PlatformTriplets.HostArg(),
+		g.PlatformTriplets.TargetArg(),
+		"--enable-languages=" + g.Languages,
 		// "--disable-bootstrap",
 		"--disable-multilib",
 		"--disable-nls",
 		"--disable-libsanitizer",
-	)
+	}
 	args = append(args, g.ExtraConfigureArgs...)
 
 	if cc, ok := g.BuildCC.(build.CCPkg); ok {
@@ -174,7 +163,7 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 
 // CC implements [build.CCPkg]
 func (g *GCCPkg) CC() string {
-	return g.Target + "-gcc"
+	return g.PlatformTriplets.Target + "-gcc"
 }
 
 var _ build.Pkg = (*GCCPkg)(nil)

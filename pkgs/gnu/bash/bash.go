@@ -3,9 +3,11 @@ package bash
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 const Version = "5.3"
@@ -27,13 +29,16 @@ type BashPkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg   `dep-type:"build" dep-name:"make"`
+	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+
+	PlatformTriplets   gnu.PlatformTriplets
+	ExtraConfigureArgs []string
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*BashPkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*BashPkg, error) {
 	source, err := sourceManager.Fetch("bash")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for bash: %w", err)
@@ -41,6 +46,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg BashPkg
 	pkg.Source = source
+	pkg.PlatformTriplets = triplets
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for bash: %w", err)
@@ -50,7 +56,9 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 // Descriptor implements [build.Pkg].
 func (b *BashPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("bash", b.Source.Descriptor().Version, build.CategoryDefault, b)
+	desc := build.Descriptor("bash", b.Source.Descriptor().Version, build.CategoryDefault, b)
+	desc.Config = strings.Join(b.ExtraConfigureArgs, " ")
+	return desc
 }
 
 // Evaluate implements [build.Pkg].
@@ -64,16 +72,23 @@ func (b *BashPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	cmds := []string{
+	cmdline := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
 		"--with-sysroot=/sysroot",
+		b.PlatformTriplets.BuildArg(),
+		b.PlatformTriplets.TargetArg(),
 		"--disable-nls",
 		"--without-bash-malloc",
-		"CC=" + b.CC.CC(),
 	}
 
-	if err := ctx.Run(cmds...); err != nil {
+	if cc, ok := b.CC.(build.CCPkg); ok {
+		cmdline = append(cmdline, "CC="+cc.CC())
+	}
+
+	cmdline = append(cmdline, b.ExtraConfigureArgs...)
+
+	if err := ctx.Run(cmdline...); err != nil {
 		return err
 	}
 	if err := ctx.Run("make"); err != nil {

@@ -23,8 +23,9 @@ type SQLitePkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
+	CC     build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	HostCC build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make   build.Pkg `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 type GLibCPkg struct {
@@ -38,17 +39,21 @@ type GLibCPkg struct {
 	// KernelHeaders provides the target kernel headers, mounted in sysroot.
 	KernelHeaders build.Pkg `dep-type:"sysroot" dep-name:"linux-headers"`
 
+	PlatformTriplets   gnu.PlatformTriplets
 	ExtraConfigureArgs []string
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*GLibCPkg, error) {
-	var pkg GLibCPkg
-	pkg.Name = "glibc"
-	src, err := sourceManager.Fetch("glibc")
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*GLibCPkg, error) {
+	source, err := sourceManager.Fetch("glibc")
 	if err != nil {
 		return nil, err
 	}
-	pkg.Source = src
+
+	var pkg GLibCPkg
+	pkg.Source = source
+	pkg.Name = "glibc"
+	pkg.PlatformTriplets = triplets
+
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, err
 	}
@@ -76,6 +81,9 @@ func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
 		"--with-headers=/sysroot/usr/include",
+		g.PlatformTriplets.BuildArg(),
+		g.PlatformTriplets.HostArg(),
+		g.PlatformTriplets.TargetArg(),
 	}
 	args = append(args, g.ExtraConfigureArgs...)
 	if cc, ok := g.CC.(build.CCPkg); ok {
