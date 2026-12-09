@@ -6,16 +6,12 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 const Version = "4.4.1"
 
 // https://ftp.gnu.org/gnu/make/make-4.4.1.tar.lz
-
-// configureArgs pins the C language version: make 4.4.1's bundled gnulib
-// declares `extern char *getenv ();`, which C23 interprets as taking no
-// arguments and therefore conflicts with the system prototype.
-var configureArgs = []string{"--prefix=/usr", "--with-sysroot=/sysroot", "CFLAGS=-std=gnu17"}
 
 // MakePkg builds GNU make.
 type MakePkg struct {
@@ -36,9 +32,11 @@ type MakePkg struct {
 	Make build.Pkg   `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+
+	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*MakePkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*MakePkg, error) {
 	source, err := sourceManager.Fetch("make")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for make: %w", err)
@@ -46,6 +44,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg MakePkg
 	pkg.Source = source
+	pkg.PlatformTriplets = triplets
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for make: %w", err)
@@ -69,9 +68,16 @@ func (p *MakePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
-	args = append(args, "CC="+p.CC.CC())
-	if err := ctx.Run(args...); err != nil {
+	cmdline := []string{
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--with-sysroot=/sysroot",
+		p.PlatformTriplets.BuildArg(),
+		p.PlatformTriplets.HostArg(),
+		"CFLAGS=-std=gnu17",
+		"CC=" + p.CC.CC(),
+	}
+	if err := ctx.Run(cmdline...); err != nil {
 		return err
 	}
 	if err := ctx.Run("make"); err != nil {

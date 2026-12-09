@@ -7,9 +7,8 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
-
-const Version = "3.15.2"
 
 // https://www.python.org/ftp/python/3.15.2/Python-3.15.2.tar.xz
 
@@ -46,13 +45,18 @@ type PythonPkg struct {
 	GDBM     build.Pkg `dep-type:"build" dep-name:"gdbm"`
 	OpenSSL  build.Pkg `dep-type:"build" dep-name:"openssl"`
 
-	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg   `dep-type:"build" dep-name:"make"`
+	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make build.Pkg `dep-type:"build" dep-name:"make"`
+
+	// Only required when cross build
+	HostPython build.Pkg `dep-type:"build,optional" dep-name:"python"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+
+	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*PythonPkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*PythonPkg, error) {
 	source, err := sourceManager.Fetch("Python")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for python: %w", err)
@@ -60,6 +64,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg PythonPkg
 	pkg.Source = source
+	pkg.PlatformTriplets = triplets
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for python: %w", err)
@@ -76,13 +81,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 // pure-Python implementation when no system library is installed. PGO is left
 // off because its training run needs AF_UNIX sockets, which the build sandbox
 // does not allow.
-var configureArgs = []string{
-	"--prefix=/usr",
-	"--with-sysroot=/sysroot",
-	"--with-ensurepip=install",
-	"--with-pkg-config=no",
-	"--without-system-libmpdec",
-}
+var configureArgs = []string{}
 
 // Descriptor implements [build.Pkg].
 func (p *PythonPkg) Descriptor() *build.PkgDesc {
@@ -109,9 +108,28 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 		return err
 	}
 
-	args := append([]string{filepath.Join(workSrc, "configure")}, configureArgs...)
-	args = append(args, "CC="+p.CC.CC())
-	if err := ctx.Run(args...); err != nil {
+	buildPython := "python3"
+	if py, ok := p.HostPython.(build.PythonPkg); ok {
+		buildPython = py.Python()
+	}
+
+	cmdline := []string{
+		filepath.Join(workSrc, "configure"),
+		"--prefix=/usr",
+		"--with-sysroot=/sysroot",
+		p.PlatformTriplets.BuildArg(),
+		p.PlatformTriplets.HostArg(),
+		"--with-ensurepip=install",
+		"--with-pkg-config=no",
+		"--without-system-libmpdec",
+		"--with-build-python=" + buildPython,
+	}
+
+	if cc, ok := p.CC.(build.CCPkg); ok {
+		cmdline = append(cmdline, "CC="+cc.CC())
+	}
+
+	if err := ctx.Run(cmdline...); err != nil {
 		return err
 	}
 	if err := ctx.Run("make"); err != nil {
@@ -120,4 +138,9 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
 }
 
-var _ build.Pkg = (*PythonPkg)(nil)
+func (p *PythonPkg) Python() string {
+	// TODO: Get the persise version from source?
+	return "python3"
+}
+
+var _ build.PythonPkg = (*PythonPkg)(nil)

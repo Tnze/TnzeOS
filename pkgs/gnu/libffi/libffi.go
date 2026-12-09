@@ -6,13 +6,12 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 const Version = "3.8.2"
 
 // https://github.com/libffi/libffi/releases/download/v3.8.2/libffi-3.8.2.tar.gz
-
-var configureArgs = []string{"--prefix=/usr", "--with-sysroot=/sysroot"}
 
 // LibFFIPkg builds libffi.
 type LibFFIPkg struct {
@@ -33,9 +32,11 @@ type LibFFIPkg struct {
 	Make build.Pkg   `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+
+	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*LibFFIPkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*LibFFIPkg, error) {
 	source, err := sourceManager.Fetch("libffi")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for libffi: %w", err)
@@ -43,6 +44,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg LibFFIPkg
 	pkg.Source = source
+	pkg.PlatformTriplets = triplets
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for libffi: %w", err)
@@ -66,9 +68,15 @@ func (p *LibFFIPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
-	args = append(args, "CC="+p.CC.CC())
-	if err := ctx.Run(args...); err != nil {
+	cmdline := []string{
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--with-sysroot=/sysroot",
+		p.PlatformTriplets.BuildArg(),
+		p.PlatformTriplets.HostArg(),
+		"CC=" + p.CC.CC(),
+	}
+	if err := ctx.Run(cmdline...); err != nil {
 		return err
 	}
 	if err := ctx.Run("make"); err != nil {

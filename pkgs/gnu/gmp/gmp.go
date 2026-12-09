@@ -28,8 +28,9 @@ type GMPPkg struct {
 
 	M4 build.Pkg `dep-type:"build" dep-name:"m4"`
 
-	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg   `dep-type:"build" dep-name:"make"`
+	CC     build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
+	HostCC build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make   build.Pkg   `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 
@@ -79,6 +80,7 @@ func (g *GMPPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	args = append(args, g.ExtraConfigureArgs...)
 	args = append(args, "CC="+g.CC.CC())
+	args = append(args, "CC_FOR_BUILD="+g.HostCC.CC())
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}

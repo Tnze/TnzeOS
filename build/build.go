@@ -30,6 +30,11 @@ type BinUtilsPkg interface {
 	Target() string
 }
 
+type PythonPkg interface {
+	Pkg
+	Python() string
+}
+
 // FullName returns the on-disk name of pkg's output, e.g.
 // "bash-5.3-<hash>". It is derived entirely from the package descriptor.
 func FullName(pkg Pkg) string {

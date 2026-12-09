@@ -28,8 +28,9 @@ type NcursesPkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg   `dep-type:"build" dep-name:"make"`
+	CC     build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
+	HostCC build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make   build.Pkg   `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 
@@ -74,8 +75,10 @@ func (p *NcursesPkg) Evaluate(ctx build.BuildContext) error {
 		"--with-sysroot=/sysroot",
 		p.PlatformTriplets.BuildArg(),
 		p.PlatformTriplets.HostArg(),
+		"--with-build-cc=" + p.HostCC.CC(),
 		"--with-shared",
 		"--disable-widec",
+		"--disable-stripping",
 		"CC=" + p.CC.CC(),
 	}
 	if err := ctx.Run(cmdline...); err != nil {

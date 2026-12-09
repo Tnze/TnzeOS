@@ -6,6 +6,7 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 const Version = "1.26"
@@ -33,9 +34,11 @@ type GDBMPkg struct {
 	Make build.Pkg   `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+
+	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*GDBMPkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*GDBMPkg, error) {
 	source, err := sourceManager.Fetch("gdbm")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for gdbm: %w", err)
@@ -43,6 +46,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg GDBMPkg
 	pkg.Source = source
+	pkg.PlatformTriplets = triplets
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gdbm: %w", err)
@@ -66,14 +70,16 @@ func (p *GDBMPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	cmds := []string{
+	cmdline := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
 		"--with-sysroot=/sysroot",
+		p.PlatformTriplets.BuildArg(),
+		p.PlatformTriplets.HostArg(),
 		"--enable-libgdbm-compat",
+		"CC=" + p.CC.CC(),
 	}
-	cmds = append(cmds, "CC="+p.CC.CC())
-	if err := ctx.Run(cmds...); err != nil {
+	if err := ctx.Run(cmdline...); err != nil {
 		return err
 	}
 	if err := ctx.Run("make"); err != nil {

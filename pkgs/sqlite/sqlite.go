@@ -6,6 +6,7 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 // SQLitePkg builds SQLite.
@@ -23,14 +24,16 @@ type SQLitePkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC     build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	HostCC build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make   build.Pkg `dep-type:"build" dep-name:"make"`
+	CC     build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
+	HostCC build.Pkg   `dep-type:"build" dep-name:"gcc|clang"`
+	Make   build.Pkg   `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+
+	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*SQLitePkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*SQLitePkg, error) {
 	source, err := sourceManager.Fetch("sqlite")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for sqlite: %w", err)
@@ -38,6 +41,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg SQLitePkg
 	pkg.Source = source
+	pkg.PlatformTriplets = triplets
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for sqlite: %w", err)
@@ -61,13 +65,16 @@ func (s *SQLitePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	if cc, ok := s.CC.(build.CCPkg); ok {
-		ctx.SetEnv("CC", cc.CC())
+	if cc, ok := s.HostCC.(build.CCPkg); ok {
+		ctx.SetEnv("HOSTCC", cc.CC())
 	}
 
 	cmdline := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
+		s.PlatformTriplets.BuildArg(),
+		s.PlatformTriplets.HostArg(),
+		"CC=" + s.CC.CC(),
 	}
 
 	if err := ctx.Run(cmdline...); err != nil {

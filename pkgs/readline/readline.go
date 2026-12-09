@@ -3,28 +3,15 @@ package readline
 import (
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 const Version = "8.3"
 
 // https://ftp.gnu.org/gnu/readline/readline-8.3.tar.gz
-
-// configureArgs are the flags for ./configure.
-//
-// --with-curses makes configure use the ncurses library it finds on the system.
-// --with-shared-termcap-library links libreadline.so itself against it; the
-// upstream default is to leave the termcap symbols undefined, but CPython only
-// links against -lreadline.
-var configureArgs = []string{
-	"--prefix=/usr",
-	"--with-sysroot=/sysroot",
-	"--with-curses",
-	"--with-shared-termcap-library",
-}
 
 // ReadlinePkg builds GNU readline.
 type ReadlinePkg struct {
@@ -41,16 +28,18 @@ type ReadlinePkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	// NCurses provides the termcap functions used by readline.
-	NCurses build.Pkg `dep-type:"build" dep-name:"ncurses"`
-
 	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
 	Make build.Pkg   `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+
+	// NCurses provides the termcap functions used by readline.
+	NCurses build.Pkg `dep-type:"runtime" dep-name:"ncurses"`
+
+	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*ReadlinePkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*ReadlinePkg, error) {
 	source, err := sourceManager.Fetch("readline")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for readline: %w", err)
@@ -58,6 +47,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg ReadlinePkg
 	pkg.Source = source
+	pkg.PlatformTriplets = triplets
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for readline: %w", err)
@@ -68,7 +58,6 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 // Descriptor implements [build.Pkg].
 func (r *ReadlinePkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor("readline", r.Source.Descriptor().Version, build.CategoryDefault, r)
-	desc.Config = strings.Join(configureArgs, " ")
 	return desc
 }
 
@@ -83,9 +72,18 @@ func (r *ReadlinePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
-	args = append(args, "CC="+r.CC.CC())
-	if err := ctx.Run(args...); err != nil {
+	cmdline := []string{
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--with-sysroot=/sysroot",
+		r.PlatformTriplets.BuildArg(),
+		r.PlatformTriplets.HostArg(),
+		"--with-curses",
+		"--with-shared-termcap-library",
+		"CC=" + r.CC.CC(),
+	}
+
+	if err := ctx.Run(cmdline...); err != nil {
 		return err
 	}
 	if err := ctx.Run("make"); err != nil {
