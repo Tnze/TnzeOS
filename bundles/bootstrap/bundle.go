@@ -14,6 +14,7 @@ import (
 	"github.com/Tnze/TnzeOS/build/source"
 	"github.com/Tnze/TnzeOS/pkgs/clzip"
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/bash"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/binutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/bison"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/coreutils"
@@ -194,11 +195,12 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.UtilLinux = utilLinuxPkg
 
 	// bash
-	// bashPkg, err := bash.FromSource(hostPkgs, &bundle, sourceManager, triplets)
-	// if err != nil {
-	// 	return nil, fmt.Errorf("failed to create bash pkg: %w", err)
-	// }
-	// bundle.Bash = bashPkg
+	bashPkg, err := bash.FromSource(hostPkgs, &bundle, sourceManager, triplets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create bash pkg: %w", err)
+	}
+	bashPkg.HostCC = hostCC
+	bundle.Bash = bashPkg
 
 	// gawk
 	gawkPkg, err := gawk.FromSource(hostPkgs, &bundle, sourceManager, triplets)
