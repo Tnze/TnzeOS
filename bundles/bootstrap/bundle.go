@@ -12,6 +12,7 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/bzip2"
 	"github.com/Tnze/TnzeOS/pkgs/clzip"
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/bash"
@@ -336,11 +337,11 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.SQLite = sqlitePkg
 
 	// bzip2
-	// bzip2Pkg, err := bzip2.FromSource(hostPkgs, &bundle, sourceManager)
-	// if err != nil {
-	// 	return nil, fmt.Errorf("failed to create bzip2 pkg: %w", err)
-	// }
-	// bundle.BZip2 = bzip2Pkg
+	bzip2Pkg, err := bzip2.FromSource(hostPkgs, &bundle, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create bzip2 pkg: %w", err)
+	}
+	bundle.BZip2 = bzip2Pkg
 
 	// gdbm
 	gdbmPkg, err := gdbm.FromSource(hostPkgs, &bundle, sourceManager, triplets)

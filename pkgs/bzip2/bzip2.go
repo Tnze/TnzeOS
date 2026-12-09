@@ -84,12 +84,9 @@ func (b *Bzip2Pkg) Evaluate(ctx build.BuildContext) error {
 	if err := ctx.Run(append([]string{"make", "-C", workSrc, "-f", "Makefile-libbz2_so"}, makeArgs...)...); err != nil {
 		return err
 	}
-	if err := ctx.Run(append([]string{"make", "-C", workSrc}, makeArgs...)...); err != nil {
-		return err
-	}
 
 	// bzip2 only supports PREFIX, not DESTDIR.
-	if err := ctx.Run("make", "-C", workSrc, "install", "PREFIX="+filepath.Join(ctx.Output(), "usr")); err != nil {
+	if err := ctx.Run(append([]string{"make", "-C", workSrc, "install", "PREFIX=" + filepath.Join(ctx.Output(), "usr")}, makeArgs...)...); err != nil {
 		return err
 	}
 
