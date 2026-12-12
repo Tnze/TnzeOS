@@ -115,7 +115,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failed to create rsync pkg: %w", err)
 	}
 
-	hostCC := NewCCPkg(prebuilts.GCC, "x86_64-pc-linux-gnu-gcc")
+	hostCC := NewCCPkg(prebuilts.GCC, gnu.TargetTriplet(runtime.GOARCH)+"-gcc")
 
 	var bundle Bundle
 

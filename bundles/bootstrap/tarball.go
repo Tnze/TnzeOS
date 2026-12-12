@@ -28,7 +28,7 @@ type TarballPkg struct {
 
 	GZip build.Pkg `dep-type:"build" dep-name:"gzip"`
 	XZ   build.Pkg `dep-type:"build" dep-name:"xz"`
-	LZip build.Pkg `dep-type:"build" dep-name:"clzip"`
+	LZip build.Pkg `dep-type:"build" dep-name:"clzip|lzip"`
 	ZSTD build.Pkg `dep-type:"build" dep-name:"zstd"`
 }
 
