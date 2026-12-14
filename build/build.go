@@ -28,6 +28,10 @@ type CCPkg interface {
 type BinUtilsPkg interface {
 	Pkg
 	Target() string
+	// ToolPrefix returns the prefix of the binutils tools as they are
+	// installed. It is the target triplet plus "-" for a cross toolchain and
+	// empty for a native one.
+	ToolPrefix() string
 }
 
 type PythonPkg interface {
@@ -138,12 +142,14 @@ type PkgDesc struct {
 	Version  string
 	Category PkgCategory
 
-	// Config distinguishes packages with the same name and version but a
-	// different build configuration, such as the target triplet or the kernel
-	// arch. It contributes to Hash, so packages with different Config are
-	// different packages. It is empty when the output does not depend on such
-	// settings.
-	Config string
+	// ExtraConfig captures build configuration that affects the output but is
+	// not part of the dependency graph, such as configure flags, the target
+	// triplet or the kernel arch. [Descriptor] fills it automatically by
+	// reflecting the package's basic-typed fields; packages that build their
+	// configuration from package-level constants can write to it manually with
+	// [HashString]. It contributes to [PkgDesc.Hash], so packages with
+	// different ExtraConfig are different packages.
+	ExtraConfig hash.Hash
 
 	BuildDeps   []Pkg
 	RuntimeDeps []Pkg
@@ -196,11 +202,11 @@ func OutputPath(pkg Pkg) string {
 // must be part of the descriptor, so two packages with the same hash are
 // interchangeable.
 func (p *PkgDesc) Hash(h hash.Hash) {
-	hashString(h, p.Name)
-	hashString(h, p.Version)
+	HashString(h, p.Name)
+	HashString(h, p.Version)
 	binary.Write(h, binary.BigEndian, p.Category)
-	if p.Config != "" {
-		hashString(h, p.Config)
+	if p.ExtraConfig != nil {
+		h.Write(p.ExtraConfig.Sum(nil))
 	}
 	for dep := range p.Dependencies() {
 		if dep == nil {
@@ -210,7 +216,11 @@ func (p *PkgDesc) Hash(h hash.Hash) {
 	}
 }
 
-func hashString(h hash.Hash, str string) {
+// HashString writes str into h with a length prefix, using the same encoding
+// as the values [Descriptor] reflects into [PkgDesc.ExtraConfig]. Packages use
+// it to add configuration that is not a struct field, such as package-level
+// configure flags.
+func HashString(h hash.Hash, str string) {
 	binary.Write(h, binary.BigEndian, len(str))
 	h.Write([]byte(str))
 }

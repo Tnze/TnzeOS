@@ -3,7 +3,6 @@ package bash
 import (
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
@@ -56,10 +55,11 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 }
 
 // Descriptor implements [build.Pkg].
+//
+// PlatformTriplets and ExtraConfigureArgs are untagged fields, so
+// [build.Descriptor] hashes them into the package identity automatically.
 func (b *BashPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor("bash", b.Source.Descriptor().Version, build.CategoryDefault, b)
-	desc.Config = strings.Join(b.ExtraConfigureArgs, " ")
-	return desc
+	return build.Descriptor("bash", b.Source.Descriptor().Version, build.CategoryDefault, b)
 }
 
 // Evaluate implements [build.Pkg].

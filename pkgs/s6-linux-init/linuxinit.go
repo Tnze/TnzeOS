@@ -58,10 +58,9 @@ func (p *S6LinuxInitPkg) Descriptor() *build.PkgDesc {
 		name = "s6-linux-init"
 	}
 	desc := build.Descriptor(name, p.Source.Version, build.CategoryDefault, p)
-	desc.Config = autoconf.Config(configureArgs, nil)
-	if p.Target != "" {
-		desc.Config += "\x00" + p.Target
-	}
+	// Target and Name are struct fields and are hashed automatically; only the
+	// package-level configure flags need to be written by hand.
+	autoconf.Config(desc.ExtraConfig, configureArgs, nil)
 	return desc
 }
 

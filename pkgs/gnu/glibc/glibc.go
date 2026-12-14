@@ -3,7 +3,6 @@ package glibc
 import (
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
@@ -61,10 +60,11 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 }
 
 // Descriptor implements [build.Pkg].
+//
+// PlatformTriplets and ExtraConfigureArgs are untagged fields, so
+// [build.Descriptor] hashes them into the package identity automatically.
 func (g *GLibCPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor(g.Name, g.Source.Descriptor().Version, build.CategoryDefault, g)
-	desc.Config = strings.Join(g.ExtraConfigureArgs, "-")
-	return desc
+	return build.Descriptor(g.Name, g.Source.Descriptor().Version, build.CategoryDefault, g)
 }
 
 // Evaluate implements [build.Pkg].

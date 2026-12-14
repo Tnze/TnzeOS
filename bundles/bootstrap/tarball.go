@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"crypto/sha3"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -34,15 +35,18 @@ type TarballPkg struct {
 
 // Descriptor implements [build.Pkg].
 func (t *TarballPkg) Descriptor() *build.PkgDesc {
-	return &build.PkgDesc{
+	desc := &build.PkgDesc{
 		Name:      "bootstrap",
 		Version:   "1.0.0",
 		Category:  build.CategoryDefault,
 		BuildDeps: []build.Pkg{t.Tar, t.GZip, t.XZ, t.ZSTD, t.Bash},
 		InputDeps: slices.Collect(t.bundle.AllPkgs()),
-
-		Config: t.ext,
 	}
+	// The descriptor is built by hand, so the compression extension is not
+	// picked up by reflection; hash it into ExtraConfig manually.
+	desc.ExtraConfig = sha3.New256()
+	build.HashString(desc.ExtraConfig, t.ext)
+	return desc
 }
 
 // Evaluate implements [build.Pkg].

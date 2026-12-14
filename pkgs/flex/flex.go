@@ -21,7 +21,7 @@ type FlexPkg struct {
 // Descriptor implements [build.Pkg].
 func (p *FlexPkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor("flex", p.Source.Version, build.CategoryDefault, p)
-	desc.Config = autoconf.Config(configureArgs, nil)
+	autoconf.Config(desc.ExtraConfig, configureArgs, nil)
 	return desc
 }
 

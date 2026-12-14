@@ -59,10 +59,10 @@ func (p *SkalibsPkg) Descriptor() *build.PkgDesc {
 		name = "skalibs"
 	}
 	desc := build.Descriptor(name, p.Source.Version, build.CategoryDefault, p)
-	desc.Config = autoconf.Config(p.args(), nil)
-	if p.Target != "" {
-		desc.Config += "\x00" + p.Target
-	}
+	// Target is a struct field and is hashed automatically; p.args() adds the
+	// cross sysdeps selected by Target, which the reflection cannot see, so
+	// the resolved arguments are hashed by hand.
+	autoconf.Config(desc.ExtraConfig, p.args(), nil)
 	return desc
 }
 

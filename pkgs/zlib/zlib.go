@@ -74,7 +74,7 @@ func (z *ZlibPkg) Evaluate(ctx build.BuildContext) error {
 
 	ctx.SetEnv("CC", z.CC.CC())
 	ctx.SetEnv("CFLAGS", "--sysroot=/sysroot")
-	ctx.SetEnv("AR", z.BinUtils.Target()+"-ar")
+	ctx.SetEnv("AR", z.BinUtils.ToolPrefix()+"ar")
 
 	cmdline := []string{
 		filepath.Join(src, "configure"),

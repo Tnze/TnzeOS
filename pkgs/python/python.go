@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
@@ -75,7 +74,9 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// configureArgs are the flags for ./configure. They are part of the package
+// configureArgs are the flags for ./configure that come from package-level
+// constants (as opposed to ExtraConfigureArgs, which is a struct field and is
+// hashed automatically by [build.Descriptor]). They are part of the package
 // descriptor, so changing them rebuilds the interpreter.
 //
 // pkg-config is not part of the prebuilt set, so configure detects the optional
@@ -84,12 +85,23 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 // pure-Python implementation when no system library is installed. PGO is left
 // off because its training run needs AF_UNIX sockets, which the build sandbox
 // does not allow.
-var configureArgs = []string{}
+var configureArgs = []string{
+	"--prefix=/usr",
+	"--with-ensurepip=install",
+	"--with-pkg-config=no",
+	"--without-system-libmpdec",
+}
 
 // Descriptor implements [build.Pkg].
+//
+// PlatformTriplets and ExtraConfigureArgs are untagged struct fields, so
+// [build.Descriptor] hashes them into the package identity automatically. The
+// package-level configureArgs are added manually because they are not fields.
 func (p *PythonPkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor("python", p.Source.Descriptor().Version, build.CategoryDefault, p)
-	desc.Config = strings.Join(configureArgs, " ")
+	for _, arg := range configureArgs {
+		build.HashString(desc.ExtraConfig, arg)
+	}
 	return desc
 }
 

@@ -27,7 +27,7 @@ type BcPkg struct {
 // Descriptor implements [build.Pkg].
 func (p *BcPkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor("bc", p.Source.Version, build.CategoryDefault, p)
-	desc.Config = autoconf.Config(configureArgs, makeArgs)
+	autoconf.Config(desc.ExtraConfig, configureArgs, makeArgs)
 	return desc
 }
 

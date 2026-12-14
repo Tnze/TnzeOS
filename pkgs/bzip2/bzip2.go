@@ -69,7 +69,7 @@ func (b *Bzip2Pkg) Evaluate(ctx build.BuildContext) error {
 	// overrides are the only way to use the cross toolchain.
 	makeArgs := []string{
 		"CC=" + b.CC.CC() + " --sysroot=/sysroot",
-		"AR=" + b.BinUtils.Target() + "-ar",
+		"AR=" + b.BinUtils.ToolPrefix() + "ar",
 	}
 
 	// The Makefile writes its object files next to the sources, which are

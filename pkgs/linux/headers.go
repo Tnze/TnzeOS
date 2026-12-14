@@ -48,7 +48,9 @@ func FromSource(hostPkgs build.PkgProvider, sourceManager *source.SourceManager)
 // Descriptor implements [build.Pkg].
 func (h *HeaderPkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor("linux-headers", h.Source.Descriptor().Version, build.CategoryDefault, h)
-	desc.Config = ArchName(h.Arch)
+	// The reflection hashes the raw Arch field, but the build uses ArchName,
+	// which defaults an empty arch to the host's. Hash the effective name too.
+	build.HashString(desc.ExtraConfig, ArchName(h.Arch))
 	return desc
 }
 

@@ -143,6 +143,11 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create cross binutils: %w", err)
 	}
+	if hostCrossBinUtilsPkg.Target() != hostCrossBinUtilsPkg.PlatformTriplets.Host {
+		// Only a cross toolchain installs its tools with the target triplet
+		// prefix; when host == target the tools are installed unprefixed.
+		hostCrossBinUtilsPkg.ProgramPrefix = hostCrossBinUtilsPkg.Target() + "-"
+	}
 
 	// cross gcc
 	hostCrossGCCPkg, err := crossGCC(prebuilts, hostCrossBinUtilsPkg, linuxHeadersPkg, sourceManager, crossToolsTriplets, triplets)
@@ -180,6 +185,11 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failed to create binutils pkg: %w", err)
 	}
 	binutilsPkg.HostCC = hostCC
+	if binutilsPkg.Target() != binutilsPkg.PlatformTriplets.Host {
+		// The tools of a cross toolchain are installed with the target
+		// triplet prefix; a native toolchain installs them unprefixed.
+		binutilsPkg.ProgramPrefix = binutilsPkg.Target() + "-"
+	}
 	bundle.BinUtils = binutilsPkg
 
 	// coreutils

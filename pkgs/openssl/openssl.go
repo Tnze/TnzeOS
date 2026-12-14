@@ -53,7 +53,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		return nil, fmt.Errorf("failed to fill dependencies for openssl: %w", err)
 	}
 
-	pkg.CrossCompilePrefix = pkg.BinUtils.Target() + "-"
+	pkg.CrossCompilePrefix = pkg.BinUtils.ToolPrefix()
 
 	return &pkg, nil
 }

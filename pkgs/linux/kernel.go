@@ -61,15 +61,19 @@ func (k *KernelPkg) Descriptor() *build.PkgDesc {
 		name = "linux"
 	}
 	desc := build.Descriptor(name, k.Source.Descriptor().Version, build.CategoryDefault, k)
-	desc.Config = strings.Join([]string{
+	// The reflection hashes the raw fields, but the output depends on the
+	// resolved values, which apply defaults per arch. Hash the effective ones
+	// so that a package with the same effective configuration has the same
+	// identity.
+	for _, s := range []string{
 		k.arch(),
 		k.Target,
 		k.defconfig(),
 		k.image(),
 		k.imagePath(),
-		strings.Join(k.MakeArgs, " "),
-		fmt.Sprint(k.NoModules),
-	}, "\x00")
+	} {
+		build.HashString(desc.ExtraConfig, s)
+	}
 	return desc
 }
 

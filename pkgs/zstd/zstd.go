@@ -65,7 +65,7 @@ func (z *ZstdPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	ctx.SetEnv("CC", z.CC.CC())
-	ctx.SetEnv("AR", z.BinUtils.Target()+"-ar")
+	ctx.SetEnv("AR", z.BinUtils.ToolPrefix()+"ar")
 
 	// The Makefile writes its object files next to the sources, which are
 	// mounted read-only, so build from a writable copy.

@@ -1,11 +1,18 @@
 package s6linuxinit
 
 import (
-	"strings"
+	"crypto/sha3"
 	"testing"
 
+	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
+
+func hashDesc(desc *build.PkgDesc) string {
+	h := sha3.New256()
+	desc.Hash(h)
+	return string(h.Sum(nil))
+}
 
 func TestDescriptor(t *testing.T) {
 	p := &S6LinuxInitPkg{
@@ -22,7 +29,19 @@ func TestDescriptor(t *testing.T) {
 	if desc.Version != Version {
 		t.Fatalf("version = %q, want %q", desc.Version, Version)
 	}
-	if !strings.Contains(desc.Config, "--with-sysdeps=/sysroot/usr/lib/skalibs/sysdeps") {
-		t.Fatalf("config does not contain the skalibs sysdeps path: %q", desc.Config)
+	if desc.ExtraConfig == nil {
+		t.Fatal("ExtraConfig is nil")
+	}
+	// The hash must be stable and must change with the target.
+	nativeHash := hashDesc(desc)
+	if nativeHash != hashDesc(p.Descriptor()) {
+		t.Error("descriptor hash is not stable")
+	}
+	cross := &S6LinuxInitPkg{
+		Source: p.Source,
+		Target: "aarch64-linux-gnu",
+	}
+	if hashDesc(cross.Descriptor()) == nativeHash {
+		t.Error("cross build has the same hash as native build")
 	}
 }

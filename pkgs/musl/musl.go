@@ -59,13 +59,13 @@ func (p *MuslPkg) Descriptor() *build.PkgDesc {
 		name = "musl"
 	}
 	desc := build.Descriptor(name, p.Source.Version, build.CategoryDefault, p)
-	desc.Config = autoconf.Config([]string{
+	// Target and Name are struct fields and are hashed automatically; the
+	// configure flags are built from the resolved prefix/syslibdir, whose
+	// defaults are not visible to the reflection, so they are hashed by hand.
+	autoconf.Config(desc.ExtraConfig, []string{
 		"--prefix=" + p.prefix(),
 		"--syslibdir=" + p.syslibdir(),
 	}, nil)
-	if p.Target != "" {
-		desc.Config += "\x00" + p.Target
-	}
 	return desc
 }
 
