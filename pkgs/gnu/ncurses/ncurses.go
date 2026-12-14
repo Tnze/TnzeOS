@@ -24,6 +24,9 @@ type NcursesPkg struct {
 	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
 	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
 
+	// Need "tic"
+	HostNcurses build.Pkg `dep-type:"build" dep-name:"ncurses"`
+
 	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`

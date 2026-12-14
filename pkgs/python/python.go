@@ -2,6 +2,7 @@ package python
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -33,27 +34,29 @@ type PythonPkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	// Optional extension modules and the libraries they need.
-	ZLib     build.Pkg `dep-type:"build" dep-name:"zlib"`
-	XZ       build.Pkg `dep-type:"build" dep-name:"xz"`
-	LibFFI   build.Pkg `dep-type:"build" dep-name:"libffi"`
-	NCurses  build.Pkg `dep-type:"build" dep-name:"ncurses"`
-	Readline build.Pkg `dep-type:"build" dep-name:"readline"`
-	SQLite   build.Pkg `dep-type:"build" dep-name:"sqlite"`
-	BZip2    build.Pkg `dep-type:"build" dep-name:"bzip2"`
-	Zstd     build.Pkg `dep-type:"build" dep-name:"zstd"`
-	GDBM     build.Pkg `dep-type:"build" dep-name:"gdbm"`
-	OpenSSL  build.Pkg `dep-type:"build" dep-name:"openssl"`
+	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 
-	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
+	// Optional extension modules and the libraries they need.
+	ZLib     build.Pkg `dep-type:"runtime" dep-name:"zlib"`
+	XZ       build.Pkg `dep-type:"runtime" dep-name:"xz"`
+	LibFFI   build.Pkg `dep-type:"runtime" dep-name:"libffi"`
+	NCurses  build.Pkg `dep-type:"runtime" dep-name:"ncurses"`
+	Readline build.Pkg `dep-type:"runtime" dep-name:"readline"`
+	SQLite   build.Pkg `dep-type:"runtime" dep-name:"sqlite"`
+	BZip2    build.Pkg `dep-type:"runtime" dep-name:"bzip2"`
+	Zstd     build.Pkg `dep-type:"runtime" dep-name:"zstd"`
+	GDBM     build.Pkg `dep-type:"runtime" dep-name:"gdbm"`
+	OpenSSL  build.Pkg `dep-type:"runtime" dep-name:"openssl"`
+
+	CC     build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	HostCC build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make   build.Pkg `dep-type:"build" dep-name:"make"`
 
 	// Only required when cross build
 	HostPython build.Pkg `dep-type:"build,optional" dep-name:"python"`
 
-	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
-
-	PlatformTriplets gnu.PlatformTriplets
+	PlatformTriplets   gnu.PlatformTriplets
+	ExtraConfigureArgs []string
 }
 
 func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*PythonPkg, error) {
@@ -97,9 +100,35 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 		return err
 	}
 
+	// config.site
+	configSite, err := os.CreateTemp(os.TempDir(), "config.site-*")
+	if err != nil {
+		return fmt.Errorf("failed to create tmp file for config.site: %w", err)
+	}
+	defer os.Remove(configSite.Name())
+
+	_, err = configSite.WriteString(
+		`ac_cv_buggy_getaddrinfo=no
+ac_cv_file__dev_ptmx=yes
+ac_cv_file__dev_ptc=no`)
+	if err != nil {
+		return fmt.Errorf("failed to write config.site: %w", err)
+	}
+
+	if err := configSite.Close(); err != nil {
+		return fmt.Errorf("failed to close tmp file: %w", err)
+	}
+
+	config, err := ctx.Input(configSite.Name())
+	if err != nil {
+		return err
+	}
+
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+
+	ctx.SetEnv("CONFIG_SITE", config)
 
 	// The build may write files next to the Python sources, which are mounted
 	// read-only, so build from a writable copy of the tree.
@@ -116,14 +145,17 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 	cmdline := []string{
 		filepath.Join(workSrc, "configure"),
 		"--prefix=/usr",
-		"--with-sysroot=/sysroot",
 		p.PlatformTriplets.BuildArg(),
 		p.PlatformTriplets.HostArg(),
 		"--with-ensurepip=install",
 		"--with-pkg-config=no",
 		"--without-system-libmpdec",
 		"--with-build-python=" + buildPython,
+		// "cross_compiling=yes",
+		"CFLAGS=--sysroot=/sysroot",
 	}
+
+	cmdline = append(cmdline, p.ExtraConfigureArgs...)
 
 	if cc, ok := p.CC.(build.CCPkg); ok {
 		cmdline = append(cmdline, "CC="+cc.CC())

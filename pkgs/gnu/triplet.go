@@ -45,5 +45,11 @@ func gnuArch(arch string) string {
 
 // TargetTriplet returns the GNU triplet of a glibc host for arch.
 func TargetTriplet(arch string) string {
-	return gnuArch(arch) + "-linux-gnu"
+	var vendor string
+	if gnuArch(arch) == "x86_64" {
+		vendor = "pc"
+	} else {
+		vendor = "unknown"
+	}
+	return gnuArch(arch) + "-" + vendor + "-linux-gnu"
 }

@@ -30,6 +30,7 @@ import (
 	gnumake "github.com/Tnze/TnzeOS/pkgs/gnu/make"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/mpc"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/mpfr"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/ncurses"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/sed"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/tar"
 	utillinux "github.com/Tnze/TnzeOS/pkgs/gnu/util-linux"
@@ -37,6 +38,8 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/openssl"
 	"github.com/Tnze/TnzeOS/pkgs/perl"
 	"github.com/Tnze/TnzeOS/pkgs/prebuilt"
+	"github.com/Tnze/TnzeOS/pkgs/python"
+	"github.com/Tnze/TnzeOS/pkgs/readline"
 	"github.com/Tnze/TnzeOS/pkgs/rsync"
 	"github.com/Tnze/TnzeOS/pkgs/sqlite"
 	"github.com/Tnze/TnzeOS/pkgs/xz"
@@ -316,19 +319,19 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.LibFFI = libffiPkg
 
 	// ncurses
-	// ncursesPkg, err := ncurses.FromSource(hostPkgs, &bundle, sourceManager, triplets)
-	// if err != nil {
-	// 	return nil, fmt.Errorf("failed to create ncurses pkg: %w", err)
-	// }
-	// ncursesPkg.HostCC = hostCC
-	// bundle.NCurses = ncursesPkg
+	ncursesPkg, err := ncurses.FromSource(hostPkgs, &bundle, sourceManager, triplets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create ncurses pkg: %w", err)
+	}
+	ncursesPkg.HostCC = hostCC
+	bundle.NCurses = ncursesPkg
 
 	// readline
-	// readlinePkg, err := readline.FromSource(hostPkgs, &bundle, sourceManager, triplets)
-	// if err != nil {
-	// 	return nil, fmt.Errorf("failed to create readline pkg: %w", err)
-	// }
-	// bundle.Readline = readlinePkg
+	readlinePkg, err := readline.FromSource(hostPkgs, &bundle, sourceManager, triplets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create readline pkg: %w", err)
+	}
+	bundle.Readline = readlinePkg
 
 	// sqlite
 	sqlitePkg, err := sqlite.FromSource(hostPkgs, &bundle, sourceManager, triplets)
@@ -367,26 +370,32 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	}
 	bundle.OpenSSL = opensslPkg
 
-	// // host python
-	// hostPythonPkg, err := python.FromSource(prebuilts, &bundle, sourceManager, crossToolsTriplets)
-	// if err != nil {
-	// 	return nil, fmt.Errorf("failed to create host python pkg: %w", err)
-	// }
+	// host python
+	hostPythonPkg, err := python.FromSource(prebuilts, &bundle, sourceManager, crossToolsTriplets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create host python pkg: %w", err)
+	}
 
-	// // python
-	// pythonPkg, err := python.FromSource(
-	// 	build.MultiProvider{
-	// 		build.SimpleProvider{hostPythonPkg},
-	// 		hostPkgs,
-	// 	},
-	// 	&bundle,
-	// 	sourceManager,
-	// 	triplets,
-	// )
-	// if err != nil {
-	// 	return nil, fmt.Errorf("failed to create python pkg: %w", err)
-	// }
-	// bundle.Python = pythonPkg
+	// python
+	pythonPkg, err := python.FromSource(
+		build.MultiProvider{
+			build.SimpleProvider{hostPythonPkg},
+			hostPkgs,
+		},
+		&bundle,
+		sourceManager,
+		triplets,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create python pkg: %w", err)
+	}
+	pythonPkg.HostCC = hostCC
+	pythonPkg.ExtraConfigureArgs = []string{
+		"--disable-ipv6",
+		"ac_cv_file__dev_ptmx=yes",
+		"ac_cv_file__dev_ptc=yes",
+	}
+	bundle.Python = pythonPkg
 
 	// gcc
 	// gccPkg, err := gcc.FromSource(hostPkgs, &bundle, &bundle, sourceManager, triplets)

@@ -37,7 +37,7 @@ func main() {
 	w := os.Stderr
 	logLevel := slog.LevelInfo
 	if *debug {
-		slog.SetLogLoggerLevel(slog.LevelDebug)
+		logLevel = slog.LevelDebug
 	}
 	slog.SetDefault(slog.New(
 		tint.NewTextHandler(w, &tint.Options{

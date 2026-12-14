@@ -21,12 +21,12 @@ type MyPackage struct {
 
 ## Source tarballs
 
-Packages that build from an upstream tarball embed a `*source.SourcePkg` as an
-`input` dependency:
+Packages that build from an upstream tarball embed a `build.Pkg` as an `input`
+dependency, usually a `*source.SourcePkg` obtained from a `source.SourceManager`:
 
 ```go
 type MyPackage struct {
-	Source *source.SourcePkg `dep-type:"input"`
+	Source build.Pkg `dep-type:"input"`
 
 	Shell     build.Pkg `dep-type:"build" dep-name:"bash|sh"`
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
@@ -35,12 +35,13 @@ type MyPackage struct {
 }
 ```
 
-`source.SourcePkg` downloads/extracts the tarball and exposes the tree through
-`BuildContext.Input`. The package then runs its own build commands, for example:
+`source.SourceManager.Fetch(name)` finds `${TARGET}/dl/<name>-<version>.tar.*`,
+computes its hash and returns a `*source.SourcePkg` (category `src`). The
+package then runs its own build commands, for example:
 
 ```go
 func (p *MyPackage) Evaluate(ctx build.BuildContext) error {
-	src, err := p.Source.Input(ctx)
+	src, err := ctx.Input(build.OutputPath(p.Source))
 	if err != nil {
 		return err
 	}
@@ -71,20 +72,21 @@ cross-compiling a package -- all of them matter at once:
 
 Each dependency declares one or more roles with a `dep-type` tag:
 
-| Role      | Mounted where              | Meaning |
-|-----------|----------------------------|---------|
-| `build`   | `/`                        | Host tool used while building. |
-| `runtime` | `/sysroot`                 | Target package installed in the final system. It is also visible while building, because a runtime dependency is normally needed for linking too. |
-| `sysroot` | `/sysroot`                 | Build-only target package. Not installed in the final system. |
-| `input`   | not mounted automatically  | Built first, then exposed explicitly with `BuildContext.Input`. Source tarballs and packages packed into an archive use this role. |
+| Role       | Mounted where               | Meaning |
+|------------|-----------------------------|---------|
+| `build`    | `/`                         | Host tool used while building. |
+| `runtime`  | `/sysroot`                  | Target package installed in the final system. It is also visible while building, because a runtime dependency is normally needed for linking too. |
+| `sysroot`  | `/sysroot`                  | Build-only target package. Not installed in the final system. |
+| `input`    | not mounted automatically   | Built first, then exposed explicitly with `BuildContext.Input`. Source tarballs and packages packed into an archive use this role. |
+| `optional` | (modifier)                  | A missing provider is not an error; the field stays `nil`. |
 
 A field may have several roles, e.g. `dep-type:"sysroot,runtime"`. The
-`dep-name` tag lets `build.Fill` resolve a field by package name; several
-alternatives can be listed with `|`.
+`dep-name` tag lets `build.FillDeps` resolve a field by package name; the tag
+value is a regular expression, so several alternatives can be listed with `|`.
 
 ```go
 type MyPackage struct {
-	Source    *source.SourcePkg `dep-type:"input"`
+	Source    build.Pkg `dep-type:"input"`
 
 	CC        build.Pkg `dep-type:"build" dep-name:"gcc|cc"`
 	Make      build.Pkg `dep-type:"build" dep-name:"make"`
@@ -96,9 +98,12 @@ type MyPackage struct {
 ```
 
 `build.Descriptor` reflects over these tags and produces a `PkgDesc`.
-`build.Fill` resolves the `dep-name` tags against one or more providers. A
-provider is a struct whose fields hold packages; `bundles/common` uses this to
-fill its package list from a prebuilt host toolchain.
+`build.FillDeps(hostPkgs, targetPkgs, pkg)` resolves the `dep-name` tags:
+`build` dependencies against the host provider and `runtime`/`sysroot`
+dependencies against the target provider. A provider is anything implementing
+`build.PkgProvider` (`AllPkgs() iter.Seq[Pkg]`); `build.SimpleProvider` adapts
+a package list and `build.MultiProvider` merges providers. A bundle such as
+`bundles/bootstrap.Bundle` doubles as both host and target provider.
 
 The `PkgDesc` is the identity of a package. Its name, version, category,
 configuration and full dependency tree are hashed, so two packages with the
@@ -130,48 +135,24 @@ type Pkg interface {
 
 `Evaluate` runs inside the build sandbox. It reads dependencies through
 `BuildContext.Input`, writes its result to `BuildContext.Output`, and runs
-commands with `BuildContext.Run`.
+commands with `BuildContext.Run`. See
+[docs/building-enviroment.md](docs/building-enviroment.md) for the sandbox
+layout.
 
-## Bundling overlay layers
+## Bundles
 
 The bwrap executor mounts one overlay layer per dependency. A package with a
-large dependency tree (for example systemd) can exceed the kernel's limit on
+large dependency tree (for example Python) can exceed the kernel's limit on
 the number of overlay layers.
 
-`build/bundle.Bundle` solves this by materializing several packages into one
-output directory. The executor still sees a single ordinary package, so it
-needs no special handling:
+A bundle is an ordinary `build.Pkg` whose struct fields hold the other
+packages and implement `build.PkgProvider`. The executor sees each member as
+an individual package and mounts them as usual, but `build.FillDeps` can
+resolve `dep-name` tags against the whole bundle at once, so consumers only
+need a few fields instead of listing every tool in the tree.
 
-```go
-overlay := &bundle.Bundle{
-	Name:     "systemd-overlay",
-	Version:  "1",
-	Packages: []build.Pkg{systemd, glibc, libcap, /* ... */},
-}
-if err := build.Fill(overlay, providers...); err != nil {
-	// CoreUtils is filled from the providers.
-	return err
-}
-```
-
-The bundle copies every member and its runtime closure into one tree, in the
-order given, so a later member overrides files from an earlier one just as a
-higher overlay layer would. This is deliberately manual: only bundle packages
-where the layer count is a real problem, because a bundle hides its members
-from consumers and makes rebuilds coarser.
-
-The predefined bundles live in `./bundles` as ordinary library packages; the
-executables that run them live in `./cmd`. `bundles/common` defines the
-prebuilt host package set and the `base` bundle, which merges the basic build
-tools into one layer. Packages depend on it with:
-
-```go
-Base build.Pkg `dep-type:"build" dep-name:"base"`
-```
-
-`bundles/common` also defines the native `base`/`sysroot` pair. A target
-environment is a `bundles/base.Base`, which pairs a host bundle (compiler and
-build tools, mounted at `/`) with a sysroot bundle (target libc and headers,
-mounted at `/sysroot`). The `Base` implements `build.Provider`, so packages
-only declare `base` and `sysroot`; the libc and architecture are chosen by the
-version, not by the package. See [docs/bootstrap.md](docs/bootstrap.md).
+The bootstrap bundle (`bundles/bootstrap.Bundle`) plays both roles:
+`FromPrebuilts` fills it from an existing `${TARGET}/prebuilts` directory
+(producing `*prebuilt.PrebuiltPkg` placeholders), and `FromSource` fills it
+with source packages that rebuild the same set. See
+[docs/bootstrap.md](docs/bootstrap.md).

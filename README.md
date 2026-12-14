@@ -7,33 +7,24 @@ TnzeOS 是一个嵌入式 Linux 系统解决方案。借鉴 Nix 的声明式配�
 目前可用的是 bootstrap 流程，它使用已有的 prebuilt host 工具从源码重建同一套工具，并打包成新的 prebuilt 归档：
 
 ```sh
-# 先准备 ${TARGET}/prebuilts 下的初始 prebuilt 集合
+# 先准备 ${TARGET}/prebuilts 下的初始 prebuilt 集合，并把源码 tarball 放入 ${TARGET}/dl
 go run ./cmd/bootstrap
 
-# 指定 host 架构
+# 指定目标架构
 go run ./cmd/bootstrap -arch aarch64
 
 # 在 x86_64 上交叉生成 aarch64 的 prebuilt 集
-#（Canadian cross，自动识别，不需要 qemu）
+#（Canadian cross，build 机器架构自动从 prebuilt 推断）
 mkdir -p target-aarch64 && cp -a target/prebuilts target-aarch64/
 go run ./cmd/bootstrap -arch aarch64 -target target-aarch64
 ```
 
-内核可以在同一套 prebuilt 工具链上单独构建：
+构建产物是 `${TARGET}/out/bootstrap-1.0.0-<hash>/bootstrap.tar.gz`，解压到
+`${TARGET}/prebuilts` 后即可作为下一轮 bootstrap 的初始环境。
 
-```sh
-go run ./cmd/linuxkernel
-```
-
-构建 aarch64 的 glibc + s6 rootfs，并打包成 tar 或 erofs：
-
-```sh
-go run ./cmd/rootfs                 # 默认 tar.gz
-go run ./cmd/rootfs -format erofs   # 需要 erofs-utils
-```
-
-更多设计细节见 [DESIGN.md](DESIGN.md)，内核构建见 [docs/kernel.md](docs/kernel.md)，
-rootfs 构建见 [docs/rootfs.md](docs/rootfs.md)，其他文档见 [docs/](docs/)。
+更多设计细节见 [DESIGN.md](DESIGN.md)，bootstrap 流程见
+[docs/bootstrap.md](docs/bootstrap.md)，构建沙箱见
+[docs/building-enviroment.md](docs/building-enviroment.md)。
 
 ## 系统组成部分
 
