@@ -62,7 +62,6 @@ func (s *SQLitePkg) Evaluate(ctx build.BuildContext) error {
 	}
 
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
-	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	if cc, ok := s.HostCC.(build.CCPkg); ok {

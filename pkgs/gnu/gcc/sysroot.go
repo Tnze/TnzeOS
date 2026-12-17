@@ -48,7 +48,6 @@ func (s *sysrootPkg) Evaluate(ctx build.BuildContext) error {
 	}
 
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
-	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 
 	// `cp -a SRC/. DST/` merges the tree at SRC into DST without nesting it
 	// under DST/SRC. Passing several sources at once applies them in order.

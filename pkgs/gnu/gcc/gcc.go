@@ -128,7 +128,6 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 	hostSysroot = filepath.Join(ctx.WorkDir(), hostSysroot)
 
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
-	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	args := []string{

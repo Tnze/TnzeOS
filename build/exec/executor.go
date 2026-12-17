@@ -184,6 +184,13 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			return
 		}
 
+		// The merged root has no /etc/ld.so.cache, so internalize the host's one
+		// to let the container's dynamic linker resolve the host libraries.
+		if err := internalizeLdSoCache(fullRootDir); err != nil {
+			onerror(err)
+			return
+		}
+
 		bctx := bubbleWrapContext{
 			executor: b,
 			Context:  ctx,
@@ -507,6 +514,37 @@ func mergeDir(sources []string, dst string) error {
 	cmd := exec.Command("cp", args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("cp -al %v %s: %w: %s", sources, dst, err, out)
+	}
+	return nil
+}
+
+// copyFile copies src to dst, creating dst as a regular file.
+func copyFile(src, dst string) error {
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, data, 0o644)
+}
+
+// internalizeLdSoCache copies the host's /etc/ld.so.cache into the merged
+// build root, so the container's dynamic linker can resolve the host
+// libraries. A host without the cache is fine. A plain copy is used instead of
+// a hard link so that an in-container ldconfig run cannot modify the host file.
+func internalizeLdSoCache(rootDir string) error {
+	src := "/etc/ld.so.cache"
+	if _, err := os.Stat(src); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("failed to stat host %s: %w", src, err)
+	}
+	dst := filepath.Join(rootDir, "etc", "ld.so.cache")
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return fmt.Errorf("failed to create %s in build root: %w", filepath.Dir(dst), err)
+	}
+	if err := copyFile(src, dst); err != nil {
+		return fmt.Errorf("failed to internalize %s into build root: %w", src, err)
 	}
 	return nil
 }

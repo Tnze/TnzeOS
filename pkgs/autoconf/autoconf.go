@@ -25,7 +25,6 @@ func Config(h hash.Hash, configureArgs, makeArgs []string) {
 // Setup prepares the environment used by the common host tools.
 func Setup(ctx build.BuildContext) {
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
-	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 }
 

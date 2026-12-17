@@ -150,10 +150,6 @@ ac_cv_file__dev_ptmx=yes`)
 
 	ctx.SetEnv("CONFIG_SITE", config)
 
-	if err := ctx.Run("ldconfig"); err != nil {
-		return err
-	}
-
 	// The build may write files next to the Python sources, which are mounted
 	// read-only, so build from a writable copy of the tree.
 	const workSrc = "source"
