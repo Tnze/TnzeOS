@@ -150,6 +150,40 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			return
 		}
 
+		// Prepare the root directory at ${TARGET}/tmp/${name}-root. Build
+		// dependencies are merged into it with `cp -al` (hard links) instead of
+		// being mounted as separate overlay lower layers: packages with many
+		// dependencies would otherwise push the overlayfs mount options past the
+		// one-page limit of mount(2) and fail with a truncated path. This dir
+		// lives outside the output staging dir because that one is renamed to
+		// the final output location when the build succeeds.
+		rootHost := filepath.Join("tmp", fullName+"-root")
+		fullRootDir := filepath.Join(b.targetDir, rootHost)
+		b.logger.Debug("Preparing root dir", "path", fullRootDir)
+		if err := cleanupDir(fullRootDir); err != nil {
+			onerror(err)
+			return
+		}
+
+		// Merge the host packages into the root dir in a single `cp -al` call.
+		// cp processes sources left to right and later ones overwrite earlier
+		// ones. The order only needs to be deterministic across builds, which
+		// hostPkgs already is.
+		sources := make([]string, 0, len(hostPkgs))
+		for _, pkgPath := range hostPkgs {
+			src := filepath.Join(b.targetDir, pkgPath)
+			if _, err := os.Stat(src); err != nil {
+				onerror(fmt.Errorf("host package %s not found: %w", pkgPath, err))
+				return
+			}
+			sources = append(sources, src+"/.")
+		}
+		b.logger.Debug("Merging host packages into root", "sources", sources, "dst", fullRootDir)
+		if err := mergeDir(sources, fullRootDir); err != nil {
+			onerror(err)
+			return
+		}
+
 		bctx := bubbleWrapContext{
 			executor: b,
 			Context:  ctx,
@@ -160,7 +194,7 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			loggingDirHost: loggingDir,
 
 			name:       fullName,
-			hostPkgs:   hostPkgs,
+			rootHost:   rootHost,
 			targetPkgs: targetPkgs,
 			output:     "/output",
 			workdir:    "/build",
@@ -185,6 +219,11 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 		if err := os.Rename(fullTmpOutDir, fullOutputDir); err != nil {
 			onerror(err)
 			return
+		}
+		// On failure this directory stays behind and is cleaned up at the start of
+		// the next build of the same package.
+		if err := os.RemoveAll(fullRootDir); err != nil {
+			b.logger.Warn("Failed to remove root dir", "path", fullRootDir, "err", err)
 		}
 		b.logger.Info("Build succeed", "name", fullName)
 	})
@@ -280,8 +319,14 @@ type bubbleWrapContext struct {
 	outputDirHost  string
 	loggingDirHost string
 
+	// rootHost is the host directory holding the merged build dependencies
+	// (host toolchain and tools), relative to the executor's target directory.
+	// It is shared by all commands of one package build and isolated between
+	// packages: writes to it (e.g. ldconfig rebuilding /etc/ld.so.cache) are
+	// visible to later commands.
+	rootHost string
+
 	name       string
-	hostPkgs   []string // mount to "/"
 	targetPkgs []string // mount to sysroot
 	output     string
 	workdir    string
@@ -349,11 +394,13 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 		return errors.New("invalid command")
 	}
 
-	if len(b.hostPkgs) > 0 {
-		for _, path := range b.hostPkgs {
-			args = append(args, "--overlay-src", path)
-		}
-		args = append(args, "--tmp-overlay", "/")
+	// The merged host packages form the container root. Binding (rather than
+	// mounting an overlayfs) keeps the mount options small and makes writes to
+	// / made by one command (e.g. ldconfig rebuilding /etc/ld.so.cache, or
+	// files installed into /usr) visible to later commands of the same package
+	// build, since the root dir persists on the host for the whole build.
+	if b.rootHost != "" {
+		args = append(args, "--bind", b.rootHost, "/")
 	}
 
 	args = append(args,
@@ -442,6 +489,27 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 }
 
 var _ build.BuildContext = (*bubbleWrapContext)(nil)
+
+// mergeDir hard-link-copies the contents of each source into dst. cp
+// processes sources left to right, so files from later sources overwrite
+// earlier ones. It uses `cp -al`, which links files instead of copying them:
+// this is fast and uses almost no extra disk space, while still letting the
+// build modify the root dir without touching the source packages
+// (modifications break the link and affect only the copy).
+//
+// Each source should already carry the trailing "/." so that cp copies the
+// contents of the source directory into dst rather than creating dst/<name>.
+func mergeDir(sources []string, dst string) error {
+	args := make([]string, 0, len(sources)+3)
+	args = append(args, "-al")
+	args = append(args, sources...)
+	args = append(args, dst)
+	cmd := exec.Command("cp", args...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("cp -al %v %s: %w: %s", sources, dst, err, out)
+	}
+	return nil
+}
 
 // cleanupDir make sure a directory is created and empty.
 func cleanupDir(path string) error {

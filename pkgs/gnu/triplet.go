@@ -44,12 +44,14 @@ func gnuArch(arch string) string {
 }
 
 // TargetTriplet returns the GNU triplet of a glibc host for arch.
+//
+// Only x86_64 gets the "pc" vendor: the GNU config scripts recognize
+// "x86_64-pc-linux-gnu" but not "x86_64-unknown-linux-gnu", while every
+// other architecture accepts "unknown" (and distros use "-linux-gnu" bare
+// triplets like "aarch64-linux-gnu", which autoconf scripts also accept).
 func TargetTriplet(arch string) string {
-	var vendor string
 	if gnuArch(arch) == "x86_64" {
-		vendor = "pc"
-	} else {
-		vendor = "unknown"
+		return "x86_64-pc-linux-gnu"
 	}
-	return gnuArch(arch) + "-" + vendor + "-linux-gnu"
+	return gnuArch(arch) + "-linux-gnu"
 }

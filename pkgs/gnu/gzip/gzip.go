@@ -65,12 +65,32 @@ func (p *GzipPkg) Evaluate(ctx build.BuildContext) error {
 		return err
 	}
 
+	// gzip.h defines the `head` macro (the hash head pointer, see deflate.c)
+	// before gzip.c includes <signal.h>. On aarch64, glibc's <signal.h>
+	// pulls in the kernel's <asm/sigcontext.h>, which declares
+	// `struct _aarch64_ctx head;` ten times: the macro expands inside those
+	// struct declarations and breaks the build. The source tree is mounted
+	// read-only, so copy it into the workdir and move the <signal.h> include
+	// ahead of "gzip.h", so the kernel headers are processed before the
+	// macro is defined.
+	workSrc := filepath.Join(ctx.WorkDir(), "gzip-src")
+	if err := ctx.Run("cp", "-a", src, workSrc); err != nil {
+		return err
+	}
+	gzipC := filepath.Join(workSrc, "gzip.c")
+	if err := ctx.Run("sed", "-i", `/#include <signal\.h>/d`, gzipC); err != nil {
+		return err
+	}
+	if err := ctx.Run("sed", "-i", `0,/#include "gzip\.h"/s//#include <signal.h>\n&/`, gzipC); err != nil {
+		return err
+	}
+
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	cmdline := []string{
-		filepath.Join(src, "configure"),
+		filepath.Join(workSrc, "configure"),
 		"--prefix=/usr",
 		// "--with-sysroot=/sysroot",
 		p.PlatformTriplets.BuildArg(),

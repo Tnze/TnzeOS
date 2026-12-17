@@ -141,9 +141,11 @@ layout.
 
 ## Bundles
 
-The bwrap executor mounts one overlay layer per dependency. A package with a
-large dependency tree (for example Python) can exceed the kernel's limit on
-the number of overlay layers.
+The bwrap executor merges the `build` dependencies into a single root
+directory with hard-linked copies (`cp -al`) and bind-mounts it, so the root
+no longer grows with the dependency count. The `sysroot` is still mounted as
+one overlay layer per dependency, which is fine for the typically small
+target dependency trees.
 
 A bundle is an ordinary `build.Pkg` whose struct fields hold the other
 packages and implement `build.PkgProvider`. The executor sees each member as

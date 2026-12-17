@@ -400,11 +400,6 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failed to create python pkg: %w", err)
 	}
 	pythonPkg.HostCC = hostCC
-	pythonPkg.ExtraConfigureArgs = []string{
-		"--disable-ipv6",
-		"ac_cv_file__dev_ptmx=yes",
-		"ac_cv_file__dev_ptc=yes",
-	}
 	bundle.Python = pythonPkg
 
 	// gcc

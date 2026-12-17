@@ -13,10 +13,21 @@
 | `sysroot` | `/sysroot` | 仅供编译期使用的目标软件包，例如内核头文件；不会进入最终系统。 |
 | `input`   | 不自动挂载 | 会先被构建，但包内需要通过 `BuildContext.Input` 显式暴露后才能访问。源码包和打包器使用这种角色。 |
 
-`build` 依赖（连同它们的运行时依赖）通过多个 `--overlay-src` 加一个
-`--tmp-overlay /` 合并到根目录，后声明的依赖覆盖先声明的依赖。`runtime` 和
-`sysroot` 依赖同理，通过 `--overlay-src` 加 `--ro-overlay /sysroot` 只读地
-合并到 sysroot。
+`build` 依赖（连同它们的运行时依赖）在构建开始前用 `cp -al`（硬链接）合并到
+宿主机的 `${TARGET}/tmp/<name>-root/` 目录，再用 `--bind` 绑定为容器根目录。合
+并时先声明的依赖后复制，因此先声明的依赖在冲突时胜出（与之前 overlayfs
+lowerdir 的优先级一致）。硬链接使合并几乎不占额外空间、速度很快；构建过程
+对 `/` 的写入（例如 `ldconfig` 重建的 `/etc/ld.so.cache`、安装进 `/usr` 的
+文件）直接落在该目录，对同一次包构建的后续命令可见，且不会修改源软件包（
+修改会断开硬链接，只影响副本）。该目录在包构建结束后删除；构建失败时残留，
+下次构建同一个包时被清理。
+
+之所以不用 overlayfs 挂载 root：依赖很多时 overlayfs 的 mount 选项
+（`lowerdir=` 列表）会超过 mount(2) 单页 4096 字节的限制，内核会在被截断的
+路径上报 ENOENT。合并成单一目录后彻底避开这个问题。
+
+`runtime` 和 `sysroot` 依赖通过 `--overlay-src` 加 `--ro-overlay /sysroot`
+只读地合并到 sysroot（目标依赖树通常很小，不会碰到上述限制）。
 
 `input` 依赖不会自动出现在容器里。包调用 `ctx.Input(path)` 注册一个路径后，
 executor 用 `--ro-bind` 把它只读绑定到工作目录 `/build/<目录基名>`；返回值
@@ -56,13 +67,9 @@ ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 ## 依赖数量与 Bundle
 
-executor 为每个依赖生成一个 `--overlay-src`。依赖数量很多的软件包可能超过
-内核允许的 overlay 层数上限。
+`build` 依赖合并为单一 root 目录后，依赖数量不再有挂载层数的限制。
+`sysroot` 仍然逐依赖 overlay 挂载，但目标依赖树通常很小。
 
-目前可以用两种方式缓解：
-
-- 用一个 bundle 类型（实现了 `build.PkgProvider` 的普通 `build.Pkg`）统一
-  解析依赖，例如 `bundles/bootstrap.Bundle`，减少需要逐个声明的字段；
-- 或把多个包合并进同一个输出目录，让 executor 只看到一层。
-
-参见 [DESIGN.md](../DESIGN.md) 的 “Bundles” 一节。
+Bundle（实现了 `build.PkgProvider` 的普通 `build.Pkg`）仍然有用：它能统一
+解析 `dep-name` 标签，减少包定义里需要逐个声明的字段，例如
+`bundles/bootstrap.Bundle`。参见 [DESIGN.md](../DESIGN.md) 的 “Bundles” 一节。

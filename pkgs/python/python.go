@@ -14,11 +14,11 @@ import (
 
 // PythonPkg builds CPython.
 //
-// The interpreter itself only needs libc, but `make install` runs ensurepip,
-// which imports zlib to unpack the bundled pip wheel, so zlib is not optional.
-// zlib and xz are declared as build dependencies so that configure finds their
-// headers in /usr, and because the zlib and lzma extension modules load their
-// shared libraries at runtime.
+// The interpreter itself only needs libc. zlib and xz are declared as build
+// dependencies so that configure finds their headers in /usr, and because the
+// zlib and lzma extension modules load their shared libraries at runtime.
+// ensurepip is disabled during the build (see configureArgs); pip is
+// bootstrapped on the target system later.
 type PythonPkg struct {
 	Source build.Pkg `dep-type:"input"`
 
@@ -47,9 +47,10 @@ type PythonPkg struct {
 	GDBM     build.Pkg `dep-type:"runtime" dep-name:"gdbm"`
 	OpenSSL  build.Pkg `dep-type:"runtime" dep-name:"openssl"`
 
-	CC     build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	HostCC build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make   build.Pkg `dep-type:"build" dep-name:"make"`
+	CC       build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	HostCC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	Make     build.Pkg `dep-type:"build" dep-name:"make"`
+	HostZLib build.Pkg `dep-type:"build" dep-name:"zlib"`
 
 	// Only required when cross build
 	HostPython build.Pkg `dep-type:"build,optional" dep-name:"python"`
@@ -85,9 +86,16 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 // pure-Python implementation when no system library is installed. PGO is left
 // off because its training run needs AF_UNIX sockets, which the build sandbox
 // does not allow.
+//
+// ensurepip is disabled because `make install` runs it with the *host* python
+// (resolved from PATH), and the prebuilt host python does not ship the zlib
+// extension module, so `import zlib` fails and ensurepip aborts. The target
+// interpreter built here does have zlib, but it is for the target architecture
+// and cannot run on the build machine. pip can be bootstrapped later on the
+// target system instead.
 var configureArgs = []string{
 	"--prefix=/usr",
-	"--with-ensurepip=install",
+	"--with-ensurepip=no",
 	"--with-pkg-config=no",
 	"--without-system-libmpdec",
 }
@@ -122,7 +130,8 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 	_, err = configSite.WriteString(
 		`ac_cv_buggy_getaddrinfo=no
 ac_cv_file__dev_ptmx=yes
-ac_cv_file__dev_ptc=no`)
+ac_cv_file__dev_ptc=no
+ac_cv_file__dev_ptmx=yes`)
 	if err != nil {
 		return fmt.Errorf("failed to write config.site: %w", err)
 	}
@@ -137,10 +146,13 @@ ac_cv_file__dev_ptc=no`)
 	}
 
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
-	ctx.SetEnv("LD_LIBRARY_PATH", "/usr/lib64:/usr/lib")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	ctx.SetEnv("CONFIG_SITE", config)
+
+	if err := ctx.Run("ldconfig"); err != nil {
+		return err
+	}
 
 	// The build may write files next to the Python sources, which are mounted
 	// read-only, so build from a writable copy of the tree.
@@ -159,12 +171,13 @@ ac_cv_file__dev_ptc=no`)
 		"--prefix=/usr",
 		p.PlatformTriplets.BuildArg(),
 		p.PlatformTriplets.HostArg(),
-		"--with-ensurepip=install",
+		"--with-ensurepip=no",
 		"--with-pkg-config=no",
 		"--without-system-libmpdec",
 		"--with-build-python=" + buildPython,
 		// "cross_compiling=yes",
 		"CFLAGS=--sysroot=/sysroot",
+		"LDFLAGS=--sysroot=/sysroot",
 	}
 
 	cmdline = append(cmdline, p.ExtraConfigureArgs...)
