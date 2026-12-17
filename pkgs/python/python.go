@@ -1,6 +1,7 @@
 package python
 
 import (
+	_ "embed"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -113,6 +114,9 @@ func (p *PythonPkg) Descriptor() *build.PkgDesc {
 	return desc
 }
 
+//go:embed config.site
+var configSiteContent string
+
 // Evaluate implements [build.Pkg].
 func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 	src, err := ctx.Input(build.OutputPath(p.Source))
@@ -127,11 +131,7 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	defer os.Remove(configSite.Name())
 
-	_, err = configSite.WriteString(
-		`ac_cv_buggy_getaddrinfo=no
-ac_cv_file__dev_ptmx=yes
-ac_cv_file__dev_ptc=no
-ac_cv_file__dev_ptmx=yes`)
+	_, err = configSite.WriteString(configSiteContent)
 	if err != nil {
 		return fmt.Errorf("failed to write config.site: %w", err)
 	}
