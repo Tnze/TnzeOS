@@ -3,6 +3,7 @@ package gcc
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
@@ -46,9 +47,9 @@ type GCCPkg struct {
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
 	Tar  build.Pkg `dep-type:"build" dep-name:"tar"`
 
-	// BuildCC is the compiler that runs on the build machine and produces the
-	// host binaries.
-	BuildCC build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	// BuildCC is the toolchain that runs on the build machine and produces
+	// the host binaries.
+	BuildCC build.Toolchain `dep-type:"build"`
 
 	// Host sysroot members: the libraries the compiler itself links against.
 	HostGMP  build.Pkg `dep-type:"sysroot" dep-name:"gmp"`
@@ -83,6 +84,10 @@ func FromSource(buildPkgs, hostPkgs, targetPkgs build.PkgProvider, sourceManager
 	pkg.Source = source
 	pkg.PlatformTriplets = triplets
 	pkg.Languages = defaultLanguages
+
+	if pkg.BuildCC, err = build.SelectToolchain(buildPkgs, triplets.Host); err != nil {
+		return nil, fmt.Errorf("failed to select build toolchain for gcc: %w", err)
+	}
 
 	// Set a placeholder so FillDeps skips the manually filled input dependency.
 	var sysrootPkgs sysrootPkg
@@ -130,6 +135,19 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
+	// BuildCC compiles GCC itself for the build machine. Its sysroot is handled
+	// explicitly below via --with-build-sysroot, so export only BuildCC's own
+	// targeting flags here (empty for a native GCC).
+	if s := strings.Join(g.BuildCC.CFLAGS, " "); s != "" {
+		ctx.SetEnv("CFLAGS", s)
+	}
+	if s := strings.Join(g.BuildCC.CXXFLAGS, " "); s != "" {
+		ctx.SetEnv("CXXFLAGS", s)
+	}
+	if s := strings.Join(g.BuildCC.LDFLAGS, " "); s != "" {
+		ctx.SetEnv("LDFLAGS", s)
+	}
+
 	args := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
@@ -147,10 +165,7 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 		"--disable-libsanitizer",
 	}
 	args = append(args, g.ExtraConfigureArgs...)
-
-	if cc, ok := g.BuildCC.(build.CCPkg); ok {
-		args = append(args, "CC="+cc.CC())
-	}
+	args = append(args, "CC="+g.BuildCC.CC)
 
 	if err := ctx.Run(args...); err != nil {
 		return err
@@ -161,9 +176,23 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
 }
 
-// CC implements [build.CCPkg]
-func (g *GCCPkg) CC() string {
-	return g.PlatformTriplets.Target + "-gcc"
+// LookupToolchain implements [build.ToolchainBundle]. A GCC build serves
+// exactly the one target it was configured for.
+func (g *GCCPkg) LookupToolchain(triple string) (build.Toolchain, bool) {
+	if triple != g.PlatformTriplets.Target {
+		return build.Toolchain{}, false
+	}
+	prefix := g.PlatformTriplets.Target + "-"
+	return build.Toolchain{
+		ToolchainBundle: g,
+		Triple:          triple,
+		CC:              prefix + "gcc",
+		CXX:             prefix + "g++",
+		AR:              prefix + "ar",
+	}, true
 }
 
-var _ build.Pkg = (*GCCPkg)(nil)
+var (
+	_ build.Pkg             = (*GCCPkg)(nil)
+	_ build.ToolchainBundle = (*GCCPkg)(nil)
+)

@@ -6,6 +6,7 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 // https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz
@@ -27,14 +28,16 @@ type Bzip2Pkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC       build.CCPkg       `dep-type:"build" dep-name:"gcc|clang"`
+	CC       build.Toolchain   `dep-type:"build"`
 	BinUtils build.BinUtilsPkg `dep-type:"build" dep-name:"binutils"`
 	Make     build.Pkg         `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+
+	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*Bzip2Pkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*Bzip2Pkg, error) {
 	source, err := sourceManager.Fetch("bzip2")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for bzip2: %w", err)
@@ -42,6 +45,11 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg Bzip2Pkg
 	pkg.Source = source
+	pkg.PlatformTriplets = triplets
+
+	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
+		return nil, fmt.Errorf("failed to select C toolchain for bzip2: %w", err)
+	}
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for bzip2: %w", err)
@@ -67,7 +75,7 @@ func (b *Bzip2Pkg) Evaluate(ctx build.BuildContext) error {
 	// bzip2's non-autotools Makefiles hardcode CC=gcc and AR=ar; command-line
 	// overrides are the only way to use the cross toolchain.
 	makeArgs := []string{
-		"CC=" + b.CC.CC() + " --sysroot=/sysroot",
+		"CC=" + b.CC.CC + " --sysroot=/sysroot",
 		"AR=" + b.BinUtils.ToolPrefix() + "ar",
 	}
 

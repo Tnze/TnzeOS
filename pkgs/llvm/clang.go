@@ -1,0 +1,262 @@
+package llvm
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
+)
+
+// https://github.com/llvm/llvm-project/releases/download/llvmorg-18.1.8/llvm-project-18.1.8.src.tar.xz
+
+// ClangPkg builds Clang, LLD and llvm-ar into one self-contained toolchain
+// bundle with no GNU binutils.
+//
+// Unlike a GCC build, a single Clang serves every architecture listed in
+// TargetsToBuild: [LookupToolchain] aims the driver at a target per
+// invocation with --target=<triple> and links with LLD. PlatformTriplets
+// describes where the binaries run: Build/Host is that machine, and Target
+// only seeds the default [TargetsToBuild].
+//
+// The source is the upstream llvm-project monorepo: llvm/ is the CMake
+// tree root, and clang/ and lld/ sit beside it, so clang and lld are
+// enabled through LLVM_ENABLE_PROJECTS with no manual tree assembly.
+type ClangPkg struct {
+	Name string
+
+	LLVMSource build.Pkg `dep-type:"input"`
+
+	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
+	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
+	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
+	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
+
+	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
+	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
+	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+
+	Python build.Pkg `dep-type:"build" dep-name:"python"`
+	CMake  build.Pkg `dep-type:"build" dep-name:"cmake"`
+	Ninja  build.Pkg `dep-type:"build" dep-name:"ninja"`
+
+	// BuildCC compiles this package's own host binaries.
+	BuildCC build.Toolchain `dep-type:"build"`
+
+	// HostLibC keeps the compiler running in consumers' build roots.
+	HostLibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+
+	PlatformTriplets gnu.PlatformTriplets
+
+	EnableProjects string // LLVM_ENABLE_PROJECTS
+	TargetsToBuild string // LLVM_TARGETS_TO_BUILD, ";"-separated backends
+
+	BuildTargets []string // ninja targets that produce the toolchain
+
+	ExtraCMakeArgs []string
+}
+
+func FromSource(buildPkgs, hostPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*ClangPkg, error) {
+	llvmSource, err := sourceManager.Fetch("llvm-project")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch source code for llvm-project: %w", err)
+	}
+
+	var pkg ClangPkg
+	pkg.Name = "clang"
+	pkg.LLVMSource = llvmSource
+	pkg.PlatformTriplets = triplets
+	pkg.EnableProjects = "clang;lld"
+	pkg.TargetsToBuild = defaultTargetsToBuild(triplets)
+	pkg.BuildTargets = []string{"clang", "lld", "llvm-ar"}
+
+	if pkg.BuildCC, err = build.SelectToolchain(buildPkgs, triplets.Host); err != nil {
+		return nil, fmt.Errorf("failed to select build toolchain for clang: %w", err)
+	}
+
+	if err := build.FillDeps(buildPkgs, hostPkgs, &pkg); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for clang: %w", err)
+	}
+	return &pkg, nil
+}
+
+// Descriptor implements [build.Pkg].
+func (p *ClangPkg) Descriptor() *build.PkgDesc {
+	return build.Descriptor(p.Name, p.LLVMSource.Descriptor().Version, build.CategoryDefault, p)
+}
+
+// LookupToolchain implements [build.ToolchainBundle]. It serves any triplet
+// whose backend is enabled in [ClangPkg.TargetsToBuild]; the returned
+// commands are the unprefixed drivers and the per-target selection lives
+// in the flags.
+func (p *ClangPkg) LookupToolchain(triple string) (build.Toolchain, bool) {
+	if !p.supportsTriplet(triple) {
+		return build.Toolchain{}, false
+	}
+	target := "--target=" + triple
+	return build.Toolchain{
+		ToolchainBundle: p,
+		Triple:          triple,
+		CC:              "clang",
+		CXX:             "clang++",
+		AR:              "llvm-ar",
+		CFLAGS:          []string{target},
+		CXXFLAGS:        []string{target},
+		LDFLAGS:         []string{target, "-fuse-ld=lld"},
+	}, true
+}
+
+func (p *ClangPkg) supportsTriplet(triple string) bool {
+	backend := backendForTriplet(triple)
+	if backend == "" {
+		return false
+	}
+	for _, t := range strings.Split(p.TargetsToBuild, ";") {
+		t = strings.TrimSpace(t)
+		switch {
+		case strings.EqualFold(t, "All"), strings.EqualFold(t, backend):
+			return true
+		case strings.EqualFold(t, "Native") && triple == p.PlatformTriplets.Host:
+			return true
+		}
+	}
+	return false
+}
+
+// Evaluate implements [build.Pkg].
+func (p *ClangPkg) Evaluate(ctx build.BuildContext) error {
+	src, err := ctx.Input(build.OutputPath(p.LLVMSource))
+	if err != nil {
+		return err
+	}
+
+	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+
+	// BuildCC compiles clang itself for the build machine; contribute its own
+	// targeting flags (empty for a native GCC). No --sysroot: this is a
+	// same-machine build of the compiler, configured directly by CMake below.
+	if s := strings.Join(p.BuildCC.CFLAGS, " "); s != "" {
+		ctx.SetEnv("CFLAGS", s)
+	}
+	if s := strings.Join(p.BuildCC.CXXFLAGS, " "); s != "" {
+		ctx.SetEnv("CXXFLAGS", s)
+	}
+	if s := strings.Join(p.BuildCC.LDFLAGS, " "); s != "" {
+		ctx.SetEnv("LDFLAGS", s)
+	}
+
+	// CMake needs a writable build tree, and LLVM's sources are read-only,
+	// so copy the monorepo into the work dir and configure from llvm/.
+	const srcDir = "llvm-project"
+	if err := ctx.Run("cp", "-a", src, srcDir); err != nil {
+		return err
+	}
+
+	configure := []string{
+		"cmake",
+		"-S", filepath.Join(ctx.WorkDir(), srcDir, "llvm"),
+		"-B", "build",
+		"-G", "Ninja",
+		"-DCMAKE_BUILD_TYPE=Release",
+		"-DCMAKE_INSTALL_PREFIX=/usr",
+		"-DCMAKE_C_COMPILER=" + p.BuildCC.CC,
+		"-DCMAKE_CXX_COMPILER=" + p.BuildCC.CXX,
+		"-DLLVM_ENABLE_PROJECTS=" + p.EnableProjects,
+		"-DLLVM_TARGETS_TO_BUILD=" + p.TargetsToBuild,
+		// The release tarballs ship neither gtest nor benchmark deps.
+		"-DLLVM_INCLUDE_TESTS=OFF",
+		"-DLLVM_INCLUDE_BENCHMARKS=OFF",
+		"-DLLVM_HOST_TRIPLE=" + p.PlatformTriplets.Host,
+		// Bare invocations target the host; consumers select the target
+		// through the flags from [LookupToolchain].
+		"-DLLVM_DEFAULT_TARGET_TRIPLE=" + p.PlatformTriplets.Host,
+		// LLVM 18 headers use uint*_t without including <cstdint>, relying on
+		// libstdc++ to pull it in transitively. GCC 15+ dropped those implicit
+		// includes, so force <cstdint> into every C++ TU to compile LLVM with a
+		// current GCC.
+		"-DCMAKE_CXX_FLAGS=-include cstdint",
+	}
+	configure = append(configure, p.ExtraCMakeArgs...)
+
+	if err := ctx.Run(configure...); err != nil {
+		return err
+	}
+	for _, t := range p.BuildTargets {
+		if err := ctx.Run("ninja", "-C", "build", t); err != nil {
+			return err
+		}
+	}
+
+	// The top-level install target covers every built component (clang, lld,
+	// llvm-ar, headers and resource headers) through their install rules and
+	// creates the clang driver symlinks, so install wholesale into DESTDIR.
+	ctx.SetEnv("DESTDIR", ctx.Output())
+	if err := ctx.Run("ninja", "-C", "build", "install"); err != nil {
+		return err
+	}
+	return nil
+}
+
+// defaultTargetsToBuild returns backends covering the host and target
+// architectures, or "Native" when either is unknown.
+func defaultTargetsToBuild(triplets gnu.PlatformTriplets) string {
+	var backends []string
+	for _, triple := range []string{triplets.Host, triplets.Target} {
+		b := backendForTriplet(triple)
+		if b == "" {
+			return "Native"
+		}
+		dup := false
+		for _, seen := range backends {
+			if seen == b {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			backends = append(backends, b)
+		}
+	}
+	return strings.Join(backends, ";")
+}
+
+// backendForTriplet maps a GNU triplet's architecture to its LLVM backend,
+// or "" when unknown.
+func backendForTriplet(triplet string) string {
+	arch := triplet
+	if i := strings.Index(triplet, "-"); i >= 0 {
+		arch = triplet[:i]
+	}
+	switch strings.ToLower(arch) {
+	case "x86_64", "i386", "i486", "i586", "i686":
+		return "X86"
+	case "aarch64", "aarch64_be":
+		return "AArch64"
+	case "arm", "armv6l", "armv7l", "armv7hl", "thumbv7neon":
+		return "ARM"
+	case "riscv32", "riscv64":
+		return "RISCV"
+	case "loongarch32", "loongarch64":
+		return "LoongArch"
+	case "powerpc", "ppc", "powerpcle", "ppc64", "ppc64le", "powerpc64", "powerpc64le":
+		return "PowerPC"
+	case "mips", "mipsel", "mips64", "mips64el", "mipsr6", "mipsr6el", "mips64r6", "mips64r6el":
+		return "Mips"
+	case "s390", "s390x":
+		return "SystemZ"
+	case "sparc", "sparcv9", "sparc64":
+		return "Sparc"
+	case "wasm32", "wasm64":
+		return "WebAssembly"
+	default:
+		return ""
+	}
+}
+
+var (
+	_ build.Pkg             = (*ClangPkg)(nil)
+	_ build.ToolchainBundle = (*ClangPkg)(nil)
+)

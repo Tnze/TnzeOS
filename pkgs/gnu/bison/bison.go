@@ -3,6 +3,8 @@ package bison
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
@@ -30,8 +32,8 @@ type BisonPkg struct {
 
 	M4 build.Pkg `dep-type:"build" dep-name:"m4"`
 
-	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg   `dep-type:"build" dep-name:"make"`
+	CC   build.Toolchain `dep-type:"build"`
+	Make build.Pkg       `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 
@@ -48,6 +50,9 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	pkg.Source = source
 	pkg.PlatformTriplets = triplets
 
+	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
+		return nil, fmt.Errorf("failed to select C toolchain for bison: %w", err)
+	}
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for bison: %w", err)
 	}
@@ -68,6 +73,9 @@ func (p *BisonPkg) Evaluate(ctx build.BuildContext) error {
 
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+	ctx.SetEnv("CFLAGS", strings.Join(slices.Concat(p.CC.CFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("CXXFLAGS", strings.Join(slices.Concat(p.CC.CXXFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("LDFLAGS", strings.Join(slices.Concat(p.CC.LDFLAGS, []string{"--sysroot=/sysroot"}), " "))
 
 	cmdline := []string{
 		filepath.Join(src, "configure"),
@@ -77,7 +85,7 @@ func (p *BisonPkg) Evaluate(ctx build.BuildContext) error {
 		p.PlatformTriplets.HostArg(),
 		"--disable-nls",
 	}
-	cmdline = append(cmdline, "CC="+p.CC.CC())
+	cmdline = append(cmdline, "CC="+p.CC.CC)
 
 	if err := ctx.Run(cmdline...); err != nil {
 		return err

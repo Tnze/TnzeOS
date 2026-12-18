@@ -3,6 +3,7 @@ package build
 import (
 	"crypto/sha3"
 	"encoding/binary"
+	"fmt"
 	"hash"
 	"reflect"
 )
@@ -60,6 +61,10 @@ func Descriptor(name, version string, cate PkgCategory, v any) *PkgDesc {
 		pkg, ok := reflect.TypeAssert[Pkg](value)
 		if !ok {
 			continue
+		}
+
+		if tc, isTC := pkg.(Toolchain); isTC && tc.ToolchainBundle == nil {
+			panic(fmt.Sprintf("package %s: toolchain dependency %s not selected", name, field.Name))
 		}
 
 		deps := parseDepType(tag)

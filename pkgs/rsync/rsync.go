@@ -6,6 +6,7 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 type RsyncPkg struct {
@@ -22,13 +23,15 @@ type RsyncPkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
+	CC   build.Toolchain `dep-type:"build"`
+	Make build.Pkg       `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+
+	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*RsyncPkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*RsyncPkg, error) {
 	source, err := sourceManager.Fetch("rsync")
 	if err != nil {
 		return nil, fmt.Errorf("rsync source not found: %w", err)
@@ -36,6 +39,13 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg RsyncPkg
 	pkg.Source = source
+	pkg.PlatformTriplets = triplets
+
+	// rsync is a host tool used while building linux-headers, so select the
+	// toolchain that runs on the build machine.
+	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Build); err != nil {
+		return nil, fmt.Errorf("failed to select build toolchain for rsync: %w", err)
+	}
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill depends for rsync: %w", err)
@@ -66,9 +76,7 @@ func (r *RsyncPkg) Evaluate(ctx build.BuildContext) error {
 		"--disable-zstd",
 		"--disable-lz4",
 		"--disable-idn",
-	}
-	if cc, ok := r.CC.(build.CCPkg); ok {
-		cmds = append(cmds, "CC="+cc.CC())
+		"CC=" + r.CC.CC,
 	}
 
 	if err := ctx.Run(cmds...); err != nil {

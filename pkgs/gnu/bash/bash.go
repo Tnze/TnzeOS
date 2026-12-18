@@ -3,6 +3,8 @@ package bash
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
@@ -28,9 +30,9 @@ type BashPkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC     build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	HostCC build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make   build.Pkg `dep-type:"build" dep-name:"make"`
+	CC     build.Toolchain `dep-type:"build"`
+	HostCC build.Toolchain `dep-type:"build"`
+	Make   build.Pkg       `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 
@@ -47,6 +49,13 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	var pkg BashPkg
 	pkg.Source = source
 	pkg.PlatformTriplets = triplets
+
+	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
+		return nil, fmt.Errorf("failed to select C toolchain for bash: %w", err)
+	}
+	if pkg.HostCC, err = build.SelectToolchain(hostPkgs, triplets.Build); err != nil {
+		return nil, fmt.Errorf("failed to select build toolchain for bash: %w", err)
+	}
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for bash: %w", err)
@@ -72,6 +81,16 @@ func (b *BashPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
+	ctx.SetEnv("CFLAGS", strings.Join(slices.Concat(b.CC.CFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("CXXFLAGS", strings.Join(slices.Concat(b.CC.CXXFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("LDFLAGS", strings.Join(slices.Concat(b.CC.LDFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	if s := strings.Join(b.HostCC.CFLAGS, " "); s != "" {
+		ctx.SetEnv("CFLAGS_FOR_BUILD", s)
+	}
+	if s := strings.Join(b.HostCC.LDFLAGS, " "); s != "" {
+		ctx.SetEnv("LDFLAGS_FOR_BUILD", s)
+	}
+
 	cmdline := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
@@ -81,12 +100,8 @@ func (b *BashPkg) Evaluate(ctx build.BuildContext) error {
 		"--without-bash-malloc",
 	}
 
-	if cc, ok := b.CC.(build.CCPkg); ok {
-		cmdline = append(cmdline, "CC="+cc.CC())
-	}
-	if cc, ok := b.HostCC.(build.CCPkg); ok {
-		cmdline = append(cmdline, "CC_FOR_BUILD="+cc.CC())
-	}
+	cmdline = append(cmdline, "CC="+b.CC.CC)
+	cmdline = append(cmdline, "CC_FOR_BUILD="+b.HostCC.CC)
 
 	cmdline = append(cmdline, b.ExtraConfigureArgs...)
 

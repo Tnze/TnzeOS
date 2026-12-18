@@ -3,6 +3,8 @@ package ncurses
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
@@ -31,9 +33,9 @@ type NcursesPkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC     build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
-	HostCC build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make   build.Pkg   `dep-type:"build" dep-name:"make"`
+	CC     build.Toolchain `dep-type:"build"`
+	HostCC build.Toolchain `dep-type:"build"`
+	Make   build.Pkg       `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 
@@ -49,6 +51,13 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	var pkg NcursesPkg
 	pkg.Source = source
 	pkg.PlatformTriplets = triplets
+
+	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
+		return nil, fmt.Errorf("failed to select C toolchain for ncurses: %w", err)
+	}
+	if pkg.HostCC, err = build.SelectToolchain(hostPkgs, triplets.Build); err != nil {
+		return nil, fmt.Errorf("failed to select build toolchain for ncurses: %w", err)
+	}
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for ncurses: %w", err)
@@ -70,6 +79,15 @@ func (p *NcursesPkg) Evaluate(ctx build.BuildContext) error {
 
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+	ctx.SetEnv("CFLAGS", strings.Join(slices.Concat(p.CC.CFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("CXXFLAGS", strings.Join(slices.Concat(p.CC.CXXFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("LDFLAGS", strings.Join(slices.Concat(p.CC.LDFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	if s := strings.Join(p.HostCC.CFLAGS, " "); s != "" {
+		ctx.SetEnv("CFLAGS_FOR_BUILD", s)
+	}
+	if s := strings.Join(p.HostCC.LDFLAGS, " "); s != "" {
+		ctx.SetEnv("LDFLAGS_FOR_BUILD", s)
+	}
 
 	cmdline := []string{
 		filepath.Join(src, "configure"),
@@ -77,11 +95,11 @@ func (p *NcursesPkg) Evaluate(ctx build.BuildContext) error {
 		"--with-sysroot=/sysroot",
 		p.PlatformTriplets.BuildArg(),
 		p.PlatformTriplets.HostArg(),
-		"--with-build-cc=" + p.HostCC.CC(),
+		"--with-build-cc=" + p.HostCC.CC,
 		"--with-shared",
 		"--disable-widec",
 		"--disable-stripping",
-		"CC=" + p.CC.CC(),
+		"CC=" + p.CC.CC,
 	}
 	if err := ctx.Run(cmdline...); err != nil {
 		return err

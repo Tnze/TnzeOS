@@ -19,12 +19,6 @@ type Pkg interface {
 	Evaluate(ctx BuildContext) error
 }
 
-// CCPkg is a [Pkg] which is also a C compiler
-type CCPkg interface {
-	Pkg
-	CC() string
-}
-
 type BinUtilsPkg interface {
 	Pkg
 	Target() string

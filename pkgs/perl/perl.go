@@ -6,6 +6,7 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 // https://www.cpan.org/src/5.0/perl-5.44.0.tar.gz
@@ -25,13 +26,15 @@ type PerlPkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
+	CC   build.Toolchain `dep-type:"build"`
+	Make build.Pkg       `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+
+	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*PerlPkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*PerlPkg, error) {
 	source, err := sourceManager.Fetch("perl")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for perl: %w", err)
@@ -39,6 +42,13 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg PerlPkg
 	pkg.Source = source
+	pkg.PlatformTriplets = triplets
+
+	// Perl runs on the build machine to configure OpenSSL, so use the build
+	// toolchain.
+	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Build); err != nil {
+		return nil, fmt.Errorf("failed to select build toolchain for perl: %w", err)
+	}
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for perl: %w", err)
@@ -70,9 +80,7 @@ func (p *PerlPkg) Evaluate(ctx build.BuildContext) error {
 		"-des",
 		"-Dprefix=/usr",
 		"-Dsysroot=/sysroot",
-	}
-	if cc, ok := p.CC.(build.CCPkg); ok {
-		cmdline = append(cmdline, "-Dcc="+cc.CC())
+		"-Dcc=" + p.CC.CC,
 	}
 
 	cmdline = append(cmdline, "&&", "make", "install", "DESTDIR="+ctx.Output())

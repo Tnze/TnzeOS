@@ -49,9 +49,10 @@ func crossGCC(
 		"--disable-gcov",
 	}
 
-	// glibc-initial
+	// glibc-initial. gcc-initial is offered as the toolchain provider so
+	// that glibc's FromSource selects it for the target triplet.
 	glibcInitial, err := glibc.FromSource(
-		prebuilts,
+		build.MultiProvider{build.SimpleProvider{gccInitialPkg}, prebuilts},
 		build.SimpleProvider{linuxHeadersPkg},
 		sourceManager,
 		triplets,
@@ -59,7 +60,6 @@ func crossGCC(
 	if err != nil {
 		return nil, fmt.Errorf("failed to create glibc-initial pkg: %w", err)
 	}
-	glibcInitial.CC = gccInitialPkg
 	glibcInitial.BinUtils = crossBinUtilsPkg
 
 	// cross-gcc

@@ -68,6 +68,12 @@ func FillDeps(hostPkgs, targetPkgs PkgProvider, v any) error {
 			continue
 		}
 
+		// Struct dependencies (e.g. [Toolchain]) are filled manually by the
+		// package's FromSource; [Descriptor] guards their zero values.
+		if field.Type.Kind() == reflect.Struct {
+			continue
+		}
+
 		// Skip fields that already filled
 		if !pkg.IsNil() {
 			continue

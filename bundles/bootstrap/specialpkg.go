@@ -4,17 +4,31 @@ import (
 	"github.com/Tnze/TnzeOS/build"
 )
 
-func NewCCPkg(pkg build.Pkg, name string) build.CCPkg {
-	return &ccPkg{Pkg: pkg, CCName: name}
+// NewNativeToolchain wraps an installed host-native compiler package (the
+// prebuilt GCC) into a toolchain bundle serving one triplet.
+func NewNativeToolchain(pkg build.Pkg, triplet string) build.ToolchainBundle {
+	return &nativeToolchain{Pkg: pkg, triplet: triplet}
 }
 
-type ccPkg struct {
+type nativeToolchain struct {
 	build.Pkg
-	CCName string
+	triplet string
 }
 
-// CC implements [build.CCPkg]
-func (c *ccPkg) CC() string { return c.CCName }
+// LookupToolchain implements [build.ToolchainBundle]
+func (n *nativeToolchain) LookupToolchain(triplet string) (build.Toolchain, bool) {
+	if triplet != n.triplet {
+		return build.Toolchain{}, false
+	}
+	prefix := triplet + "-"
+	return build.Toolchain{
+		ToolchainBundle: n,
+		Triple:          triplet,
+		CC:              prefix + "gcc",
+		CXX:             prefix + "g++",
+		AR:              prefix + "ar",
+	}, true
+}
 
 func NewPythonPkg(pkg build.Pkg, name string) build.PythonPkg {
 	return &pyPkg{Pkg: pkg, PythonName: name}

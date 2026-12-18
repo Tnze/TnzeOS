@@ -3,6 +3,8 @@ package mpfr
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
@@ -30,8 +32,8 @@ type MPFRPkg struct {
 	// cross build. Native builds read it from the same place.
 	GMP build.Pkg `dep-type:"sysroot" dep-name:"gmp"`
 
-	CC   build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make build.Pkg   `dep-type:"build" dep-name:"make"`
+	CC   build.Toolchain `dep-type:"build"`
+	Make build.Pkg       `dep-type:"build" dep-name:"make"`
 
 	PlatformTriplets   gnu.PlatformTriplets
 	ExtraConfigureArgs []string
@@ -47,6 +49,9 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	pkg.Source = source
 	pkg.PlatformTriplets = triplets
 
+	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
+		return nil, fmt.Errorf("failed to select C toolchain for mpfr: %w", err)
+	}
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for mpfr: %w", err)
 	}
@@ -67,6 +72,9 @@ func (m *MPFRPkg) Evaluate(ctx build.BuildContext) error {
 
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+	ctx.SetEnv("CFLAGS", strings.Join(slices.Concat(m.CC.CFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("CXXFLAGS", strings.Join(slices.Concat(m.CC.CXXFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("LDFLAGS", strings.Join(slices.Concat(m.CC.LDFLAGS, []string{"--sysroot=/sysroot"}), " "))
 
 	args := []string{
 		filepath.Join(src, "configure"),
@@ -76,7 +84,7 @@ func (m *MPFRPkg) Evaluate(ctx build.BuildContext) error {
 		m.PlatformTriplets.HostArg(),
 	}
 	args = append(args, m.ExtraConfigureArgs...)
-	args = append(args, "CC="+m.CC.CC())
+	args = append(args, "CC="+m.CC.CC)
 
 	if err := ctx.Run(args...); err != nil {
 		return err

@@ -114,12 +114,19 @@ type BundleOptions struct {
 }
 
 func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options *BundleOptions) (*Bundle, error) {
-	rsyncPkg, err := rsync.FromSource(prebuilts, prebuilts, sourceManager)
+	hostTriplet := gnu.TargetTriplet(runtime.GOARCH)
+	// rsync is a host tool used to build linux-headers, so it is compiled
+	// for the build machine.
+	rsyncPkg, err := rsync.FromSource(prebuilts, prebuilts, sourceManager,
+		gnu.PlatformTriplets{Build: hostTriplet, Host: hostTriplet})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create rsync pkg: %w", err)
 	}
 
-	hostCC := NewCCPkg(prebuilts.GCC, gnu.TargetTriplet(runtime.GOARCH)+"-gcc")
+	hostCC, err := build.SelectToolchain(prebuilts, hostTriplet)
+	if err != nil {
+		return nil, fmt.Errorf("failed to select host toolchain: %w", err)
+	}
 
 	var bundle Bundle
 
@@ -134,7 +141,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	linuxHeadersPkg.Arch = options.Arch
 	bundle.LinuxHeaders = linuxHeadersPkg
 
-	host := gnu.TargetTriplet(runtime.GOARCH)
+	host := hostTriplet
 	target := gnu.TargetTriplet(options.Arch)
 	crossToolsTriplets := gnu.PlatformTriplets{Build: host, Host: host, Target: target}
 	triplets := gnu.PlatformTriplets{Build: host, Host: target, Target: target}
@@ -162,7 +169,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 			build.SimpleProvider{hostCC},
 			prebuilts,
 		},
-		prebuilts, sourceManager)
+		prebuilts, sourceManager, crossToolsTriplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create perl pkg: %w", err)
 	}
@@ -309,7 +316,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.M4 = m4Pkg
 
 	// zstd
-	zstdPkg, err := zstd.FromSource(hostPkgs, &bundle, sourceManager)
+	zstdPkg, err := zstd.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create zstd pkg: %w", err)
 	}
@@ -349,11 +356,11 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create sqlite pkg: %w", err)
 	}
-	sqlitePkg.HostCC = prebuilts.GCC
+	sqlitePkg.HostCC = hostCC
 	bundle.SQLite = sqlitePkg
 
 	// bzip2
-	bzip2Pkg, err := bzip2.FromSource(hostPkgs, &bundle, sourceManager)
+	bzip2Pkg, err := bzip2.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create bzip2 pkg: %w", err)
 	}
@@ -522,6 +529,9 @@ FillPkgs:
 		bundle.MPFR, bundle.GMP, bundle.MPC,
 		bundle.BinUtils,
 	}
+	// Wrap the prebuilt GCC as a toolchain bundle now that its dependency
+	// relations are fixed and the *prebuilt.PrebuiltPkg assertions are done.
+	bundle.GCC = NewNativeToolchain(bundle.GCC, gnu.TargetTriplet(runtime.GOARCH))
 	bundle.Make.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	bundle.M4.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	// bundle.Perl.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}

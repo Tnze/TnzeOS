@@ -2,9 +2,12 @@ package zstd
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 const Version = "1.6.0"
@@ -26,14 +29,15 @@ type ZstdPkg struct {
 	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
 	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
 
-	CC       build.CCPkg       `dep-type:"build" dep-name:"gcc|clang"`
-	BinUtils build.BinUtilsPkg `dep-type:"build" dep-name:"binutils"`
-	Make     build.Pkg         `dep-type:"build" dep-name:"make"`
+	CC   build.Toolchain `dep-type:"build"`
+	Make build.Pkg       `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+
+	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager) (*ZstdPkg, error) {
+func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*ZstdPkg, error) {
 	source, err := sourceManager.Fetch("zstd")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for zstd: %w", err)
@@ -41,6 +45,11 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg ZstdPkg
 	pkg.Source = source
+	pkg.PlatformTriplets = triplets
+
+	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
+		return nil, fmt.Errorf("failed to select C toolchain for zstd: %w", err)
+	}
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for zstd: %w", err)
@@ -63,8 +72,11 @@ func (z *ZstdPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	ctx.SetEnv("CC", z.CC.CC())
-	ctx.SetEnv("AR", z.BinUtils.ToolPrefix()+"ar")
+	ctx.SetEnv("CC", z.CC.CC)
+	ctx.SetEnv("AR", z.CC.AR)
+	ctx.SetEnv("CFLAGS", strings.Join(slices.Concat(z.CC.CFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("CXXFLAGS", strings.Join(slices.Concat(z.CC.CXXFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("LDFLAGS", strings.Join(slices.Concat(z.CC.LDFLAGS, []string{"--sysroot=/sysroot"}), " "))
 
 	// The Makefile writes its object files next to the sources, which are
 	// mounted read-only, so build from a writable copy.

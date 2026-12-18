@@ -3,6 +3,7 @@ package glibc
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
@@ -31,8 +32,8 @@ type GLibCPkg struct {
 	// Python is used by glibc's build scripts.
 	Python build.Pkg `dep-type:"build" dep-name:"python"`
 
-	// CC is the (cross) compiler that produces the target libc.
-	CC build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	// CC is the (cross) toolchain that produces the target libc.
+	CC build.Toolchain `dep-type:"build"`
 	// TargetBinUtils provides the target assembler/linker.
 	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
 	// KernelHeaders provides the target kernel headers, mounted in sysroot.
@@ -52,6 +53,10 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	pkg.Source = source
 	pkg.Name = "glibc"
 	pkg.PlatformTriplets = triplets
+
+	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
+		return nil, fmt.Errorf("failed to select C toolchain for glibc: %w", err)
+	}
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, err
@@ -85,8 +90,15 @@ func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
 		g.PlatformTriplets.TargetArg(),
 	}
 	args = append(args, g.ExtraConfigureArgs...)
-	if cc, ok := g.CC.(build.CCPkg); ok {
-		args = append(args, "CC="+cc.CC())
+	args = append(args, "CC="+g.CC.CC)
+	if s := strings.Join(g.CC.CFLAGS, " "); s != "" {
+		ctx.SetEnv("CFLAGS", s)
+	}
+	if s := strings.Join(g.CC.CXXFLAGS, " "); s != "" {
+		ctx.SetEnv("CXXFLAGS", s)
+	}
+	if s := strings.Join(g.CC.LDFLAGS, " "); s != "" {
+		ctx.SetEnv("LDFLAGS", s)
 	}
 
 	if err := ctx.Run(args...); err != nil {

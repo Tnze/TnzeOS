@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
@@ -48,10 +50,10 @@ type PythonPkg struct {
 	GDBM     build.Pkg `dep-type:"runtime" dep-name:"gdbm"`
 	OpenSSL  build.Pkg `dep-type:"runtime" dep-name:"openssl"`
 
-	CC       build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	HostCC   build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make     build.Pkg `dep-type:"build" dep-name:"make"`
-	HostZLib build.Pkg `dep-type:"build" dep-name:"zlib"`
+	CC       build.Toolchain `dep-type:"build"`
+	HostCC   build.Toolchain `dep-type:"build"`
+	Make     build.Pkg       `dep-type:"build" dep-name:"make"`
+	HostZLib build.Pkg       `dep-type:"build" dep-name:"zlib"`
 
 	// Only required when cross build
 	HostPython build.Pkg `dep-type:"build,optional" dep-name:"python"`
@@ -69,6 +71,13 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	var pkg PythonPkg
 	pkg.Source = source
 	pkg.PlatformTriplets = triplets
+
+	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
+		return nil, fmt.Errorf("failed to select C toolchain for python: %w", err)
+	}
+	if pkg.HostCC, err = build.SelectToolchain(hostPkgs, triplets.Build); err != nil {
+		return nil, fmt.Errorf("failed to select build toolchain for python: %w", err)
+	}
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for python: %w", err)
@@ -148,6 +157,16 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
+	ctx.SetEnv("CFLAGS", strings.Join(slices.Concat(p.CC.CFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("CXXFLAGS", strings.Join(slices.Concat(p.CC.CXXFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("LDFLAGS", strings.Join(slices.Concat(p.CC.LDFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	if s := strings.Join(p.HostCC.CFLAGS, " "); s != "" {
+		ctx.SetEnv("CFLAGS_FOR_BUILD", s)
+	}
+	if s := strings.Join(p.HostCC.LDFLAGS, " "); s != "" {
+		ctx.SetEnv("LDFLAGS_FOR_BUILD", s)
+	}
+
 	ctx.SetEnv("CONFIG_SITE", config)
 
 	// The build may write files next to the Python sources, which are mounted
@@ -178,9 +197,7 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 
 	cmdline = append(cmdline, p.ExtraConfigureArgs...)
 
-	if cc, ok := p.CC.(build.CCPkg); ok {
-		cmdline = append(cmdline, "CC="+cc.CC())
-	}
+	cmdline = append(cmdline, "CC="+p.CC.CC)
 
 	if err := ctx.Run(cmdline...); err != nil {
 		return err

@@ -3,6 +3,8 @@ package gmp
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
@@ -28,9 +30,9 @@ type GMPPkg struct {
 
 	M4 build.Pkg `dep-type:"build" dep-name:"m4"`
 
-	CC     build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
-	HostCC build.CCPkg `dep-type:"build" dep-name:"gcc|clang"`
-	Make   build.Pkg   `dep-type:"build" dep-name:"make"`
+	CC     build.Toolchain `dep-type:"build"`
+	HostCC build.Toolchain `dep-type:"build"`
+	Make   build.Pkg       `dep-type:"build" dep-name:"make"`
 
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 
@@ -47,6 +49,12 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	var pkg GMPPkg
 	pkg.Source = source
 	pkg.PlatformTriplets = triplets
+	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
+		return nil, fmt.Errorf("failed to select C toolchain for gmp: %w", err)
+	}
+	if pkg.HostCC, err = build.SelectToolchain(hostPkgs, triplets.Build); err != nil {
+		return nil, fmt.Errorf("failed to select build toolchain for gmp: %w", err)
+	}
 
 	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gmp: %w", err)
@@ -68,6 +76,15 @@ func (g *GMPPkg) Evaluate(ctx build.BuildContext) error {
 
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+	ctx.SetEnv("CFLAGS", strings.Join(slices.Concat(g.CC.CFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("CXXFLAGS", strings.Join(slices.Concat(g.CC.CXXFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("LDFLAGS", strings.Join(slices.Concat(g.CC.LDFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	if s := strings.Join(g.HostCC.CFLAGS, " "); s != "" {
+		ctx.SetEnv("CFLAGS_FOR_BUILD", s)
+	}
+	if s := strings.Join(g.HostCC.LDFLAGS, " "); s != "" {
+		ctx.SetEnv("LDFLAGS_FOR_BUILD", s)
+	}
 
 	args := []string{
 		filepath.Join(src, "configure"),
@@ -78,8 +95,8 @@ func (g *GMPPkg) Evaluate(ctx build.BuildContext) error {
 		"CFLAGS=-std=c17",
 	}
 	args = append(args, g.ExtraConfigureArgs...)
-	args = append(args, "CC="+g.CC.CC())
-	args = append(args, "CC_FOR_BUILD="+g.HostCC.CC())
+	args = append(args, "CC="+g.CC.CC)
+	args = append(args, "CC_FOR_BUILD="+g.HostCC.CC)
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}
