@@ -150,13 +150,7 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			return
 		}
 
-		// Prepare the root directory at ${TARGET}/tmp/${name}-root. Build
-		// dependencies are merged into it with `cp -al` (hard links) instead of
-		// being mounted as separate overlay lower layers: packages with many
-		// dependencies would otherwise push the overlayfs mount options past the
-		// one-page limit of mount(2) and fail with a truncated path. This dir
-		// lives outside the output staging dir because that one is renamed to
-		// the final output location when the build succeeds.
+		// Prepare the root directory at ${TARGET}/tmp/${name}-root.
 		rootHost := filepath.Join("tmp", fullName+"-root")
 		fullRootDir := filepath.Join(b.targetDir, rootHost)
 		b.logger.Debug("Preparing root dir", "path", fullRootDir)
@@ -165,10 +159,20 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			return
 		}
 
+		// Prepare the overlay upper and work dirs; the container root is always
+		// an overlay on the merged root, so these are needed for every build.
+		upperPath := filepath.Join(b.targetDir, "tmp", fullName+"-upper")
+		workPath := filepath.Join(b.targetDir, "tmp", fullName+"-work")
+		if err := cleanupDir(upperPath); err != nil {
+			onerror(err)
+			return
+		}
+		if err := cleanupDir(workPath); err != nil {
+			onerror(err)
+			return
+		}
+
 		// Merge the host packages into the root dir in a single `cp -al` call.
-		// cp processes sources left to right and later ones overwrite earlier
-		// ones. The order only needs to be deterministic across builds, which
-		// hostPkgs already is.
 		sources := make([]string, 0, len(hostPkgs))
 		for _, pkgPath := range hostPkgs {
 			src := filepath.Join(b.targetDir, pkgPath)
@@ -200,12 +204,14 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			outputDirHost:  outputHost,
 			loggingDirHost: loggingDir,
 
-			name:       fullName,
-			rootHost:   rootHost,
-			targetPkgs: targetPkgs,
-			output:     "/output",
-			workdir:    "/build",
-			sysroot:    "/sysroot",
+			name:          fullName,
+			rootHost:      rootHost,
+			rootUpperHost: filepath.Join("tmp", fullName+"-upper"),
+			rootWorkHost:  filepath.Join("tmp", fullName+"-work"),
+			targetPkgs:    targetPkgs,
+			output:        "/output",
+			workdir:       "/build",
+			sysroot:       "/sysroot",
 
 			envs:   ds.NewBTreeMap[string, string](),
 			inputs: ds.NewBTreeMap[string, string](),
@@ -231,6 +237,12 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 		// the next build of the same package.
 		if err := os.RemoveAll(fullRootDir); err != nil {
 			b.logger.Warn("Failed to remove root dir", "path", fullRootDir, "err", err)
+		}
+		if err := os.RemoveAll(upperPath); err != nil {
+			b.logger.Warn("Failed to remove overlay upper dir", "path", upperPath, "err", err)
+		}
+		if err := os.RemoveAll(workPath); err != nil {
+			b.logger.Warn("Failed to remove overlay work dir", "path", workPath, "err", err)
 		}
 		b.logger.Info("Build succeed", "name", fullName)
 	})
@@ -328,9 +340,6 @@ type bubbleWrapContext struct {
 
 	// rootHost is the host directory holding the merged build dependencies
 	// (host toolchain and tools), relative to the executor's target directory.
-	// It is shared by all commands of one package build and isolated between
-	// packages: writes to it (e.g. ldconfig rebuilding /etc/ld.so.cache) are
-	// visible to later commands.
 	rootHost string
 
 	name       string
@@ -344,11 +353,22 @@ type bubbleWrapContext struct {
 	inputs   *ds.BTreeMap[string, string]
 	symlinks [][2]string
 	cmdCount int
+
+	// rootWritable and rootUpperHost/rootWorkHost are set by SetRootWritable.
+	rootWritable  bool
+	rootUpperHost string
+	rootWorkHost  string
 }
 
 // SetEnv implements [build.BuildContext].
 func (b *bubbleWrapContext) SetEnv(name string, value string) {
 	b.envs.Put(name, value)
+}
+
+// SetRootWritable implements [build.BuildContext].
+func (b *bubbleWrapContext) SetRootWritable() error {
+	b.rootWritable = true
+	return nil
 }
 
 // Symlink implements [build.BuildContext].
@@ -401,13 +421,15 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 		return errors.New("invalid command")
 	}
 
-	// The merged host packages form the container root. Binding (rather than
-	// mounting an overlayfs) keeps the mount options small and makes writes to
-	// / made by one command (e.g. ldconfig rebuilding /etc/ld.so.cache, or
-	// files installed into /usr) visible to later commands of the same package
-	// build, since the root dir persists on the host for the whole build.
+	// The merged build dependencies are only ever used as an overlay lower
+	// layer: they are hard-linked copies that must not be modified, so the
+	// container root is an overlayfs on top of them and writes go to the upper
+	// layer. The overlay is mounted read-write so the child mounts below can
+	// create their mount points; unless the package asked for a writable root,
+	// it is remounted read-only afterwards.
 	if b.rootHost != "" {
-		args = append(args, "--bind", b.rootHost, "/")
+		args = append(args, "--overlay-src", b.rootHost)
+		args = append(args, "--overlay", b.rootUpperHost, b.rootWorkHost, "/")
 	}
 
 	args = append(args,
@@ -444,6 +466,12 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 	// This must come after /build is bound so the nested mounts apply.
 	for dst, src := range b.inputs.AscendAll() {
 		args = append(args, "--ro-bind", src, filepath.Join(b.workdir, dst))
+	}
+
+	// Remount the root read-only once all child mounts are in place; unless
+	// the package asked for a writable root.
+	if b.rootHost != "" && !b.rootWritable {
+		args = append(args, "--remount-ro", "/")
 	}
 
 	args = append(args,

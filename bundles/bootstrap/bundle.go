@@ -19,6 +19,7 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu/binutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/bison"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/coreutils"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/diffutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gawk"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gdbm"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/glibc"
@@ -200,11 +201,11 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.CoreUtils = coreutilsPkg
 
 	// diffutils
-	// diffutilsPkg, err := diffutils.FromSource(hostPkgs, &bundle, sourceManager, triplets)
-	// if err != nil {
-	// 	return nil, fmt.Errorf("failed to create diffutils pkg: %w", err)
-	// }
-	// bundle.DiffUtils = diffutilsPkg
+	diffutilsPkg, err := diffutils.FromSource(hostPkgs, &bundle, sourceManager, triplets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create diffutils pkg: %w", err)
+	}
+	bundle.DiffUtils = diffutilsPkg
 
 	// util-linux
 	utilLinuxPkg, err := utillinux.FromSource(hostPkgs, &bundle, sourceManager, triplets)
