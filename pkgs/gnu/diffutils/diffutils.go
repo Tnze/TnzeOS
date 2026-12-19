@@ -1,7 +1,9 @@
 package diffutils
 
 import (
+	_ "embed"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -56,9 +58,19 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 }
 
 // Descriptor implements [build.Pkg].
+//
+// PlatformTriplets is a struct field, so [build.Descriptor] hashes it into the
+// package identity automatically. The embedded config.site feeds configure
+// decisions that affect the result but is only written out at evaluate time,
+// so it is hashed manually.
 func (p *DiffutilsPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("diffutils", p.Source.Descriptor().Version, build.CategoryDefault, p)
+	desc := build.Descriptor("diffutils", p.Source.Descriptor().Version, build.CategoryDefault, p)
+	build.HashString(desc.ExtraConfig, configSiteContent)
+	return desc
 }
+
+//go:embed config.site
+var configSiteContent string
 
 // Evaluate implements [build.Pkg].
 func (p *DiffutilsPkg) Evaluate(ctx build.BuildContext) error {
@@ -67,8 +79,29 @@ func (p *DiffutilsPkg) Evaluate(ctx build.BuildContext) error {
 		return err
 	}
 
-	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	// config.site answers the configure probes that cannot run test programs
+	// while cross compiling; see the file for details.
+	configSite, err := os.CreateTemp(os.TempDir(), "config.site-*")
+	if err != nil {
+		return fmt.Errorf("failed to create tmp file for config.site: %w", err)
+	}
+	defer os.Remove(configSite.Name())
+
+	if _, err := configSite.WriteString(configSiteContent); err != nil {
+		return fmt.Errorf("failed to write config.site: %w", err)
+	}
+	if err := configSite.Close(); err != nil {
+		return fmt.Errorf("failed to close tmp file: %w", err)
+	}
+	config, err := ctx.Input(configSite.Name())
+	if err != nil {
+		return err
+	}
+	ctx.SetEnv("CONFIG_SITE", config)
+
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+
+	ctx.SetEnv("CC", p.CC.CC)
 	ctx.SetEnv("CFLAGS", strings.Join(slices.Concat(p.CC.CFLAGS, []string{"--sysroot=/sysroot"}), " "))
 	ctx.SetEnv("CXXFLAGS", strings.Join(slices.Concat(p.CC.CXXFLAGS, []string{"--sysroot=/sysroot"}), " "))
 	ctx.SetEnv("LDFLAGS", strings.Join(slices.Concat(p.CC.LDFLAGS, []string{"--sysroot=/sysroot"}), " "))
@@ -76,16 +109,16 @@ func (p *DiffutilsPkg) Evaluate(ctx build.BuildContext) error {
 	cmdline := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
-		"--with-sysroot=/sysroot",
+		// "--with-sysroot=/sysroot",
 		p.PlatformTriplets.BuildArg(),
 		p.PlatformTriplets.HostArg(),
 		"--disable-nls",
-		"CC=" + p.CC.CC,
 	}
 
 	if err := ctx.Run(cmdline...); err != nil {
 		return err
 	}
+
 	if err := ctx.Run("make"); err != nil {
 		return err
 	}

@@ -76,6 +76,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
 		return nil, fmt.Errorf("failed to select C toolchain for python: %w", err)
 	}
+
 	if pkg.HostCC, err = build.SelectToolchain(hostPkgs, triplets.Build); err != nil {
 		return nil, fmt.Errorf("failed to select build toolchain for python: %w", err)
 	}
@@ -86,43 +87,15 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// configureArgs are the flags for ./configure that come from package-level
-// constants (as opposed to ExtraConfigureArgs, which is a struct field and is
-// hashed automatically by [build.Descriptor]). They are part of the package
-// descriptor, so changing them rebuilds the interpreter.
-//
-// pkg-config is not part of the prebuilt set, so configure detects the optional
-// libraries from their headers and sonames in /usr. --without-system-libmpdec
-// keeps the bundled mpdecimal, otherwise _decimal silently falls back to the
-// pure-Python implementation when no system library is installed. PGO is left
-// off because its training run needs AF_UNIX sockets, which the build sandbox
-// does not allow.
-//
-// ensurepip is disabled because `make install` runs it with the *host* python
-// (resolved from PATH), and the prebuilt host python does not ship the zlib
-// extension module, so `import zlib` fails and ensurepip aborts. The target
-// interpreter built here does have zlib, but it is for the target architecture
-// and cannot run on the build machine. pip can be bootstrapped later on the
-// target system instead.
-var configureArgs = []string{
-	"--prefix=/usr",
-	"--with-ensurepip=no",
-	"--with-pkg-config=no",
-	"--without-system-libmpdec",
-}
-
 // Descriptor implements [build.Pkg].
 //
 // PlatformTriplets and ExtraConfigureArgs are untagged struct fields, so
 // [build.Descriptor] hashes them into the package identity automatically. The
-// package-level configureArgs and the embedded config.site are added manually
-// because they are not fields; config.site feeds configure decisions that
-// affect the result but is only written out at evaluate time.
+// embedded config.site is added manually because it is not a field; it feeds
+// configure decisions that affect the result but is only written out at
+// evaluate time.
 func (p *PythonPkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor("python", p.Source.Descriptor().Version, build.CategoryDefault, p)
-	for _, arg := range configureArgs {
-		build.HashString(desc.ExtraConfig, arg)
-	}
 	build.HashString(desc.ExtraConfig, configSiteContent)
 	return desc
 }
@@ -182,6 +155,32 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 		buildPython = py.Python()
 	}
 
+	if err := ctx.Run(filepath.Join(src, "configure"), "--help"); err != nil {
+		return err
+	}
+
+	// pkg-config is not part of the prebuilt set, so configure detects the
+	// optional libraries from their headers and sonames in /usr.
+	// --without-system-libmpdec keeps the bundled mpdecimal, otherwise
+	// _decimal silently falls back to the pure-Python implementation when
+	// no system library is installed. PGO is left off because its training
+	// run needs AF_UNIX sockets, which the build sandbox does not allow.
+	//
+	// ensurepip is disabled because `make install` runs it with the *host*
+	// python (resolved from PATH), and the prebuilt host python does not
+	// ship the zlib extension module, so `import zlib` fails and ensurepip
+	// aborts. The target interpreter built here does have zlib, but it is
+	// for the target architecture and cannot run on the build machine. pip
+	// can be bootstrapped later on the target system instead.
+	//
+	// CPython's configure has no --with-sysroot option; --sysroot in
+	// CFLAGS/LDFLAGS covers libc and the default header search paths.
+	// OpenSSL is the exception: without --with-openssl, configure's
+	// OpenSSL probe matches the *build* root's /usr (aarch64 headers on a
+	// cross build) and emits -I/usr/include, an absolute path that
+	// --sysroot does not redirect, breaking _ssl and _hashlib. The
+	// sysroot is mounted at /sysroot, where OpenSSL is installed with
+	// prefix /usr.
 	cmdline := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
@@ -190,6 +189,7 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 		"--with-ensurepip=no",
 		"--with-pkg-config=no",
 		"--without-system-libmpdec",
+		"--with-openssl=/sysroot/usr",
 		"--with-build-python=" + buildPython,
 	}
 

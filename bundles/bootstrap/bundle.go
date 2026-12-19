@@ -405,7 +405,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.OpenSSL = opensslPkg
 
 	// host python
-	hostPythonPkg, err := python.FromSource(prebuilts, &bundle, sourceManager, crossToolsTriplets)
+	hostPythonPkg, err := python.FromSource(prebuilts, prebuilts, sourceManager, crossToolsTriplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create host python pkg: %w", err)
 	}

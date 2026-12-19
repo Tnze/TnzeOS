@@ -1,0 +1,8 @@
+# Answers for configure probes that cannot run while cross compiling.
+#
+# diffutils' gnulib "does this function work" checks try to run a test program
+# whenever the function exists, which hard-errors in a cross build. The values
+# below are the guesses gnulib itself makes for non-Solaris/Cygwin hosts; glibc
+# guarantees strcasecmp works, and the POSIX getopt is correct on glibc.
+gl_cv_func_strcasecmp_works=guessing yes
+gl_cv_func_getopt_posix=guessing yes

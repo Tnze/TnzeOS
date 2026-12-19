@@ -4,4 +4,4 @@ bootstrap:
 
 # Cleanup target directory
 clean:
-    rm -rf ./target/build ./target/log ./target/out ./target/src ./target/tmp
+    rm -rf ./target/build ./target/log ./target/out ./target/src ./target/tmp ./target/root

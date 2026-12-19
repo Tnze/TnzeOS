@@ -115,6 +115,8 @@ aarch64 的 prebuilt 归档，反过来也一样。不同架构（或不同 buil
   正确的编译器/解释器名字。
 - python 通过 `config.site` 回答无法在容器内运行的探测（`getaddrinfo`、
   `/dev/ptmx` 等），并用 `--with-build-python` 指向 build 机器的解释器。
+- diffutils 同样用内嵌 `config.site` 预置 gnulib 缓存变量（
+  `gl_cv_func_strcasecmp_works` 等），跳过交叉编译时无法运行的测试程序。
 - ncurses cross 构建使用 `--disable-stripping`，因为容器内不能运行目标
   `strip`。
 
