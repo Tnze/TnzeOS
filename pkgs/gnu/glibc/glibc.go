@@ -128,7 +128,6 @@ func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
 		{"bin", "./usr/bin"},
 		{"sbin", "./usr/sbin"},
 		{"lib", "./usr/lib"},
-		// {"lib64", "./usr/lib64"},
 	}
 	if err := ctx.Run("mkdir", "-p", filepath.Join(out, "usr", "lib")); err != nil {
 		return err

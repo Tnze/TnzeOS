@@ -76,6 +76,9 @@ func (p *UtilLinuxPkg) Evaluate(ctx build.BuildContext) error {
 	cmds := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
+		"--bindir=/usr/bin",
+		"--sbindir=/usr/sbin",
+		"--libdir=/usr/lib",
 		"--with-sysroot=/sysroot",
 		p.PlatformTriplets.BuildArg(),
 		p.PlatformTriplets.HostArg(),

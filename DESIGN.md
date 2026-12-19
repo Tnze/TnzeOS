@@ -142,8 +142,8 @@ layout.
 ## Bundles
 
 The bwrap executor merges the `build` dependencies into a single root
-directory with hard-linked copies (`cp -al`) and bind-mounts it, so the root
-no longer grows with the dependency count. The `sysroot` is still mounted as
+directory with hard-linked copies (`cp -al`) and mounts it as a read-only
+overlay, so the root no longer grows with the dependency count. The `sysroot` is still mounted as
 one overlay layer per dependency, which is fine for the typically small
 target dependency trees.
 

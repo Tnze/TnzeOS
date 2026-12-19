@@ -11,8 +11,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
-const Version = "1.26"
-
 // https://ftp.gnu.org/gnu/gdbm/gdbm-1.26.tar.gz
 
 // GDBMPkg builds GNU dbm.

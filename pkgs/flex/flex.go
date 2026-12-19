@@ -6,8 +6,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
-const Version = "2.6.4"
-
 // https://github.com/westes/flex/releases/download/v2.6.4/flex-2.6.4.tar.lz
 
 var configureArgs = []string{"--prefix=/usr"}

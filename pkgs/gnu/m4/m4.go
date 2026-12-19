@@ -11,8 +11,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
-const Version = "1.4.21"
-
 // https://ftp.gnu.org/gnu/m4/m4-1.4.21.tar.xz
 
 // M4Pkg builds GNU m4.

@@ -11,8 +11,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
-const Version = "5.3"
-
 // https://ftp.gnu.org/gnu/bash/bash-5.3.tar.gz
 
 // BashPkg builds GNU bash.

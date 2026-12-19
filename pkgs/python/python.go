@@ -17,9 +17,10 @@ import (
 
 // PythonPkg builds CPython.
 //
-// The interpreter itself only needs libc. zlib and xz are declared as build
-// dependencies so that configure finds their headers in /usr, and because the
-// zlib and lzma extension modules load their shared libraries at runtime.
+// The interpreter itself only needs libc. zlib and xz are runtime
+// dependencies: they are mounted under /sysroot, where configure finds their
+// headers and libraries through --sysroot, and the zlib and lzma extension
+// modules load their shared libraries at runtime.
 // ensurepip is disabled during the build (see configureArgs); pip is
 // bootstrapped on the target system later.
 type PythonPkg struct {
@@ -114,12 +115,15 @@ var configureArgs = []string{
 //
 // PlatformTriplets and ExtraConfigureArgs are untagged struct fields, so
 // [build.Descriptor] hashes them into the package identity automatically. The
-// package-level configureArgs are added manually because they are not fields.
+// package-level configureArgs and the embedded config.site are added manually
+// because they are not fields; config.site feeds configure decisions that
+// affect the result but is only written out at evaluate time.
 func (p *PythonPkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor("python", p.Source.Descriptor().Version, build.CategoryDefault, p)
 	for _, arg := range configureArgs {
 		build.HashString(desc.ExtraConfig, arg)
 	}
+	build.HashString(desc.ExtraConfig, configSiteContent)
 	return desc
 }
 
@@ -169,10 +173,7 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 
 	ctx.SetEnv("CONFIG_SITE", config)
 
-	// The build may write files next to the Python sources, which are mounted
-	// read-only, so build from a writable copy of the tree.
-	const workSrc = "source"
-	if err := ctx.Run("cp", "-a", src, workSrc); err != nil {
+	if err := ctx.SetRootWritable(); err != nil {
 		return err
 	}
 
@@ -182,7 +183,7 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 	}
 
 	cmdline := []string{
-		filepath.Join(workSrc, "configure"),
+		filepath.Join(src, "configure"),
 		"--prefix=/usr",
 		p.PlatformTriplets.BuildArg(),
 		p.PlatformTriplets.HostArg(),
@@ -190,9 +191,6 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 		"--with-pkg-config=no",
 		"--without-system-libmpdec",
 		"--with-build-python=" + buildPython,
-		// "cross_compiling=yes",
-		"CFLAGS=--sysroot=/sysroot",
-		"LDFLAGS=--sysroot=/sysroot",
 	}
 
 	cmdline = append(cmdline, p.ExtraConfigureArgs...)
@@ -209,7 +207,7 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 }
 
 func (p *PythonPkg) Python() string {
-	// TODO: Get the persise version from source?
+	// TODO: Get the persistent version from source?
 	return "python3"
 }
 

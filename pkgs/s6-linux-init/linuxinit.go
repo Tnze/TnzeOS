@@ -8,8 +8,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
-const Version = "1.2.0.2"
-
 // https://skarnet.org/software/s6-linux-init/s6-linux-init-1.2.0.2.tar.gz
 
 var configureArgs = []string{
@@ -36,8 +34,9 @@ type S6LinuxInitPkg struct {
 	Execline build.Pkg `dep-type:"sysroot,runtime" dep-name:"execline"`
 	S6       build.Pkg `dep-type:"sysroot,runtime" dep-name:"s6"`
 
-	// CC and TargetBinUtils are the cross compiler and binutils. Leave them
-	// nil for a native build.
+	// CC and TargetBinUtils are the compiler and binutils used to build. They
+	// have no dep-name tag, so [build.FillDeps] cannot fill them and rejects
+	// nil fields: set them before calling it, also for a native build.
 	CC             build.Pkg `dep-type:"build"`
 	TargetBinUtils build.Pkg `dep-type:"build"`
 	// LibC and KernelHeaders provide the target sysroot for cross builds.

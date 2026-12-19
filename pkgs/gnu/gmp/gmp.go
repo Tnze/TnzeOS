@@ -11,8 +11,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
-const Version = "6.3.0"
-
 // GMPPkg builds GNU MP.
 type GMPPkg struct {
 	Source build.Pkg `dep-type:"input"`
@@ -76,7 +74,7 @@ func (g *GMPPkg) Evaluate(ctx build.BuildContext) error {
 
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
-	ctx.SetEnv("CFLAGS", strings.Join(slices.Concat(g.CC.CFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("CFLAGS", strings.Join(slices.Concat(g.CC.CFLAGS, []string{"--sysroot=/sysroot", "-std=c17"}), " "))
 	ctx.SetEnv("CXXFLAGS", strings.Join(slices.Concat(g.CC.CXXFLAGS, []string{"--sysroot=/sysroot"}), " "))
 	ctx.SetEnv("LDFLAGS", strings.Join(slices.Concat(g.CC.LDFLAGS, []string{"--sysroot=/sysroot"}), " "))
 	if s := strings.Join(g.HostCC.CFLAGS, " "); s != "" {
@@ -92,7 +90,6 @@ func (g *GMPPkg) Evaluate(ctx build.BuildContext) error {
 		"--with-sysroot=/sysroot",
 		g.PlatformTriplets.BuildArg(),
 		g.PlatformTriplets.HostArg(),
-		"CFLAGS=-std=c17",
 	}
 	args = append(args, g.ExtraConfigureArgs...)
 	args = append(args, "CC="+g.CC.CC)

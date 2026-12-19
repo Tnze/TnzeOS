@@ -7,6 +7,11 @@ import (
 	"github.com/Tnze/TnzeOS/build"
 )
 
+// Bundle has base packages for 2 purpose:
+//  1. As a basic build environment running on build host.
+//     To simplify packages' build time dependencies defination.
+//  2. As a basic runtime enviroment on target system.
+//     To simplify final rootfs defination.
 type Bundle struct {
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 
@@ -28,6 +33,25 @@ type Bundle struct {
 	M4     build.Pkg `dep-type:"runtime" dep-name:"m4"`
 	Bison  build.Pkg `dep-type:"runtime" dep-name:"bison"`
 	Python build.Pkg `dep-type:"runtime" dep-name:"python"`
+}
+
+type LibC int
+
+const (
+	LibCGlibC LibC = iota
+	LibCMusl
+)
+
+type CToolchain int
+
+const (
+	CToolchainGNU CToolchain = iota
+	CToolchainLLVM
+)
+
+type Options struct {
+	LibC
+	CToolchain
 }
 
 // Descriptor implements [build.Pkg].

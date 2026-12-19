@@ -11,8 +11,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
-const Version = "4.10"
-
 // https://ftp.gnu.org/gnu/sed/sed-4.10.tar.xz
 
 // SedPkg builds GNU sed.

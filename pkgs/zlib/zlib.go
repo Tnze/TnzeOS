@@ -11,15 +11,13 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
-const Version = "1.4"
-
 // https://www.zlib.net/zlib-1.4.tar.xz
 
 // ZlibPkg builds zlib.
 //
 // zlib does not use autotools: its configure script is hand written and falls
-// back to "cc" when CC is unset, while the prebuilt compiler is installed as
-// "gcc" only.
+// back to "cc" when CC is unset, so Evaluate exports CC explicitly from the
+// selected [build.Toolchain].
 type ZlibPkg struct {
 	Source build.Pkg `dep-type:"input"`
 
@@ -85,6 +83,7 @@ func (z *ZlibPkg) Evaluate(ctx build.BuildContext) error {
 	cmdline := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
+		z.PlatformTriplets.HostArg(),
 	}
 	if err := ctx.Run(cmdline...); err != nil {
 		return err

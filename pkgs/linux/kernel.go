@@ -13,14 +13,17 @@ import (
 //
 // The package supports native and cross builds. For a native build leave
 // Target, CrossCC and CrossBinUtils empty; the kernel is built with the host
-// compiler from HostCC. For a cross build set Target to the GNU triplet and
-// fill CrossCC and CrossBinUtils with the target compiler and binutils.
+// compiler found on PATH, which the common base bundle provides. For a cross
+// build set Target to the GNU triplet and fill CrossCC and CrossBinUtils with
+// the target compiler and binutils.
 type KernelPkg struct {
 	Source build.Pkg `dep-type:"input"`
 	Base   build.Pkg `dep-type:"build" dep-name:"base"`
 
 	// Flex and BC generate the Kconfig parser and the time conversion
-	// constants. The kernel source tarball does not ship those generated files.
+	// constants. The released source tarball already ships the generated
+	// kconfig parser, but timeconst.h is produced at build time from
+	// kernel/time/timeconst.bc by bc.
 	Flex build.Pkg `dep-type:"build" dep-name:"flex"`
 	BC   build.Pkg `dep-type:"build" dep-name:"bc"`
 
@@ -63,11 +66,11 @@ func (k *KernelPkg) Descriptor() *build.PkgDesc {
 	desc := build.Descriptor(name, k.Source.Descriptor().Version, build.CategoryDefault, k)
 	// The reflection hashes the raw fields, but the output depends on the
 	// resolved values, which apply defaults per arch. Hash the effective ones
-	// so that a package with the same effective configuration has the same
-	// identity.
+	// here as well so that these values are guaranteed to contribute to the
+	// identity; note the raw fields are hashed too, so the identity follows
+	// the raw fields as well.
 	for _, s := range []string{
 		k.arch(),
-		k.Target,
 		k.defconfig(),
 		k.image(),
 		k.imagePath(),

@@ -20,7 +20,10 @@ type BinutilsPkg struct {
 	// for a native toolchain, where the tools are installed unprefixed.
 	ProgramPrefix string
 
-	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
+	Bash build.Pkg `dep-type:"build" dep-name:"bash"`
+	// An already-built binutils (the prebuilts', or the cross binutils created
+	// before this one) used to build binutils itself. The provider resolves
+	// this by first match, so the rebuilt binutils must not be in it.
 	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
 	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`

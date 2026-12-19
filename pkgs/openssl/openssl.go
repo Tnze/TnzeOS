@@ -8,8 +8,6 @@ import (
 	"github.com/Tnze/TnzeOS/build/source"
 )
 
-const Version = "4.1.0"
-
 // https://www.openssl.org/source/openssl-4.1.0.tar.gz
 
 // OpenSSLPkg builds OpenSSL. The _ssl and _hashlib extension modules of Python
@@ -71,8 +69,7 @@ func Target(arch string) string {
 
 // Descriptor implements [build.Pkg].
 func (o *OpenSSLPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor("openssl", o.Source.Descriptor().Version, build.CategoryDefault, o)
-	return desc
+	return build.Descriptor("openssl", o.Source.Descriptor().Version, build.CategoryDefault, o)
 }
 
 // Evaluate implements [build.Pkg].

@@ -11,8 +11,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
-const Version = "4.11.0"
-
 // https://ftp.gnu.org/gnu/findutils/findutils-4.11.0.tar.xz
 
 // FindUtilsPkg builds GNU findutils.

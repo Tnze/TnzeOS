@@ -11,8 +11,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
-const Version = "8.3"
-
 // https://ftp.gnu.org/gnu/readline/readline-8.3.tar.gz
 
 // ReadlinePkg builds GNU readline.
@@ -62,8 +60,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 // Descriptor implements [build.Pkg].
 func (r *ReadlinePkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor("readline", r.Source.Descriptor().Version, build.CategoryDefault, r)
-	return desc
+	return build.Descriptor("readline", r.Source.Descriptor().Version, build.CategoryDefault, r)
 }
 
 // Evaluate implements [build.Pkg].

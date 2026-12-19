@@ -3,6 +3,8 @@ package exec
 import (
 	"context"
 	"crypto/sha3"
+	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"iter"
@@ -24,8 +26,10 @@ type BubbleWrapExecutor struct {
 	logger    *slog.Logger
 	targetDir string
 
-	cache     map[[32]byte]<-chan struct{}
-	cacheLock sync.Mutex
+	cache         map[[32]byte]<-chan struct{}
+	cacheLock     sync.Mutex
+	rootCache     map[[32]byte]<-chan struct{}
+	rootCacheLock sync.Mutex
 }
 
 func NewBubbleWrapExecutor(jobServer *JobServer, target string) *BubbleWrapExecutor {
@@ -34,6 +38,7 @@ func NewBubbleWrapExecutor(jobServer *JobServer, target string) *BubbleWrapExecu
 		logger:    slog.Default(),
 		targetDir: target,
 		cache:     make(map[[32]byte]<-chan struct{}),
+		rootCache: make(map[[32]byte]<-chan struct{}),
 	}
 }
 
@@ -71,7 +76,7 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 		return ch
 	}
 
-	fullName := fmt.Sprintf("%s-%s-%02x", desc.Name, desc.Version, hash)
+	fullName := build.FullNameDesc(desc)
 
 	fullOutputDir := filepath.Join(b.targetDir, desc.Category.Name(), fullName)
 	if _, err := os.Stat(fullOutputDir); err == nil {
@@ -87,7 +92,21 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 	}
 
 	wg.Go(func() {
+		built := false
 		defer close(ch)
+		defer func() {
+			if !built {
+				// Never keep a failed build in the cache: the closed channel
+				// alone would make a later request treat it as "already built".
+				b.cacheLock.Lock()
+				delete(b.cache, hash)
+				b.cacheLock.Unlock()
+			}
+		}()
+
+		if ctx.Err() != nil {
+			return
+		}
 
 		for _, dep := range deps {
 			select {
@@ -122,16 +141,22 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			targetPkgs = append(targetPkgs, pkgPath)
 		}
 
-		outputHost := filepath.Join("tmp", fullName)
+		tmpDir := filepath.Join("tmp", fullName)
 		workingDir := filepath.Join("build", fullName)
 		loggingDir := filepath.Join("log", fullName)
 
 		// Prepare tmp output dir at ${TARGET}/tmp/${name}
-		fullTmpOutDir := filepath.Join(b.targetDir, outputHost)
-		b.logger.Debug("Preparing tmp dir", "path", fullTmpOutDir)
-		if err := cleanupDir(fullTmpOutDir); err != nil {
+		tmpDirHost := filepath.Join(b.targetDir, tmpDir)
+		b.logger.Debug("Preparing tmp dir", "path", tmpDirHost)
+		if err := cleanupDir(tmpDirHost); err != nil {
 			onerror(err)
 			return
+		}
+		for _, subdir := range []string{"output", "overlay-work", "overlay-upper"} {
+			if err := os.Mkdir(filepath.Join(tmpDirHost, subdir), 0755); err != nil {
+				onerror(fmt.Errorf("failed to create tmp dir %q: %w", subdir, err))
+				return
+			}
 		}
 
 		// Prepare working dir at ${TARGET}/build/${name}
@@ -150,47 +175,16 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			return
 		}
 
-		// Prepare the root directory at ${TARGET}/tmp/${name}-root.
-		rootHost := filepath.Join("tmp", fullName+"-root")
-		fullRootDir := filepath.Join(b.targetDir, rootHost)
-		b.logger.Debug("Preparing root dir", "path", fullRootDir)
-		if err := cleanupDir(fullRootDir); err != nil {
+		// Preparing buildroot
+		buildrootDir, err := b.mergeRoot(ctx, hostPkgs, true)
+		if err != nil {
 			onerror(err)
 			return
 		}
 
-		// Prepare the overlay upper and work dirs; the container root is always
-		// an overlay on the merged root, so these are needed for every build.
-		upperPath := filepath.Join(b.targetDir, "tmp", fullName+"-upper")
-		workPath := filepath.Join(b.targetDir, "tmp", fullName+"-work")
-		if err := cleanupDir(upperPath); err != nil {
-			onerror(err)
-			return
-		}
-		if err := cleanupDir(workPath); err != nil {
-			onerror(err)
-			return
-		}
-
-		// Merge the host packages into the root dir in a single `cp -al` call.
-		sources := make([]string, 0, len(hostPkgs))
-		for _, pkgPath := range hostPkgs {
-			src := filepath.Join(b.targetDir, pkgPath)
-			if _, err := os.Stat(src); err != nil {
-				onerror(fmt.Errorf("host package %s not found: %w", pkgPath, err))
-				return
-			}
-			sources = append(sources, src+"/.")
-		}
-		b.logger.Debug("Merging host packages into root", "sources", sources, "dst", fullRootDir)
-		if err := mergeDir(sources, fullRootDir); err != nil {
-			onerror(err)
-			return
-		}
-
-		// The merged root has no /etc/ld.so.cache, so internalize the host's one
-		// to let the container's dynamic linker resolve the host libraries.
-		if err := internalizeLdSoCache(fullRootDir); err != nil {
+		// Preparing sysroot
+		sysrootDir, err := b.mergeRoot(ctx, targetPkgs, false)
+		if err != nil {
 			onerror(err)
 			return
 		}
@@ -200,22 +194,23 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			Context:  ctx,
 			logger:   b.logger.With("name", desc.Name, "version", desc.Version),
 
+			buildrootHost:  buildrootDir,
+			sysrootHost:    sysrootDir,
+			tmpDirHost:     tmpDir,
 			workingDirHost: workingDir,
-			outputDirHost:  outputHost,
 			loggingDirHost: loggingDir,
 
-			name:          fullName,
-			rootHost:      rootHost,
-			rootUpperHost: filepath.Join("tmp", fullName+"-upper"),
-			rootWorkHost:  filepath.Join("tmp", fullName+"-work"),
-			targetPkgs:    targetPkgs,
-			output:        "/output",
-			workdir:       "/build",
-			sysroot:       "/sysroot",
+			name:    fullName,
+			output:  "/output",
+			workdir: "/build",
+			sysroot: "/sysroot",
 
 			envs:   ds.NewBTreeMap[string, string](),
 			inputs: ds.NewBTreeMap[string, string](),
 		}
+
+		bctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+
 		if err := target.Evaluate(&bctx); err != nil {
 			if !errors.Is(err, context.Canceled) && ctx.Err() == nil {
 				bctx.logger.Error("Failed to build package", "err", err)
@@ -229,21 +224,16 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			return
 		}
 
-		if err := os.Rename(fullTmpOutDir, fullOutputDir); err != nil {
+		if err := os.Rename(filepath.Join(tmpDirHost, "output"), fullOutputDir); err != nil {
 			onerror(err)
 			return
 		}
-		// On failure this directory stays behind and is cleaned up at the start of
-		// the next build of the same package.
-		if err := os.RemoveAll(fullRootDir); err != nil {
-			b.logger.Warn("Failed to remove root dir", "path", fullRootDir, "err", err)
+
+		if err := os.RemoveAll(tmpDirHost); err != nil {
+			b.logger.Warn("Failed to remove tmp dir", "path", tmpDirHost, "err", err)
 		}
-		if err := os.RemoveAll(upperPath); err != nil {
-			b.logger.Warn("Failed to remove overlay upper dir", "path", upperPath, "err", err)
-		}
-		if err := os.RemoveAll(workPath); err != nil {
-			b.logger.Warn("Failed to remove overlay work dir", "path", workPath, "err", err)
-		}
+
+		built = true
 		b.logger.Info("Build succeed", "name", fullName)
 	})
 	return ch
@@ -306,25 +296,109 @@ func (b *BubbleWrapExecutor) allPkgFullName(
 	) bool,
 	desc *build.PkgDesc,
 ) iter.Seq[string] {
-	var hashBuffer [32]byte
-	h := sha3.New256()
-	done := make(map[[32]byte]struct{})
+	done := make(map[string]struct{})
 	return func(yield func(string) bool) {
-		walker(desc, func(desc *build.PkgDesc) bool {
-			desc.Hash(h)
-			h.Sum(hashBuffer[:0])
-			h.Reset()
-
-			if _, ok := done[hashBuffer]; !ok {
-				done[hashBuffer] = struct{}{}
-				fullName := fmt.Sprintf("%s-%s-%02x", desc.Name, desc.Version, hashBuffer)
-				if !yield(filepath.Join(desc.Category.Name(), fullName)) {
+		walker(desc, func(d *build.PkgDesc) bool {
+			fullName := build.FullNameDesc(d)
+			if _, ok := done[fullName]; !ok {
+				done[fullName] = struct{}{}
+				if !yield(filepath.Join(d.Category.Name(), fullName)) {
 					return false
 				}
 			}
 			return true
 		})
 	}
+}
+
+func (b *BubbleWrapExecutor) mergeRoot(ctx context.Context, paths []string, runLdconfig bool) (string, error) {
+	h := sha3.New256()
+	for _, path := range paths {
+		binary.Write(h, binary.BigEndian, len(path))
+		h.Write([]byte(path))
+	}
+	hash := [32]byte(h.Sum(nil))
+	hashStr := hex.EncodeToString(hash[:])
+	dst := filepath.Join(b.targetDir, "root", hashStr)
+	dstTarget := filepath.Join("root", hashStr)
+
+	b.rootCacheLock.Lock()
+	if ch, ok := b.rootCache[hash]; ok {
+		b.rootCacheLock.Unlock()
+		<-ch
+
+		if _, err := os.Stat(dst); err == nil {
+			return dstTarget, nil
+		}
+		b.logger.Debug("Skip merge root", "hash", hashStr)
+		return dstTarget, nil
+	}
+	ch := make(chan struct{})
+	b.rootCache[hash] = ch
+	defer close(ch)
+	b.rootCacheLock.Unlock()
+
+	// Cached
+	if _, err := os.Stat(dst); err == nil {
+		return dstTarget, nil
+	}
+
+	b.logger.Debug("Start merge root", "path", paths, "hash", hashStr)
+
+	// Create tmp dir
+	tmp := filepath.Join(b.targetDir, "tmp", "root-"+hashStr)
+	if err := os.MkdirAll(tmp, 0755); err != nil {
+		return "", fmt.Errorf("failed to create tmp root dir at %s: %w", tmp, err)
+	}
+
+	if len(paths) > 0 {
+		// Merge the host packages into the root dir in a single `cp -al` call.
+		mergeArgs := make([]string, 0, 1+len(paths)+1)
+		mergeArgs = append(mergeArgs, "-al")
+		for _, pkgPath := range paths {
+			path := filepath.Join(b.targetDir, pkgPath)
+			mergeArgs = append(mergeArgs, path+string(filepath.Separator)+".") // the Join cleans the path, but we need keep the "/."
+		}
+		mergeArgs = append(mergeArgs, tmp)
+
+		b.logger.Debug("Copying root content", "args", mergeArgs)
+		cmd := exec.CommandContext(ctx, "cp", mergeArgs...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			_ = os.RemoveAll(tmp)
+			if context.Cause(ctx) == nil {
+				b.logger.Error("Failed to merge root", "cmd", cmd, "out", out)
+			}
+			return "", fmt.Errorf("failed to copy root content: %w", err)
+		}
+
+		// Update ld.so cache
+		if runLdconfig {
+			b.logger.Debug("Running ldconfig")
+			cmd := exec.CommandContext(ctx,
+				"bwrap",
+				"--bind", tmp, "/",
+				"--",
+				"ldconfig",
+			)
+			cmd.Env = []string{
+				"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+			}
+
+			if err := cmd.Run(); err != nil {
+				return "", fmt.Errorf("failed to run ldconfig: %w", err)
+			}
+		}
+	}
+
+	// Move tmp to dst
+	if err := os.MkdirAll(filepath.Join(b.targetDir, "root"), 0755); err != nil {
+		return "", fmt.Errorf("failed to create root dir: %w", err)
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		return "", fmt.Errorf("failed to move root dir: %w", err)
+	}
+
+	return dstTarget, nil
 }
 
 var ErrUnsupportedInputPath = errors.New("UnsupportedInputPath")
@@ -334,20 +408,16 @@ type bubbleWrapContext struct {
 	context.Context
 	logger *slog.Logger
 
+	buildrootHost  string
+	sysrootHost    string
+	tmpDirHost     string // contains output, overlay-upper and overlay-work
 	workingDirHost string
-	outputDirHost  string
 	loggingDirHost string
 
-	// rootHost is the host directory holding the merged build dependencies
-	// (host toolchain and tools), relative to the executor's target directory.
-	rootHost string
-
-	name       string
-	targetPkgs []string // mount to sysroot
-	output     string
-	workdir    string
-	sysroot    string
-	category   string
+	name    string
+	output  string
+	workdir string
+	sysroot string
 
 	envs     *ds.BTreeMap[string, string]
 	inputs   *ds.BTreeMap[string, string]
@@ -355,9 +425,7 @@ type bubbleWrapContext struct {
 	cmdCount int
 
 	// rootWritable and rootUpperHost/rootWorkHost are set by SetRootWritable.
-	rootWritable  bool
-	rootUpperHost string
-	rootWorkHost  string
+	rootWritable bool
 }
 
 // SetEnv implements [build.BuildContext].
@@ -427,9 +495,14 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 	// layer. The overlay is mounted read-write so the child mounts below can
 	// create their mount points; unless the package asked for a writable root,
 	// it is remounted read-only afterwards.
-	if b.rootHost != "" {
-		args = append(args, "--overlay-src", b.rootHost)
-		args = append(args, "--overlay", b.rootUpperHost, b.rootWorkHost, "/")
+	if b.buildrootHost != "" {
+		args = append(args, "--overlay-src", b.buildrootHost)
+		args = append(args,
+			"--overlay",
+			filepath.Join(b.tmpDirHost, "overlay-upper"),
+			filepath.Join(b.tmpDirHost, "overlay-work"),
+			"/",
+		)
 	}
 
 	args = append(args,
@@ -448,18 +521,10 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 		args = append(args, "--symlink", symlink[0], symlink[1])
 	}
 
-	switch len(b.targetPkgs) {
-	case 0:
-	case 1:
-		args = append(args, "--ro-bind", b.targetPkgs[0], b.sysroot)
-	default:
-		for _, path := range b.targetPkgs {
-			args = append(args, "--overlay-src", path)
-		}
-		args = append(args, "--ro-overlay", b.sysroot)
-	}
+	// mount /sysroot
+	args = append(args, "--ro-bind", b.sysrootHost, b.sysroot)
 
-	args = append(args, "--bind", b.outputDirHost, b.output)
+	args = append(args, "--bind", filepath.Join(b.tmpDirHost, "output"), b.output)
 	args = append(args, "--bind", b.workingDirHost, b.workdir)
 
 	// Expose files registered through [BuildContext.Input] inside the workdir.
@@ -470,7 +535,7 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 
 	// Remount the root read-only once all child mounts are in place; unless
 	// the package asked for a writable root.
-	if b.rootHost != "" && !b.rootWritable {
+	if b.buildrootHost != "" && !b.rootWritable {
 		args = append(args, "--remount-ro", "/")
 	}
 
@@ -524,58 +589,6 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 }
 
 var _ build.BuildContext = (*bubbleWrapContext)(nil)
-
-// mergeDir hard-link-copies the contents of each source into dst. cp
-// processes sources left to right, so files from later sources overwrite
-// earlier ones. It uses `cp -al`, which links files instead of copying them:
-// this is fast and uses almost no extra disk space, while still letting the
-// build modify the root dir without touching the source packages
-// (modifications break the link and affect only the copy).
-//
-// Each source should already carry the trailing "/." so that cp copies the
-// contents of the source directory into dst rather than creating dst/<name>.
-func mergeDir(sources []string, dst string) error {
-	args := make([]string, 0, len(sources)+3)
-	args = append(args, "-al")
-	args = append(args, sources...)
-	args = append(args, dst)
-	cmd := exec.Command("cp", args...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("cp -al %v %s: %w: %s", sources, dst, err, out)
-	}
-	return nil
-}
-
-// copyFile copies src to dst, creating dst as a regular file.
-func copyFile(src, dst string) error {
-	data, err := os.ReadFile(src)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(dst, data, 0o644)
-}
-
-// internalizeLdSoCache copies the host's /etc/ld.so.cache into the merged
-// build root, so the container's dynamic linker can resolve the host
-// libraries. A host without the cache is fine. A plain copy is used instead of
-// a hard link so that an in-container ldconfig run cannot modify the host file.
-func internalizeLdSoCache(rootDir string) error {
-	src := "/etc/ld.so.cache"
-	if _, err := os.Stat(src); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return fmt.Errorf("failed to stat host %s: %w", src, err)
-	}
-	dst := filepath.Join(rootDir, "etc", "ld.so.cache")
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return fmt.Errorf("failed to create %s in build root: %w", filepath.Dir(dst), err)
-	}
-	if err := copyFile(src, dst); err != nil {
-		return fmt.Errorf("failed to internalize %s into build root: %w", src, err)
-	}
-	return nil
-}
 
 // cleanupDir make sure a directory is created and empty.
 func cleanupDir(path string) error {

@@ -11,8 +11,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
-const Version = "5.8.4"
-
 // https://tukaani.org/xz/xz-5.8.4.tar.xz
 
 // XZPkg builds xz/liblzma.

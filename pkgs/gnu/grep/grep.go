@@ -11,8 +11,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
-const Version = "3.12"
-
 // https://ftp.gnu.org/gnu/grep/grep-3.12.tar.xz
 
 // GrepPkg builds GNU grep.

@@ -11,8 +11,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
-const Version = "3.8"
-
 // https://ftp.gnu.org/gnu/bison/bison-3.8.tar.lz
 
 // BisonPkg builds GNU bison.

@@ -20,7 +20,9 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu/bison"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/coreutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/diffutils"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/findutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gawk"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/gcc"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gdbm"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/glibc"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gmp"
@@ -152,8 +154,8 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failed to create cross binutils: %w", err)
 	}
 	if hostCrossBinUtilsPkg.Target() != hostCrossBinUtilsPkg.PlatformTriplets.Host {
-		// Only a cross toolchain installs its tools with the target triplet
-		// prefix; when host == target the tools are installed unprefixed.
+		// A cross toolchain installs its tools with the target triplet prefix;
+		// a native one installs them unprefixed.
 		hostCrossBinUtilsPkg.ProgramPrefix = hostCrossBinUtilsPkg.Target() + "-"
 	}
 
@@ -194,8 +196,8 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	}
 	binutilsPkg.HostCC = hostCC
 	if binutilsPkg.Target() != binutilsPkg.PlatformTriplets.Host {
-		// The tools of a cross toolchain are installed with the target
-		// triplet prefix; a native toolchain installs them unprefixed.
+		// A cross toolchain installs its tools with the target triplet prefix;
+		// a native one installs them unprefixed.
 		binutilsPkg.ProgramPrefix = binutilsPkg.Target() + "-"
 	}
 	bundle.BinUtils = binutilsPkg
@@ -213,6 +215,13 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failed to create diffutils pkg: %w", err)
 	}
 	bundle.DiffUtils = diffutilsPkg
+
+	// findutils
+	findutilsPkg, err := findutils.FromSource(hostPkgs, &bundle, sourceManager, triplets)
+	if err != nil {
+		return nil, fmt.Errorf("fialed to create findutils pkg: %w", err)
+	}
+	bundle.FindUtils = findutilsPkg
 
 	// util-linux
 	utilLinuxPkg, err := utillinux.FromSource(hostPkgs, &bundle, sourceManager, triplets)
@@ -257,6 +266,13 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failed to create mpc pkg: %w", err)
 	}
 	bundle.MPC = mpcPkg
+
+	// gcc
+	gccPkg, err := gcc.FromSource(hostPkgs, &bundle, &bundle, sourceManager, triplets)
+	if err != nil {
+		return nil, fmt.Errorf("failedto create gcc pkg: %w", err)
+	}
+	bundle.GCC = gccPkg
 
 	// grep
 	grepPkg, err := grep.FromSource(hostPkgs, &bundle, sourceManager, triplets)
@@ -410,20 +426,6 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	pythonPkg.HostCC = hostCC
 	bundle.Python = pythonPkg
 
-	// gcc
-	// gccPkg, err := gcc.FromSource(hostPkgs, &bundle, &bundle, sourceManager, triplets)
-	// if err != nil {
-	// 	return nil, fmt.Errorf("failed to create gcc pkg: %w", err)
-	// }
-	// bundle.GCC = gccPkg
-
-	// findutils
-	// findutilsPkg, err := findutils.FromSource(hostPkgs, &bundle, sourceManager, triplets)
-	// if err != nil {
-	// 	return nil, fmt.Errorf("failed to create findutils pkg: %w", err)
-	// }
-	// bundle.FindUtils = findutilsPkg
-
 	// clzip
 	clzipPkg, err := clzip.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
@@ -435,7 +437,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 }
 
 func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
-	// Read all prebuit packages
+	// Read all prebuilt packages
 	entries, err := os.ReadDir(prebuiltsDir)
 	if err != nil {
 		return nil, fmt.Errorf("cannot read prebuilts dir: %w", err)
@@ -534,7 +536,6 @@ FillPkgs:
 	bundle.GCC = NewNativeToolchain(bundle.GCC, gnu.TargetTriplet(runtime.GOARCH))
 	bundle.Make.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	bundle.M4.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
-	// bundle.Perl.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 
 	bundle.ZLib.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	bundle.LibFFI.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}

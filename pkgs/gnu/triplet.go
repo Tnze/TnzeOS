@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// PlatformTriplets is bundle of platform triplets for autoconf building system.
+// PlatformTriplets groups the platform triplets used by the autoconf build system.
 type PlatformTriplets struct {
 	// Build is triplet for the building machine (should be the local machine).
 	Build string
@@ -13,7 +13,7 @@ type PlatformTriplets struct {
 	// Host is triplet for the machine that the artifacts runs on.
 	Host string
 
-	// Target triplet is only used on the compilers. Indicate the target platform of the compiler.
+	// Target is the triplet compilers produce code for (--target). Non-compiler packages generally ignore it.
 	Target string
 }
 

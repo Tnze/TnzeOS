@@ -8,6 +8,10 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
+// Version is a test fixture: the production recipe derives the version from
+// the source tarball.
+const Version = "2.16.0.0"
+
 func hashDesc(desc *build.PkgDesc) string {
 	h := sha3.New256()
 	desc.Hash(h)

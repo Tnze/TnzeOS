@@ -8,8 +8,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
-const Version = "2.15.1.1"
-
 // https://skarnet.org/software/s6/s6-2.15.1.1.tar.gz
 
 var configureArgs = []string{
@@ -27,8 +25,9 @@ type S6Pkg struct {
 	Skalibs  build.Pkg `dep-type:"sysroot,runtime" dep-name:"skalibs"`
 	Execline build.Pkg `dep-type:"sysroot,runtime" dep-name:"execline"`
 
-	// CC and TargetBinUtils are the cross compiler and binutils. Leave them
-	// nil for a native build.
+	// CC and TargetBinUtils are the compiler and binutils used to build. They
+	// have no dep-name tag, so [build.FillDeps] cannot fill them and rejects
+	// nil fields: set them before calling it, also for a native build.
 	CC             build.Pkg `dep-type:"build"`
 	TargetBinUtils build.Pkg `dep-type:"build"`
 	// LibC and KernelHeaders provide the target sysroot for cross builds.

@@ -11,8 +11,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
-const Version = "1.15"
-
 // https://ftp.gnu.org/gnu/gzip/gzip-1.15.tar.xz
 
 // GzipPkg builds GNU gzip.
@@ -96,7 +94,7 @@ func (p *GzipPkg) Evaluate(ctx build.BuildContext) error {
 
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
-	ctx.SetEnv("CFLAGS", strings.Join(slices.Concat(p.CC.CFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("CFLAGS", strings.Join(slices.Concat(p.CC.CFLAGS, []string{"--sysroot=/sysroot", "-std=c99"}), " "))
 	ctx.SetEnv("CXXFLAGS", strings.Join(slices.Concat(p.CC.CXXFLAGS, []string{"--sysroot=/sysroot"}), " "))
 	ctx.SetEnv("LDFLAGS", strings.Join(slices.Concat(p.CC.LDFLAGS, []string{"--sysroot=/sysroot"}), " "))
 	if s := strings.Join(p.HostCC.CFLAGS, " "); s != "" {
@@ -109,12 +107,10 @@ func (p *GzipPkg) Evaluate(ctx build.BuildContext) error {
 	cmdline := []string{
 		filepath.Join(workSrc, "configure"),
 		"--prefix=/usr",
-		// "--with-sysroot=/sysroot",
 		p.PlatformTriplets.BuildArg(),
 		p.PlatformTriplets.HostArg(),
 		"CC=" + p.CC.CC,
 		"CC_FOR_BUILD=" + p.HostCC.CC,
-		"CFLAGS=-std=c99",
 	}
 	if err := ctx.Run(cmdline...); err != nil {
 		return err

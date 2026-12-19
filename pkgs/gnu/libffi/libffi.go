@@ -11,8 +11,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
-const Version = "3.8.2"
-
 // https://github.com/libffi/libffi/releases/download/v3.8.2/libffi-3.8.2.tar.gz
 
 // LibFFIPkg builds libffi.

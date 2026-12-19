@@ -10,8 +10,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
-const Version = "1.6.0"
-
 // https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz
 
 // ZstdPkg builds libzstd and the zstd tool. It has no configure script; the

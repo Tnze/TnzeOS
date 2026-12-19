@@ -83,9 +83,9 @@ func (p *NinjaPkg) Evaluate(ctx build.BuildContext) error {
 
 	// Layer the toolchain's own flags with the sandbox sysroot, which is
 	// provided even for a native build so ninja links against the in-tree C
-	// library rather than the build machine's. Do NOT set $AR: the prebuilt
-	// toolchain exposes no "<triple>-ar", so let CMake probe a working ar from
-	// PATH.
+	// library rather than the build machine's. Do NOT set $AR: let CMake
+	// discover ar from PATH, which avoids depending on the toolchain's
+	// tool-name prefix.
 	const sysroot = "--sysroot=/sysroot"
 	ctx.SetEnv("CC", p.CC.CC)
 	ctx.SetEnv("CXX", p.CC.CXX)
@@ -93,8 +93,6 @@ func (p *NinjaPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("CXXFLAGS", strings.Join(slices.Concat(p.CC.CXXFLAGS, []string{sysroot}), " "))
 	ctx.SetEnv("LDFLAGS", strings.Join(slices.Concat(p.CC.LDFLAGS, []string{sysroot}), " "))
 
-	// Ninja has no bootstrap script, so configure it with CMake using the
-	// Makefiles generator (the ninja generator is not built yet).
 	configure := []string{
 		"cmake",
 		"-S", src,

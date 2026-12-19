@@ -11,8 +11,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
-const Version = "6.6"
-
 // https://ftp.gnu.org/gnu/ncurses/ncurses-6.6.tar.gz
 
 // NcursesPkg builds ncurses.
@@ -26,7 +24,8 @@ type NcursesPkg struct {
 	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
 	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
 
-	// Need "tic"
+	// Building the target ncurses requires a host-built `tic` to generate the
+	// terminfo database.
 	HostNcurses build.Pkg `dep-type:"build" dep-name:"ncurses"`
 
 	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`

@@ -8,8 +8,6 @@ import (
 	"github.com/Tnze/TnzeOS/build/source"
 )
 
-const Version = "7.3.1"
-
 // HeaderPkg installs the userspace view of the kernel headers, e.g. for glibc.
 type HeaderPkg struct {
 	Source build.Pkg `dep-type:"input"`

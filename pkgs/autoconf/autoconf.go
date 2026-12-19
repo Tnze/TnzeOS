@@ -32,9 +32,9 @@ func Setup(ctx build.BuildContext) {
 // target. The compiler comes from the base bundle, so packages only need the
 // triplet. An empty target means a native build and returns nil.
 //
-// The compiler driver name is the GCC convention (<target>-gcc). A base that
-// provides a different driver, such as clang, will replace this helper with a
-// base-provided CC.
+// The compiler driver name is the GCC convention (<host>-gcc): this helper
+// assumes the base bundle installs a cross GCC under exactly that name, and
+// does not support a base that provides a different driver, such as clang.
 func TargetArgs(target string) []string {
 	return CrossArgs(target, "")
 }

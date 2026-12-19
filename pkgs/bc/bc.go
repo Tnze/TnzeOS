@@ -6,8 +6,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
-const Version = "1.08.2"
-
 // https://ftp.gnu.org/gnu/bc/bc-1.08.2.tar.gz
 
 var (

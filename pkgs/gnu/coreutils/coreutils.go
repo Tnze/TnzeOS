@@ -11,8 +11,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
-const Version = "9.12"
-
 // https://ftp.gnu.org/gnu/coreutils/coreutils-9.12.tar.xz
 
 // CoreutilsPkg builds GNU coreutils for the target platform.

@@ -8,8 +8,6 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
-const Version = "2.10.0.0"
-
 // https://skarnet.org/software/execline/execline-2.10.0.0.tar.gz
 
 var configureArgs = []string{
@@ -26,8 +24,9 @@ type ExeclinePkg struct {
 
 	Skalibs build.Pkg `dep-type:"sysroot,runtime" dep-name:"skalibs"`
 
-	// CC and TargetBinUtils are the cross compiler and binutils. Leave them
-	// nil for a native build.
+	// CC and TargetBinUtils are the compiler and binutils used to build. They
+	// have no dep-name tag, so [build.FillDeps] cannot fill them and rejects
+	// nil fields: set them before calling it, also for a native build.
 	CC             build.Pkg `dep-type:"build"`
 	TargetBinUtils build.Pkg `dep-type:"build"`
 	// LibC and KernelHeaders provide the target sysroot for cross builds.

@@ -56,8 +56,10 @@ type GCCPkg struct {
 	HostMPFR build.Pkg `dep-type:"sysroot" dep-name:"mpfr"`
 	HostMPC  build.Pkg `dep-type:"sysroot" dep-name:"mpc"`
 
-	// Runtime deps are mounted at / when another package uses this compiler as
-	// a build dependency, so the compiler and its shared libraries can run.
+	// Runtime deps are mounted at /sysroot. When another package declares this
+	// compiler as a build dependency, its runtime closure is merged into that
+	// package's build container root, so the compiler and its shared libraries
+	// can run.
 	HostLibC      build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 	RuntimeGMP    build.Pkg `dep-type:"runtime" dep-name:"gmp"`
 	RuntimeMPFR   build.Pkg `dep-type:"runtime" dep-name:"mpfr"`
@@ -85,7 +87,7 @@ func FromSource(buildPkgs, hostPkgs, targetPkgs build.PkgProvider, sourceManager
 	pkg.PlatformTriplets = triplets
 	pkg.Languages = defaultLanguages
 
-	if pkg.BuildCC, err = build.SelectToolchain(buildPkgs, triplets.Host); err != nil {
+	if pkg.BuildCC, err = build.SelectToolchain(buildPkgs, triplets.Build); err != nil {
 		return nil, fmt.Errorf("failed to select build toolchain for gcc: %w", err)
 	}
 
@@ -98,8 +100,9 @@ func FromSource(buildPkgs, hostPkgs, targetPkgs build.PkgProvider, sourceManager
 		return nil, fmt.Errorf("failed to fill dependencies for gcc: %w", err)
 	}
 
-	// The host sysroot reuses the target packages because the compiler runs on
-	// the host machine, which is the target machine here.
+	// The host sysroot reuses the target packages: in the Canadian-cross layout
+	// this GCC is configured with --target equal to the build triplet, so the
+	// target packages are the libraries the compiler links against.
 	if err := build.FillDeps(buildPkgs, targetPkgs, &sysrootPkgs.Inputs); err != nil {
 		return nil, fmt.Errorf("failed to fill sysroot: %w", err)
 	}
@@ -135,19 +138,6 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	// BuildCC compiles GCC itself for the build machine. Its sysroot is handled
-	// explicitly below via --with-build-sysroot, so export only BuildCC's own
-	// targeting flags here (empty for a native GCC).
-	if s := strings.Join(g.BuildCC.CFLAGS, " "); s != "" {
-		ctx.SetEnv("CFLAGS", s)
-	}
-	if s := strings.Join(g.BuildCC.CXXFLAGS, " "); s != "" {
-		ctx.SetEnv("CXXFLAGS", s)
-	}
-	if s := strings.Join(g.BuildCC.LDFLAGS, " "); s != "" {
-		ctx.SetEnv("LDFLAGS", s)
-	}
-
 	args := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
@@ -159,13 +149,22 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 		g.PlatformTriplets.HostArg(),
 		g.PlatformTriplets.TargetArg(),
 		"--enable-languages=" + g.Languages,
-		// "--disable-bootstrap",
 		"--disable-multilib",
 		"--disable-nls",
 		"--disable-libsanitizer",
 	}
 	args = append(args, g.ExtraConfigureArgs...)
 	args = append(args, "CC="+g.BuildCC.CC)
+
+	if s := strings.Join(g.BuildCC.CFLAGS, " "); s != "" {
+		args = append(args, "CFLAGS="+s)
+	}
+	if s := strings.Join(g.BuildCC.CXXFLAGS, " "); s != "" {
+		args = append(args, "CXXFLAGS="+s)
+	}
+	if s := strings.Join(g.BuildCC.LDFLAGS, " "); s != "" {
+		args = append(args, "LDFLAGS="+s)
+	}
 
 	if err := ctx.Run(args...); err != nil {
 		return err
@@ -188,7 +187,7 @@ func (g *GCCPkg) LookupToolchain(triple string) (build.Toolchain, bool) {
 		Triple:          triple,
 		CC:              prefix + "gcc",
 		CXX:             prefix + "g++",
-		AR:              prefix + "ar",
+		AR:              prefix + "gcc-ar",
 	}, true
 }
 

@@ -84,8 +84,8 @@ func (p *CMakePkg) Evaluate(ctx build.BuildContext) error {
 	// Layer the toolchain's own flags with the sandbox sysroot, which is
 	// provided even for a native build so cmake links against the in-tree C
 	// library rather than the build machine's. The bootstrap honors
-	// $CC/$CXX/$CFLAGS/$CXXFLAGS. Do NOT set $AR: the prebuilt toolchain
-	// exposes no "<triple>-ar", so let CMake probe a working ar from PATH.
+	// $CC/$CXX/$CFLAGS/$CXXFLAGS. Do NOT set $AR: let CMake discover ar from
+	// PATH, which avoids depending on the toolchain's tool-name prefix.
 	const sysroot = "--sysroot=/sysroot"
 	ctx.SetEnv("CC", p.CC.CC)
 	ctx.SetEnv("CXX", p.CC.CXX)
