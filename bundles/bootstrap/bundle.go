@@ -19,8 +19,7 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu/binutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/bison"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/coreutils"
-
-	//"github.com/Tnze/TnzeOS/pkgs/gnu/diffutils"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/diffutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/findutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gawk"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gcc"
@@ -201,16 +200,16 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.CoreUtils = coreutilsPkg
 
 	// diffutils
-	// diffutilsPkg, err := diffutils.FromSource(hostPkgs, &bundle, sourceManager, triplets)
-	// if err != nil {
-	// 	return nil, fmt.Errorf("failed to create diffutils pkg: %w", err)
-	// }
-	// bundle.DiffUtils = diffutilsPkg
+	diffutilsPkg, err := diffutils.FromSource(hostPkgs, &bundle, sourceManager, triplets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create diffutils pkg: %w", err)
+	}
+	bundle.DiffUtils = diffutilsPkg
 
 	// findutils
 	findutilsPkg, err := findutils.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
-		return nil, fmt.Errorf("fialed to create findutils pkg: %w", err)
+		return nil, fmt.Errorf("failed to create findutils pkg: %w", err)
 	}
 	bundle.FindUtils = findutilsPkg
 
