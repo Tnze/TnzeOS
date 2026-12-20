@@ -1,28 +1,17 @@
-package bootstrap
+package main
 
 import (
-	"crypto/sha3"
 	"fmt"
 	"path/filepath"
 	"slices"
 
 	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/bundles/bootstrap"
 )
 
-// Tarball return a [build.Pkg] that build all packages in this bootstrap bundle
-// as a tarball.
-//
-// The compress method is detected from the ext name
-func (b *Bundle) Tarball(ext string) build.Pkg {
-	return &TarballPkg{
-		ext:    ext,
-		bundle: b,
-	}
-}
-
 type TarballPkg struct {
-	ext    string // .tar .tar.gz .tar.xz .tar.lz .tar.zst
-	bundle *Bundle
+	filename string // *.tar .tar.gz .tar.xz .tar.lz .tar.zst
+	bundle   *bootstrap.Bundle
 
 	Tar  build.Pkg `dep-type:"build" dep-name:"tar"`
 	Bash build.Pkg `dep-type:"build" dep-name:"bash"`
@@ -42,10 +31,6 @@ func (t *TarballPkg) Descriptor() *build.PkgDesc {
 		BuildDeps: []build.Pkg{t.Tar, t.GZip, t.XZ, t.ZSTD, t.Bash},
 		InputDeps: slices.Collect(t.bundle.AllPkgs()),
 	}
-	// The descriptor is built by hand, so the compression extension is not
-	// picked up by reflection; hash it into ExtraConfig manually.
-	desc.ExtraConfig = sha3.New256()
-	build.HashString(desc.ExtraConfig, t.ext)
 	return desc
 }
 
@@ -53,7 +38,7 @@ func (t *TarballPkg) Descriptor() *build.PkgDesc {
 func (t *TarballPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 
-	cmd := []string{"tar", "-caf", filepath.Join(ctx.Output(), "bootstrap"+t.ext)}
+	cmd := []string{"tar", "-caf", filepath.Join(ctx.Output(), t.filename)}
 	lastDir := "/build"
 	pkgSet := make(map[string]struct{})
 	for pkg := range t.bundle.AllPkgs() {

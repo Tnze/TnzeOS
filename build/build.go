@@ -34,7 +34,8 @@ type PythonPkg interface {
 }
 
 // FullName returns the on-disk name of pkg's output, e.g.
-// "bash-5.3-<hash>". It is derived entirely from the package descriptor.
+// "bash-5.3-<hash>" for a source package and "bash-5.3" for a prebuilt one.
+// It is derived entirely from the package descriptor.
 func FullName(pkg Pkg) string {
 	return FullNameDesc(pkg.Descriptor())
 }
@@ -42,7 +43,14 @@ func FullName(pkg Pkg) string {
 // FullNameDesc returns the on-disk name encoded in desc. The executor uses it
 // for every output and dependency directory name, so the derivation cannot
 // drift between call sites.
+//
+// Prebuilt packages are identified by name and version only: their directories
+// are produced by external tooling whose hash does not match the package
+// descriptor hash, so appending one would only cause mismatches.
 func FullNameDesc(desc *PkgDesc) string {
+	if desc.Category == CategoryPrebuilt {
+		return desc.Name + "-" + desc.Version
+	}
 	h := sha3.New256()
 	desc.Hash(h)
 	return fmt.Sprintf("%s-%s-%02x", desc.Name, desc.Version, h.Sum(nil))

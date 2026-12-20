@@ -372,18 +372,19 @@ func (b *BubbleWrapExecutor) mergeRoot(ctx context.Context, paths []string, runL
 
 		// Update ld.so cache
 		if runLdconfig {
-			b.logger.Debug("Running ldconfig")
+			b.logger.Debug("Running ldconfig", "root", tmp)
 			cmd := exec.CommandContext(ctx,
 				"bwrap",
 				"--bind", tmp, "/",
 				"--",
-				"ldconfig",
+				"/usr/bin/ldconfig",
 			)
 			cmd.Env = []string{
 				"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 			}
 
-			if err := cmd.Run(); err != nil {
+			if out, err := cmd.CombinedOutput(); err != nil {
+				b.logger.Error("Failed to run ldconfig", "err", err, "out", out)
 				return "", fmt.Errorf("failed to run ldconfig: %w", err)
 			}
 		}

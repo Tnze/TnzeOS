@@ -13,8 +13,8 @@ func (e ErrNotBuilt) Error() string {
 }
 
 type PrebuiltPkg struct {
-	Name, Version, Hash string
-	RuntimeDeps         []build.Pkg
+	Name, Version string
+	RuntimeDeps   []build.Pkg
 }
 
 // Descriptor implements [build.Pkg].

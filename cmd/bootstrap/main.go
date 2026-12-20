@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -19,7 +18,6 @@ import (
 	"github.com/Tnze/TnzeOS/build/exec"
 	"github.com/Tnze/TnzeOS/build/source"
 	"github.com/Tnze/TnzeOS/bundles/bootstrap"
-	"github.com/Tnze/TnzeOS/pkgs/prebuilt"
 )
 
 var (
@@ -27,8 +25,6 @@ var (
 	arch   = flag.String("arch", runtime.GOARCH, "The target arch")
 	jobs   = flag.Uint("j", uint(runtime.NumCPU()), "The concurrent jobs number")
 	debug  = flag.Bool("debug", false, "Enable verbose log")
-
-	fixPrebuilts = flag.Bool("fixprebuilts", false, "Rename unmached prebuilt packages")
 )
 
 func main() {
@@ -62,7 +58,10 @@ func main() {
 		os.Exit(1)
 	}
 
-	tarball := targetPkg.Tarball(".tar.gz")
+	tarball := &TarballPkg{
+		filename: fmt.Sprintf("bootstrap-%s.tar.gz", *arch),
+		bundle:   targetPkg,
+	}
 	if err := build.FillDeps(prebuilts, nil, tarball); err != nil {
 		slog.Error("Failed to fill dependencies for tarball pkg", "err", err)
 		os.Exit(1)
@@ -71,29 +70,9 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	for {
-		if err := run(ctx, tarball); err != nil {
-			if !*fixPrebuilts {
-				slog.Error("Failed to build bootstrap bundle", "err", err)
-				os.Exit(1)
-			}
-
-			if err2, ok := errors.AsType[prebuilt.ErrNotBuilt](err); ok {
-				pkg := err2.Pkg
-				source := filepath.Join(*target, "prebuilts", pkg.Name+"-"+pkg.Version+"-"+pkg.Hash)
-				target := filepath.Join(*target, build.OutputPath(pkg))
-
-				if err := os.Rename(source, target); err != nil {
-					slog.Error("Failed to rename prebuilt pkg", "source", source, "target", target, "err", err)
-					os.Exit(1)
-				}
-				slog.Warn("Renamed prebuilt pkg", "source", source, "target", target)
-				continue
-			}
-			os.Exit(1)
-		}
-
-		break
+	if err := run(ctx, tarball); err != nil {
+		slog.Error("Failed to build bootstrap bundle", "err", err)
+		os.Exit(1)
 	}
 
 	out := filepath.Join(*target, build.OutputPath(tarball))

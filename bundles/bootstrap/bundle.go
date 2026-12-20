@@ -437,16 +437,16 @@ func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
 	type pkg struct {
 		name    string
 		version string
-		hash    string
 	}
 	prebuilts := make([]pkg, 0, len(entries))
 
 	// directory names in prebuilts follow this format:
-	// <name>-<version>-<sha3-256>
-	r := regexp.MustCompile(`^(?P<name>[A-Za-z0-9_-]+)-(?P<version>\d+(?:\.\d+)*)-(?P<hash>[0-9A-Za-z]{64})$`)
+	// <name>-<version>[-<sha3-256>]
+	// The hash suffix is optional: prebuilt packages are identified by name and
+	// version only, so the hash carries no meaning and may be absent.
+	r := regexp.MustCompile(`^(?P<name>[A-Za-z0-9_-]+)-(?P<version>\d+(?:\.\d+)*)(?:-[0-9A-Za-z]{64})?$`)
 	nameId := r.SubexpIndex("name")
 	versionId := r.SubexpIndex("version")
-	hashId := r.SubexpIndex("hash")
 	for _, entry := range entries {
 		entryName := entry.Name()
 		submatches := r.FindStringSubmatch(entryName)
@@ -457,7 +457,6 @@ func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
 		prebuilts = append(prebuilts, pkg{
 			name:    submatches[nameId],
 			version: submatches[versionId],
-			hash:    submatches[hashId],
 		})
 	}
 
@@ -485,7 +484,6 @@ FillPkgs:
 				pkg.Set(reflect.ValueOf(&prebuilt.PrebuiltPkg{
 					Name:    v.name,
 					Version: v.version,
-					Hash:    v.hash,
 				}))
 				continue FillPkgs
 			}
