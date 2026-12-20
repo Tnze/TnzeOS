@@ -33,7 +33,6 @@ type GCCPkg struct {
 	Source build.Pkg `dep-type:"input"`
 
 	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
-	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
 	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
 	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
@@ -47,9 +46,9 @@ type GCCPkg struct {
 	Make build.Pkg `dep-type:"build" dep-name:"make"`
 	Tar  build.Pkg `dep-type:"build" dep-name:"tar"`
 
-	// BuildCC is the toolchain that runs on the build machine and produces
-	// the host binaries.
-	BuildCC build.Toolchain `dep-type:"build"`
+	BuildCC  build.Toolchain `dep-type:"build"`
+	CC       build.Toolchain `dep-type:"build"`
+	TargetCC build.Toolchain `dep-type:"build,optional"` // for target libs
 
 	// Host sysroot members: the libraries the compiler itself links against.
 	HostGMP  build.Pkg `dep-type:"sysroot" dep-name:"gmp"`
@@ -60,11 +59,11 @@ type GCCPkg struct {
 	// compiler as a build dependency, its runtime closure is merged into that
 	// package's build container root, so the compiler and its shared libraries
 	// can run.
-	HostLibC      build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
-	RuntimeGMP    build.Pkg `dep-type:"runtime" dep-name:"gmp"`
-	RuntimeMPFR   build.Pkg `dep-type:"runtime" dep-name:"mpfr"`
-	RuntimeMPC    build.Pkg `dep-type:"runtime" dep-name:"mpc"`
-	CrossBinUtils build.Pkg `dep-type:"build,runtime" dep-name:"binutils"`
+	HostLibC        build.Pkg         `dep-type:"runtime" dep-name:"glibc|musl"`
+	RuntimeGMP      build.Pkg         `dep-type:"runtime" dep-name:"gmp"`
+	RuntimeMPFR     build.Pkg         `dep-type:"runtime" dep-name:"mpfr"`
+	RuntimeMPC      build.Pkg         `dep-type:"runtime" dep-name:"mpc"`
+	RuntimeBinUtils build.BinUtilsPkg `dep-type:"runtime" dep-name:"binutils"`
 
 	// HostSysroot merges the host sysroot members into a single input
 	// directory exposed with [build.BuildContext.Input].
@@ -75,7 +74,12 @@ type GCCPkg struct {
 	ExtraConfigureArgs []string
 }
 
-func FromSource(buildPkgs, hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*GCCPkg, error) {
+func FromSource(
+	buildPkgs, hostPkgs, targetPkgs build.PkgProvider,
+	sourceManager *source.SourceManager,
+	triplets gnu.PlatformTriplets,
+	binutils build.BinUtilsPkg,
+) (*GCCPkg, error) {
 	source, err := sourceManager.Fetch("gcc")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for gcc: %w", err)
@@ -90,6 +94,15 @@ func FromSource(buildPkgs, hostPkgs, targetPkgs build.PkgProvider, sourceManager
 	if pkg.BuildCC, err = build.SelectToolchain(buildPkgs, triplets.Build); err != nil {
 		return nil, fmt.Errorf("failed to select build toolchain for gcc: %w", err)
 	}
+	if pkg.CC, err = build.SelectToolchain(buildPkgs, triplets.Host); err != nil {
+		return nil, fmt.Errorf("failed to select host toolchain for gcc: %w", err)
+	}
+	if triplets.Build != triplets.Host {
+		if pkg.TargetCC, err = build.SelectToolchain(buildPkgs, triplets.Target); err != nil {
+			return nil, fmt.Errorf("failed to select target toolchain for gcc: %w", err)
+		}
+	}
+	pkg.RuntimeBinUtils = binutils
 
 	// Set a placeholder so FillDeps skips the manually filled input dependency.
 	var sysrootPkgs sysrootPkg
@@ -108,6 +121,71 @@ func FromSource(buildPkgs, hostPkgs, targetPkgs build.PkgProvider, sourceManager
 	}
 	if err := build.FillDeps(buildPkgs, hostPkgs, &sysrootPkgs); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gcc host sysroot: %w", err)
+	}
+
+	return &pkg, nil
+}
+
+// FromSourceInitial crate initial gcc for building temporary libc headers.
+// This allow breaking cycle rely chain for glibc and gcc.
+func FromSourceInitial(
+	buildPkgs, hostPkgs, targetPkgs build.PkgProvider,
+	sourceManager *source.SourceManager,
+	triplets gnu.PlatformTriplets,
+	binutils build.BinUtilsPkg,
+) (*GCCPkg, error) {
+	source, err := sourceManager.Fetch("gcc")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch source code for gcc: %w", err)
+	}
+
+	var pkg GCCPkg
+	pkg.Name = "gcc-initial"
+	pkg.Source = source
+	pkg.PlatformTriplets = triplets
+	pkg.Languages = "c"
+
+	if pkg.BuildCC, err = build.SelectToolchain(buildPkgs, triplets.Build); err != nil {
+		return nil, fmt.Errorf("failed to select build toolchain for gcc: %w", err)
+	}
+	if pkg.CC, err = build.SelectToolchain(buildPkgs, triplets.Host); err != nil {
+		return nil, fmt.Errorf("failed to select host toolchain for gcc: %w", err)
+	}
+	pkg.RuntimeBinUtils = binutils
+
+	// Set a placeholder so FillDeps skips the manually filled input dependency.
+	var sysrootPkgs sysrootPkg
+	sysrootPkgs.Name = "gcc-host-sysroot"
+	pkg.HostSysroot = &sysrootPkgs
+
+	if err := build.FillDeps(buildPkgs, hostPkgs, &pkg); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for gcc: %w", err)
+	}
+
+	// The host sysroot reuses the target packages: in the Canadian-cross layout
+	// this GCC is configured with --target equal to the build triplet, so the
+	// target packages are the libraries the compiler links against.
+	if err := build.FillDeps(buildPkgs, targetPkgs, &sysrootPkgs.Inputs); err != nil {
+		return nil, fmt.Errorf("failed to fill sysroot: %w", err)
+	}
+	if err := build.FillDeps(buildPkgs, hostPkgs, &sysrootPkgs); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for gcc host sysroot: %w", err)
+	}
+
+	pkg.ExtraConfigureArgs = []string{
+		"--without-headers",
+		"--with-newlib",
+		"--disable-bootstrap",
+		"--disable-shared",
+		"--disable-threads",
+		"--disable-libatomic",
+		"--disable-libssp",
+		"--disable-libgomp",
+		"--disable-libquadmath",
+		"--disable-libcc1",
+		"--disable-libsanitizer",
+		"--disable-libstdcxx",
+		"--disable-gcov",
 	}
 
 	return &pkg, nil
@@ -138,9 +216,14 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
+	if err := ctx.Run(filepath.Join(src, "configure"), "--help"); err != nil {
+		return err
+	}
+
 	args := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
+		"--with-sysroot=/sysroot",
 		"--with-build-sysroot=" + hostSysroot,
 		"--with-gmp=/sysroot/usr",
 		"--with-mpfr=/sysroot/usr",
@@ -154,16 +237,34 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 		"--disable-libsanitizer",
 	}
 	args = append(args, g.ExtraConfigureArgs...)
-	args = append(args, "CC="+g.BuildCC.CC)
+	args = append(args,
+		"CC_FOR_BUILD="+g.BuildCC.CC,
+		"CXX_FOR_BUILD="+g.BuildCC.CXX,
+		"AR_FOR_BUILD="+g.BuildCC.AR,
+		"AS_FOR_BUILD="+g.BuildCC.AS,
+		"CC="+g.CC.CC,
+		"CXX="+g.CC.CXX,
+		"AR="+g.CC.AR,
+		"AS="+g.CC.AS,
+	)
 
-	if s := strings.Join(g.BuildCC.CFLAGS, " "); s != "" {
-		args = append(args, "CFLAGS="+s)
+	if g.TargetCC.ToolchainBundle != nil {
+		args = append(args,
+			"CC_FOR_TARGET="+g.TargetCC.CC,
+			"CXX_FOR_TARGET="+g.TargetCC.CXX,
+			"AR_FOR_TARGET="+g.TargetCC.AR,
+			"AS_FOR_TARGET="+g.TargetCC.AS,
+		)
 	}
-	if s := strings.Join(g.BuildCC.CXXFLAGS, " "); s != "" {
-		args = append(args, "CXXFLAGS="+s)
+
+	if len(g.BuildCC.CFLAGS) > 0 {
+		args = append(args, "CFLAGS="+strings.Join(g.BuildCC.CFLAGS, " "))
 	}
-	if s := strings.Join(g.BuildCC.LDFLAGS, " "); s != "" {
-		args = append(args, "LDFLAGS="+s)
+	if len(g.BuildCC.CXXFLAGS) > 0 {
+		args = append(args, "CXXFLAGS="+strings.Join(g.BuildCC.CXXFLAGS, " "))
+	}
+	if len(g.BuildCC.LDFLAGS) > 0 {
+		args = append(args, "LDFLAGS="+strings.Join(g.BuildCC.LDFLAGS, " "))
 	}
 
 	if err := ctx.Run(args...); err != nil {
@@ -188,6 +289,7 @@ func (g *GCCPkg) LookupToolchain(triple string) (build.Toolchain, bool) {
 		CC:              prefix + "gcc",
 		CXX:             prefix + "g++",
 		AR:              prefix + "gcc-ar",
+		AS:              g.RuntimeBinUtils.ToolPrefix() + "as", // Provided by runtime dependency: binutils
 	}, true
 }
 

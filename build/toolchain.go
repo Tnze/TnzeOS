@@ -40,6 +40,7 @@ type Toolchain struct {
 	CC  string
 	CXX string
 	AR  string
+	AS  string
 
 	CFLAGS   []string
 	CXXFLAGS []string

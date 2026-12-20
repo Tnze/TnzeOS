@@ -14,12 +14,6 @@ import (
 type BinutilsPkg struct {
 	Source build.Pkg `dep-type:"input"`
 
-	// ProgramPrefix is the prefix binutils installs its tools with. It is the
-	// target triplet plus "-" when building a cross toolchain (the installed
-	// tools get the triplet prefix, e.g. "x86_64-pc-linux-gnu-ar"), and empty
-	// for a native toolchain, where the tools are installed unprefixed.
-	ProgramPrefix string
-
 	Bash build.Pkg `dep-type:"build" dep-name:"bash"`
 	// An already-built binutils (the prebuilts', or the cross binutils created
 	// before this one) used to build binutils itself. The provider resolves
@@ -121,7 +115,10 @@ func (b *BinutilsPkg) Target() string {
 
 // ToolPrefix implements [build.BinUtilsPkg]
 func (b *BinutilsPkg) ToolPrefix() string {
-	return b.ProgramPrefix
+	if b.PlatformTriplets.Host == b.PlatformTriplets.Target {
+		return "" // native tool
+	}
+	return b.PlatformTriplets.Target + "-"
 }
 
 var _ build.Pkg = (*BinutilsPkg)(nil)

@@ -118,8 +118,6 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			}
 		}
 
-		b.logger.Info("Start building package", "name", fullName)
-
 		token, err := b.j.Decrease()
 		if err != nil {
 			onerror(fmt.Errorf("failed to obtain token from job-server: %w", err))
@@ -188,6 +186,7 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			onerror(err)
 			return
 		}
+		b.logger.Info("Start building package", "name", fullName, "buildroot", buildrootDir, "sysroot", sysrootDir)
 
 		bctx := bubbleWrapContext{
 			executor: b,

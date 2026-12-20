@@ -27,6 +27,7 @@ func (n *nativeToolchain) LookupToolchain(triplet string) (build.Toolchain, bool
 		CC:              prefix + "gcc",
 		CXX:             prefix + "g++",
 		AR:              prefix + "gcc-ar",
+		AS:              "as",
 	}, true
 }
 

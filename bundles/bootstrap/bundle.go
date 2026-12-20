@@ -19,7 +19,8 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu/binutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/bison"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/coreutils"
-	"github.com/Tnze/TnzeOS/pkgs/gnu/diffutils"
+
+	//"github.com/Tnze/TnzeOS/pkgs/gnu/diffutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/findutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gawk"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gcc"
@@ -153,11 +154,6 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create cross binutils: %w", err)
 	}
-	if hostCrossBinUtilsPkg.Target() != hostCrossBinUtilsPkg.PlatformTriplets.Host {
-		// A cross toolchain installs its tools with the target triplet prefix;
-		// a native one installs them unprefixed.
-		hostCrossBinUtilsPkg.ProgramPrefix = hostCrossBinUtilsPkg.Target() + "-"
-	}
 
 	// cross gcc
 	hostCrossGCCPkg, err := crossGCC(prebuilts, hostCrossBinUtilsPkg, linuxHeadersPkg, sourceManager, crossToolsTriplets, triplets)
@@ -195,11 +191,6 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failed to create binutils pkg: %w", err)
 	}
 	binutilsPkg.HostCC = hostCC
-	if binutilsPkg.Target() != binutilsPkg.PlatformTriplets.Host {
-		// A cross toolchain installs its tools with the target triplet prefix;
-		// a native one installs them unprefixed.
-		binutilsPkg.ProgramPrefix = binutilsPkg.Target() + "-"
-	}
 	bundle.BinUtils = binutilsPkg
 
 	// coreutils
@@ -210,11 +201,11 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.CoreUtils = coreutilsPkg
 
 	// diffutils
-	diffutilsPkg, err := diffutils.FromSource(hostPkgs, &bundle, sourceManager, triplets)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create diffutils pkg: %w", err)
-	}
-	bundle.DiffUtils = diffutilsPkg
+	// diffutilsPkg, err := diffutils.FromSource(hostPkgs, &bundle, sourceManager, triplets)
+	// if err != nil {
+	// 	return nil, fmt.Errorf("failed to create diffutils pkg: %w", err)
+	// }
+	// bundle.DiffUtils = diffutilsPkg
 
 	// findutils
 	findutilsPkg, err := findutils.FromSource(hostPkgs, &bundle, sourceManager, triplets)
@@ -268,7 +259,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.MPC = mpcPkg
 
 	// gcc
-	gccPkg, err := gcc.FromSource(hostPkgs, &bundle, &bundle, sourceManager, triplets)
+	gccPkg, err := gcc.FromSource(hostPkgs, &bundle, &bundle, sourceManager, triplets, binutilsPkg)
 	if err != nil {
 		return nil, fmt.Errorf("failedto create gcc pkg: %w", err)
 	}

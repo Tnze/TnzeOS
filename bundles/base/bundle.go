@@ -9,9 +9,9 @@ import (
 
 // Bundle has base packages for 2 purpose:
 //  1. As a basic build environment running on build host.
-//     To simplify packages' build time dependencies defination.
-//  2. As a basic runtime enviroment on target system.
-//     To simplify final rootfs defination.
+//     To simplify packages' build time dependencies definition.
+//  2. As a basic runtime environment on target system.
+//     To simplify final rootfs definition.
 type Bundle struct {
 	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
 

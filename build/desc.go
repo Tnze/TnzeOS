@@ -63,13 +63,18 @@ func Descriptor(name, version string, cate PkgCategory, v any) *PkgDesc {
 			continue
 		}
 
-		if tc, isTC := pkg.(Toolchain); isTC && tc.ToolchainBundle == nil {
-			panic(fmt.Sprintf("package %s: toolchain dependency %s not selected", name, field.Name))
+		deps := parseDepType(tag)
+		if deps.has(depOptional) {
+			if pkg == nil {
+				continue
+			}
+			if toolchain, ok := pkg.(Toolchain); ok && toolchain.ToolchainBundle == nil {
+				continue
+			}
 		}
 
-		deps := parseDepType(tag)
-		if deps.has(depOptional) && pkg == nil {
-			continue
+		if tc, isTC := pkg.(Toolchain); isTC && tc.ToolchainBundle == nil {
+			panic(fmt.Sprintf("package %s: toolchain dependency %s not selected", name, field.Name))
 		}
 
 		if deps.has(depInput) {
