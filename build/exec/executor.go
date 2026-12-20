@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"iter"
 	"log/slog"
 	"os"
@@ -573,10 +574,15 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 		return fmt.Errorf("failed to write command line to log file: %w", err)
 	}
 
+	logWriter := limitedLogWriter{
+		inner:     f,
+		remaining: 1 * 1024 * 1024 * 1024, // 1 GiB
+	}
+
 	cmd := exec.CommandContext(b.Context, "bwrap", args...)
 	cmd.Dir = b.executor.targetDir
-	cmd.Stdout = f
-	cmd.Stderr = f
+	cmd.Stdout = &logWriter
+	cmd.Stderr = &logWriter
 	b.logger.Debug("Prepared bwrap command-line", "command", cmd)
 
 	b.logger.Info("Run command", "command", command)
@@ -601,4 +607,29 @@ func cleanupDir(path string) error {
 		return fmt.Errorf("failed to create dir %s: %w", path, err)
 	}
 	return nil
+}
+
+type limitedLogWriter struct {
+	inner     io.Writer
+	remaining uint64
+	lock      sync.Mutex
+}
+
+var ErrLimitExceed = errors.New("logging size limit exceed")
+
+func (l *limitedLogWriter) Write(p []byte) (n int, err error) {
+	l.lock.Lock()
+	defer l.lock.Unlock()
+
+	if l.remaining == 0 {
+		return 0, ErrLimitExceed
+	}
+
+	if l.remaining < uint64(len(p)) {
+		p = p[:l.remaining]
+	}
+
+	n, err = l.inner.Write(p)
+	l.remaining -= uint64(n)
+	return
 }
