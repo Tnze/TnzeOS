@@ -3,9 +3,11 @@ package linux
 import (
 	"fmt"
 	"path/filepath"
+	"runtime"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 // HeaderPkg installs the userspace view of the kernel headers, e.g. for glibc.
@@ -24,7 +26,7 @@ type HeaderPkg struct {
 	Rsync     build.Pkg `dep-type:"build" dep-name:"rsync"`
 	Make      build.Pkg `dep-type:"build" dep-name:"make"`
 
-	CC build.Pkg `dep-type:"build" dep-name:"gcc|clang"`
+	HostCC build.Toolchain `dep-type:"build"`
 
 	Arch string
 }
@@ -36,6 +38,10 @@ func FromSource(hostPkgs build.PkgProvider, sourceManager *source.SourceManager)
 		return nil, fmt.Errorf("failed to fetch linux source code: %w", err)
 	}
 	pkg.Source = source
+
+	if pkg.HostCC, err = build.SelectToolchain(hostPkgs, gnu.TargetTriplet(runtime.GOARCH)); err != nil {
+		return nil, fmt.Errorf("failed to select host toolchain for linux-headers: %w", err)
+	}
 
 	if err := build.FillDeps(hostPkgs, nil, &pkg); err != nil {
 		return nil, err
@@ -67,6 +73,8 @@ func (h *HeaderPkg) Evaluate(ctx build.BuildContext) error {
 		"ARCH="+ArchName(h.Arch),
 		"O=/build",
 		"INSTALL_HDR_PATH="+filepath.Join(ctx.Output(), "usr"),
+		"HOSTCC="+h.HostCC.CC+" -isystem /usr/include",
+		"HOSTCXX="+h.HostCC.CXX+" -isystem /usr/include",
 		"headers_install",
 	)
 }
