@@ -155,19 +155,25 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			onerror(err)
 			return
 		}
-		for _, subdir := range []string{"output", "overlay-work", "overlay-upper"} {
-			if err := os.Mkdir(filepath.Join(tmpDirHost, subdir), 0755); err != nil {
-				onerror(fmt.Errorf("failed to create tmp dir %q: %w", subdir, err))
-				return
-			}
+		if err := os.Mkdir(filepath.Join(tmpDirHost, "output"), 0755); err != nil {
+			onerror(fmt.Errorf("failed to create tmp dir %q: %w", "output", err))
+			return
 		}
 
-		// Prepare working dir at ${TARGET}/build/${name}
+		// Prepare working dir at ${TARGET}/build/${name}. Overlay upper and work
+		// directories for the build root and writable inputs live here as well,
+		// so they survive a failed build for debugging.
 		fullWorkDir := filepath.Join(b.targetDir, workingDir)
 		b.logger.Debug("Preparing working dir", "path", fullWorkDir)
 		if err := cleanupDir(fullWorkDir); err != nil {
 			onerror(err)
 			return
+		}
+		for _, subdir := range []string{"overlay-upper", "overlay-work"} {
+			if err := os.Mkdir(filepath.Join(fullWorkDir, subdir), 0755); err != nil {
+				onerror(fmt.Errorf("failed to create work dir %q: %w", subdir, err))
+				return
+			}
 		}
 
 		// Prepare logging dir at ${TARGET}/log/${name}
@@ -210,7 +216,7 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			sysroot: "/sysroot",
 
 			envs:   ds.NewBTreeMap[string, string](),
-			inputs: ds.NewBTreeMap[string, string](),
+			inputs: ds.NewBTreeMap[string, inputMount](),
 		}
 
 		bctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
@@ -408,6 +414,12 @@ func (b *BubbleWrapExecutor) mergeRoot(ctx context.Context, paths []string, runL
 
 var ErrUnsupportedInputPath = errors.New("UnsupportedInputPath")
 
+type inputMount struct {
+	src      string
+	writable bool
+	index    int
+}
+
 type bubbleWrapContext struct {
 	executor *BubbleWrapExecutor
 	context.Context
@@ -415,9 +427,11 @@ type bubbleWrapContext struct {
 
 	buildrootHost  string
 	sysrootHost    string
-	tmpDirHost     string // contains output, overlay-upper and overlay-work
+	tmpDirHost     string // contains output
 	workingDirHost string
 	loggingDirHost string
+
+	inputCount int
 
 	name    string
 	output  string
@@ -425,7 +439,7 @@ type bubbleWrapContext struct {
 	sysroot string
 
 	envs     *ds.BTreeMap[string, string]
-	inputs   *ds.BTreeMap[string, string]
+	inputs   *ds.BTreeMap[string, inputMount]
 	symlinks [][2]string
 	cmdCount int
 
@@ -451,6 +465,15 @@ func (b *bubbleWrapContext) Symlink(target, linkName string) {
 
 // Input implements [build.BuildContext].
 func (b *bubbleWrapContext) Input(path, target string) (string, error) {
+	return b.input(path, target, false)
+}
+
+// WritableInput implements [build.BuildContext].
+func (b *bubbleWrapContext) WritableInput(path, target string) (string, error) {
+	return b.input(path, target, true)
+}
+
+func (b *bubbleWrapContext) input(path, target string, writable bool) (string, error) {
 	base := filepath.Base(target)
 	if base == "/" || base == "." {
 		b.logger.Error("Unsupported input path", "path", path, "target", target, "base", base)
@@ -471,7 +494,10 @@ func (b *bubbleWrapContext) Input(path, target string) (string, error) {
 		dst = filepath.Join(filepath.Dir(dst), base+"."+strconv.Itoa(i))
 	}
 
-	b.inputs.Put(dst, path)
+	if writable {
+		b.inputCount++
+	}
+	b.inputs.Put(dst, inputMount{src: path, writable: writable, index: b.inputCount})
 	return dst, nil
 }
 
@@ -510,8 +536,8 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 		args = append(args, "--overlay-src", b.buildrootHost)
 		args = append(args,
 			"--overlay",
-			filepath.Join(b.tmpDirHost, "overlay-upper"),
-			filepath.Join(b.tmpDirHost, "overlay-work"),
+			filepath.Join(b.workingDirHost, "overlay-upper"),
+			filepath.Join(b.workingDirHost, "overlay-work"),
 			"/",
 		)
 	}
@@ -542,8 +568,21 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 	// This must come after /build is bound so the nested mounts apply.
 	// Absolute targets are mounted as-is, relative ones are already resolved
 	// against the workdir by Input.
-	for dst, src := range b.inputs.AscendAll() {
-		args = append(args, "--ro-bind", src, dst)
+	for dst, in := range b.inputs.AscendAll() {
+		if !in.writable {
+			args = append(args, "--ro-bind", in.src, dst)
+			continue
+		}
+		upper := filepath.Join(b.workingDirHost, "input-upper-"+strconv.Itoa(in.index))
+		work := filepath.Join(b.workingDirHost, "input-work-"+strconv.Itoa(in.index))
+		if err := os.MkdirAll(filepath.Join(b.executor.targetDir, upper), 0755); err != nil {
+			return fmt.Errorf("failed to create input upper dir %q: %w", upper, err)
+		}
+		if err := os.MkdirAll(filepath.Join(b.executor.targetDir, work), 0755); err != nil {
+			return fmt.Errorf("failed to create input work dir %q: %w", work, err)
+		}
+		args = append(args, "--overlay-src", in.src)
+		args = append(args, "--overlay", upper, work, dst)
 	}
 
 	// Remount the root read-only once all child mounts are in place; unless

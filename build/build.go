@@ -81,6 +81,12 @@ type BuildContext interface {
 	// inputs never overwrite each other.
 	Input(path, target string) (string, error)
 
+	// WritableInput is like [BuildContext.Input], but the input is mounted
+	// through an overlayfs so the build can write into it. Writes go to a
+	// per-package upper directory kept under the working directory on the
+	// host; the input itself is never modified.
+	WritableInput(path, target string) (string, error)
+
 	// Output returns the path in the container the package
 	// should installed to.
 	//

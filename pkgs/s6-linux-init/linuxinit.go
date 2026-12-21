@@ -61,12 +61,8 @@ func (p *S6LinuxInitPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (p *S6LinuxInitPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(p.Source), "source")
+	src, err := ctx.WritableInput(build.OutputPath(p.Source), "source")
 	if err != nil {
-		return err
-	}
-
-	if err := ctx.SetRootWritable(); err != nil {
 		return err
 	}
 
