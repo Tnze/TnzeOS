@@ -76,14 +76,15 @@ func (z *ZstdPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("CXXFLAGS", strings.Join(slices.Concat(z.CC.CXXFLAGS, []string{"--sysroot=/sysroot"}), " "))
 	ctx.SetEnv("LDFLAGS", strings.Join(slices.Concat(z.CC.LDFLAGS, []string{"--sysroot=/sysroot"}), " "))
 
-	if err := ctx.SetRootWritable(); err != nil {
+	const workSrc = "src"
+	if err := ctx.Run("cp", "-a", src, workSrc); err != nil {
 		return err
 	}
 
-	if err := ctx.Run("make", "-C", src); err != nil {
+	if err := ctx.Run("make", "-C", workSrc); err != nil {
 		return err
 	}
-	return ctx.Run("make", "-C", src, "install", "PREFIX=/usr", "DESTDIR="+ctx.Output())
+	return ctx.Run("make", "-C", workSrc, "install", "PREFIX=/usr", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*ZstdPkg)(nil)
