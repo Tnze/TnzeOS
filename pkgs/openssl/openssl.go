@@ -3,6 +3,8 @@ package openssl
 import (
 	"fmt"
 	"path/filepath"
+	"runtime"
+	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
@@ -56,12 +58,55 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
+// Target maps a Go architecture name or a -arch alias to the OpenSSL
+// Configure target name for Linux. The accepted aliases follow the gnu
+// triplet helpers: an empty arch maps to the host architecture, and the
+// names are case-insensitive. Target names are taken from OpenSSL's
+// Configurations/10-main.conf.
 func Target(arch string) string {
-	switch arch {
-	case "arm64":
+	if arch == "" {
+		arch = runtime.GOARCH
+	}
+	switch strings.ToLower(arch) {
+	case "arm64", "aarch64":
 		return "linux-aarch64"
-	case "x86_64", "amd64":
+	case "arm", "armv4", "armv5", "armv6", "armv6l", "armv7", "armv7l":
+		// linux-armv4 dispatches to the crypto of the running CPU.
+		return "linux-armv4"
+	case "x86_64", "amd64", "x86-64", "x86":
 		return "linux-x86_64"
+	case "x32":
+		return "linux-x32"
+	case "386", "i386", "i486", "i586", "i686":
+		return "linux-x86"
+	case "riscv64", "riscv":
+		return "linux64-riscv64"
+	case "riscv32":
+		return "linux32-riscv32"
+	case "loong64", "loongarch64":
+		return "linux64-loongarch64"
+	case "ppc64le":
+		return "linux-ppc64le"
+	case "ppc64":
+		return "linux-ppc64"
+	case "ppc":
+		return "linux-ppc"
+	case "s390x":
+		return "linux64-s390x"
+	// Big-endian MIPS only. The little-endian variants (mipsle, mips64le)
+	// need -EL and __MIPSEL__ handling that these targets do not set up.
+	case "mips":
+		return "linux-mips32"
+	case "mips64":
+		return "linux64-mips64"
+	case "sparc64", "sparcv9":
+		return "linux64-sparcv9"
+	case "sparc", "sparcv8":
+		return "linux-sparcv8"
+	case "alpha":
+		return "linux-alpha-gcc"
+	case "ia64":
+		return "linux-ia64"
 	default:
 		panic("unsupported arch " + arch)
 	}
