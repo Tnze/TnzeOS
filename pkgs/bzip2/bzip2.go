@@ -79,21 +79,15 @@ func (b *Bzip2Pkg) Evaluate(ctx build.BuildContext) error {
 		"AR=" + b.BinUtils.ToolPrefix() + "ar",
 	}
 
-	// The Makefile writes its object files next to the sources, which are
-	// mounted read-only, so build from a writable copy.
-	const workSrc = "source"
-	if err := ctx.Run("cp", "-a", src, workSrc); err != nil {
+	if err := ctx.SetRootWritable(); err != nil {
 		return err
 	}
 
-	// The default Makefile only builds static libraries, so build the shared
-	// library separately for the _bz2 extension module.
-	if err := ctx.Run(append([]string{"make", "-C", workSrc, "-f", "Makefile-libbz2_so"}, makeArgs...)...); err != nil {
+	if err := ctx.Run(append([]string{"make", "-C", src, "-f", "Makefile-libbz2_so"}, makeArgs...)...); err != nil {
 		return err
 	}
 
-	// bzip2 only supports PREFIX, not DESTDIR.
-	if err := ctx.Run(append([]string{"make", "-C", workSrc, "install", "PREFIX=" + filepath.Join(ctx.Output(), "usr")}, makeArgs...)...); err != nil {
+	if err := ctx.Run(append([]string{"make", "-C", src, "install", "PREFIX=" + filepath.Join(ctx.Output(), "usr")}, makeArgs...)...); err != nil {
 		return err
 	}
 
@@ -101,7 +95,7 @@ func (b *Bzip2Pkg) Evaluate(ctx build.BuildContext) error {
 	if err := ctx.Run("mkdir", "-p", lib); err != nil {
 		return err
 	}
-	if err := ctx.Run("cp", "-a", filepath.Join(workSrc, "libbz2.so.1.0.8"), lib); err != nil {
+	if err := ctx.Run("cp", "-a", filepath.Join(src, "libbz2.so.1.0.8"), lib); err != nil {
 		return err
 	}
 	if err := ctx.Run("ln", "-sfn", "libbz2.so.1.0.8", filepath.Join(lib, "libbz2.so.1.0")); err != nil {

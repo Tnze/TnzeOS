@@ -20,10 +20,6 @@ var configureArgs = []string{
 }
 
 // S6LinuxInitPkg builds s6-linux-init, the s6-based init for Linux.
-//
-// s6-linux-init uses the skarnet.org build system, which builds in the source
-// tree. The source is mounted read-only, so Evaluate copies it to a writable
-// directory first.
 type S6LinuxInitPkg struct {
 	Source *source.SourcePkg `dep-type:"input"`
 	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
@@ -70,25 +66,23 @@ func (p *S6LinuxInitPkg) Evaluate(ctx build.BuildContext) error {
 		return err
 	}
 
-	// The skarnet.org build system writes config.mak next to the sources.
-	const workSrc = "source"
-	if err := ctx.Run("cp", "-a", src, workSrc); err != nil {
+	if err := ctx.SetRootWritable(); err != nil {
 		return err
 	}
 
 	autoconf.Setup(ctx)
 
-	args := append([]string{filepath.Join(workSrc, "configure")}, configureArgs...)
+	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
 	if p.Target != "" {
 		args = append(args, "--host="+p.Target)
 	}
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make", "-C", workSrc); err != nil {
+	if err := ctx.Run("make", "-C", src); err != nil {
 		return err
 	}
-	return ctx.Run("make", "-C", workSrc, "install", "DESTDIR="+ctx.Output())
+	return ctx.Run("make", "-C", src, "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*S6LinuxInitPkg)(nil)
