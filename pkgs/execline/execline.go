@@ -55,29 +55,27 @@ func (p *ExeclinePkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (p *ExeclinePkg) Evaluate(ctx build.BuildContext) error {
-	src, err := p.Source.Input(ctx)
+	src, err := ctx.Input(build.OutputPath(p.Source), "source")
 	if err != nil {
 		return err
 	}
 
-	// The skarnet.org build system writes config.mak next to the sources.
-	const workSrc = "source"
-	if err := ctx.Run("cp", "-a", src, workSrc); err != nil {
+	if err := ctx.SetRootWritable(); err != nil {
 		return err
 	}
 
 	autoconf.Setup(ctx)
-	args := append([]string{filepath.Join(workSrc, "configure")}, configureArgs...)
+	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
 	if p.Target != "" {
 		args = append(args, "--host="+p.Target)
 	}
 	if err := ctx.Run(args...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make", "-C", workSrc); err != nil {
+	if err := ctx.Run("make", "-C", src); err != nil {
 		return err
 	}
-	return ctx.Run("make", "-C", workSrc, "install", "DESTDIR="+ctx.Output())
+	return ctx.Run("make", "-C", src, "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*ExeclinePkg)(nil)

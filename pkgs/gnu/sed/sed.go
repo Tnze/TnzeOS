@@ -61,7 +61,7 @@ func (s *SedPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (s *SedPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(s.Source))
+	src, err := ctx.Input(build.OutputPath(s.Source), "source")
 	if err != nil {
 		return err
 	}

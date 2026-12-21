@@ -42,15 +42,19 @@ func (t *TarballPkg) Evaluate(ctx build.BuildContext) error {
 	lastDir := "/build"
 	pkgSet := make(map[string]struct{})
 	for pkg := range t.bundle.AllPkgs() {
-		path := build.OutputPath(pkg)
-		if _, ok := pkgSet[path]; ok {
-			return fmt.Errorf("duplicate packages in bootstrap bundle: %s", pkg.Descriptor().Name)
-		} else {
-			pkgSet[path] = struct{}{}
+		// Mount each package under a hash-free <name>-<version> so the
+		// archive members match the prebuilts directory naming; the bundle
+		// must not contain two packages that would collide there.
+		desc := pkg.Descriptor()
+		name := desc.Name + "-" + desc.Version
+		if _, ok := pkgSet[name]; ok {
+			return fmt.Errorf("duplicate packages in bootstrap bundle: %s", desc.Name)
 		}
-		path, err := ctx.Input(path)
+		pkgSet[name] = struct{}{}
+
+		path, err := ctx.Input(build.OutputPath(pkg), name)
 		if err != nil {
-			return fmt.Errorf("cannot input package %s: %w", pkg.Descriptor().Name, err)
+			return fmt.Errorf("cannot input package %s: %w", desc.Name, err)
 		}
 
 		if dir := filepath.Dir(path); lastDir != dir {

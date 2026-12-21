@@ -74,7 +74,7 @@ func (o *OpenSSLPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (o *OpenSSLPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(o.Source))
+	src, err := ctx.Input(build.OutputPath(o.Source), "source")
 	if err != nil {
 		return err
 	}
@@ -83,9 +83,10 @@ func (o *OpenSSLPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	// OpenSSL's mkerr.pl derives its state file name with s/.ec/.txt/, which
-	// matches the first ".ec" anywhere in the path. Build from a stable copy so
-	// a package hash containing "3ec" cannot corrupt that path.
-	const workSrc = "source"
+	// matches the first ".ec" anywhere in the path. Build from a stable copy
+	// under a hash-free name so no package hash can corrupt that path, and so
+	// the copy does not collide with the read-only source mount.
+	const workSrc = "src"
 	if err := ctx.Run("cp", "-a", src, workSrc); err != nil {
 		return err
 	}

@@ -54,7 +54,7 @@ func (s *sysrootPkg) Evaluate(ctx build.BuildContext) error {
 	args := make([]string, 0, len(inputs)+1)
 	args = append(args, "-a")
 	for _, pkg := range inputs {
-		src, err := ctx.Input(build.OutputPath(pkg))
+		src, err := ctx.Input(build.OutputPath(pkg), "sysroot-"+build.FullName(pkg))
 		if err != nil {
 			return fmt.Errorf("%s: expose %s: %w", s.Name, build.FullName(pkg), err)
 		}

@@ -66,15 +66,20 @@ type BuildContext interface {
 	// Symlink create symlink within the container.
 	Symlink(target, linkName string)
 
-	// Input makes files or directories accessible
-	// inside the building container.
+	// Input makes files or directories accessible inside the building
+	// container. path is the file or directory on the host.
 	//
-	// This method returns the path to access the file or directory
-	// in the container.
+	// target names the input inside the container: an absolute target is
+	// mounted at that absolute path, a relative one is resolved against the
+	// [BuildContext.WorkDir] directory.
 	//
-	// Multiple calls of [BuildContext.Input] on same path returns different paths
-	// in the container.
-	Input(path string) (string, error)
+	// This method returns the path to access the file or directory in the
+	// container. The path is usable with [path/filepath.Join].
+	//
+	// When target is already taken by another input, a ".1", ".2", ... suffix
+	// is appended to its last element until the path is free, so multiple
+	// inputs never overwrite each other.
+	Input(path, target string) (string, error)
 
 	// Output returns the path in the container the package
 	// should installed to.

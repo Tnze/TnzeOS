@@ -66,7 +66,7 @@ func (z *ZlibPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (z *ZlibPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(z.Source))
+	src, err := ctx.Input(build.OutputPath(z.Source), "source")
 	if err != nil {
 		return err
 	}

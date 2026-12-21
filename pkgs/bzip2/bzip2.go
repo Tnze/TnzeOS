@@ -64,7 +64,7 @@ func (b *Bzip2Pkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (b *Bzip2Pkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(b.Source))
+	src, err := ctx.Input(build.OutputPath(b.Source), "source")
 	if err != nil {
 		return err
 	}

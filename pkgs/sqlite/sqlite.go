@@ -65,7 +65,7 @@ func (s *SQLitePkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (s *SQLitePkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(s.Source))
+	src, err := ctx.Input(build.OutputPath(s.Source), "source")
 	if err != nil {
 		return err
 	}

@@ -128,7 +128,7 @@ func (p *ClangPkg) supportsTriplet(triple string) bool {
 
 // Evaluate implements [build.Pkg].
 func (p *ClangPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(p.LLVMSource))
+	src, err := ctx.Input(build.OutputPath(p.LLVMSource), "source")
 	if err != nil {
 		return err
 	}

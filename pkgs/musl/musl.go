@@ -70,12 +70,15 @@ func (p *MuslPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (p *MuslPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := p.Source.Input(ctx)
+	src, err := ctx.Input(build.OutputPath(p.Source), "source")
 	if err != nil {
 		return err
 	}
 
-	const workSrc = "source"
+	// The source mount at /build/source is read-only; musl builds in the
+	// source tree, so work on a writable copy. The copy name must not be
+	// "source", which the mount already occupies.
+	const workSrc = "src"
 	if err := ctx.Run("cp", "-a", src, workSrc); err != nil {
 		return err
 	}

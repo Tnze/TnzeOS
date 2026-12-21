@@ -60,7 +60,7 @@ func (r *RsyncPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (r *RsyncPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(r.Source))
+	src, err := ctx.Input(build.OutputPath(r.Source), "source")
 	if err != nil {
 		return err
 	}

@@ -105,7 +105,7 @@ var configSiteContent string
 
 // Evaluate implements [build.Pkg].
 func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(p.Source))
+	src, err := ctx.Input(build.OutputPath(p.Source), "source")
 	if err != nil {
 		return err
 	}
@@ -126,7 +126,7 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 		return fmt.Errorf("failed to close tmp file: %w", err)
 	}
 
-	config, err := ctx.Input(configSite.Name())
+	config, err := ctx.Input(configSite.Name(), "config.site")
 	if err != nil {
 		return err
 	}

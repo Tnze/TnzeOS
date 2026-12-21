@@ -65,7 +65,7 @@ func (m *MPFRPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (m *MPFRPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(m.Source))
+	src, err := ctx.Input(build.OutputPath(m.Source), "source")
 	if err != nil {
 		return err
 	}

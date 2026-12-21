@@ -64,7 +64,7 @@ func (p *BisonPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (p *BisonPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(p.Source))
+	src, err := ctx.Input(build.OutputPath(p.Source), "source")
 	if err != nil {
 		return err
 	}

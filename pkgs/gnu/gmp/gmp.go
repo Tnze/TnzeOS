@@ -67,7 +67,7 @@ func (g *GMPPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (g *GMPPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(g.Source))
+	src, err := ctx.Input(build.OutputPath(g.Source), "source")
 	if err != nil {
 		return err
 	}

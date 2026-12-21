@@ -74,7 +74,7 @@ func (g *GLibCPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(g.Source))
+	src, err := ctx.Input(build.OutputPath(g.Source), "source")
 	if err != nil {
 		return err
 	}
@@ -128,6 +128,9 @@ func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
 		{"bin", "./usr/bin"},
 		{"sbin", "./usr/sbin"},
 		{"lib", "./usr/lib"},
+	}
+	if g.PlatformTriplets.Host == "x86_64-pc-linux-gnu" {
+		links = append(links, [2]string{"lib64", "./usr/lib"})
 	}
 	if err := ctx.Run("mkdir", "-p", filepath.Join(out, "usr", "lib")); err != nil {
 		return err

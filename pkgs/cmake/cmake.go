@@ -73,7 +73,7 @@ func (p *CMakePkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (p *CMakePkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(p.Source))
+	src, err := ctx.Input(build.OutputPath(p.Source), "source")
 	if err != nil {
 		return err
 	}

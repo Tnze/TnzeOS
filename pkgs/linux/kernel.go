@@ -89,7 +89,7 @@ func (k *KernelPkg) Evaluate(ctx build.BuildContext) error {
 		return fmt.Errorf("linux: no default image path for arch %q; set ImagePath", k.arch())
 	}
 
-	src, err := ctx.Input(build.OutputPath(k.Source))
+	src, err := ctx.Input(build.OutputPath(k.Source), "source")
 	if err != nil {
 		return err
 	}

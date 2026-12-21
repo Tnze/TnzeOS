@@ -78,7 +78,7 @@ func RemoveLibtoolArchives(ctx build.BuildContext) error {
 // configureArgs are passed after the configure path. makeArgs are passed to
 // both make invocations.
 func Build(ctx build.BuildContext, src *source.SourcePkg, configureArgs, makeArgs []string) error {
-	path, err := src.Input(ctx)
+	path, err := ctx.Input(build.OutputPath(src), "source")
 	if err != nil {
 		return err
 	}

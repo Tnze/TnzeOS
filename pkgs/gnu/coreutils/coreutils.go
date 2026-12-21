@@ -63,7 +63,7 @@ func (c *CoreutilsPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (c *CoreutilsPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(c.Source))
+	src, err := ctx.Input(build.OutputPath(c.Source), "source")
 	if err != nil {
 		return err
 	}

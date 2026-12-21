@@ -62,7 +62,7 @@ func (z *ZstdPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (z *ZstdPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(z.Source))
+	src, err := ctx.Input(build.OutputPath(z.Source), "source")
 	if err != nil {
 		return err
 	}

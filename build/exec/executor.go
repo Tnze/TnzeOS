@@ -132,6 +132,10 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			}
 		}()
 
+		if err := ctx.Err(); err != nil {
+			return
+		}
+
 		var hostPkgs, targetPkgs []string
 		for pkgPath := range b.allPkgFullName(walkHostDeps, desc) {
 			hostPkgs = append(hostPkgs, pkgPath)
@@ -446,19 +450,25 @@ func (b *bubbleWrapContext) Symlink(target, linkName string) {
 }
 
 // Input implements [build.BuildContext].
-func (b *bubbleWrapContext) Input(path string) (string, error) {
-	base := filepath.Base(path)
+func (b *bubbleWrapContext) Input(path, target string) (string, error) {
+	base := filepath.Base(target)
 	if base == "/" || base == "." {
-		b.logger.Error("Unsupported input path", "path", path, "base", base)
+		b.logger.Error("Unsupported input path", "path", path, "target", target, "base", base)
 		return "", ErrUnsupportedInputPath
 	}
 
-	dst := base
+	// Absolute targets keep their path, relative ones are mounted below the
+	// working directory. Deduplication appends ".1", ".2", ... to the last
+	// element, so the directory structure stays intact.
+	dst := target
+	if !filepath.IsAbs(dst) {
+		dst = filepath.Join(b.workdir, dst)
+	}
 	for i := 1; ; i++ {
 		if _, ok := b.inputs.Get(dst); !ok {
 			break
 		}
-		dst = base + "." + strconv.Itoa(i)
+		dst = filepath.Join(filepath.Dir(dst), base+"."+strconv.Itoa(i))
 	}
 
 	b.inputs.Put(dst, path)
@@ -530,8 +540,10 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 
 	// Expose files registered through [BuildContext.Input] inside the workdir.
 	// This must come after /build is bound so the nested mounts apply.
+	// Absolute targets are mounted as-is, relative ones are already resolved
+	// against the workdir by Input.
 	for dst, src := range b.inputs.AscendAll() {
-		args = append(args, "--ro-bind", src, filepath.Join(b.workdir, dst))
+		args = append(args, "--ro-bind", src, dst)
 	}
 
 	// Remount the root read-only once all child mounts are in place; unless

@@ -54,7 +54,7 @@ func (h *HeaderPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (h *HeaderPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(h.Source))
+	src, err := ctx.Input(build.OutputPath(h.Source), "source")
 	if err != nil {
 		return err
 	}

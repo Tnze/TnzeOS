@@ -202,12 +202,12 @@ func (g *GCCPkg) Descriptor() *build.PkgDesc {
 
 // Evaluate implements [build.Pkg].
 func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(g.Source))
+	src, err := ctx.Input(build.OutputPath(g.Source), "source")
 	if err != nil {
 		return err
 	}
 
-	hostSysroot, err := ctx.Input(build.OutputPath(g.HostSysroot))
+	hostSysroot, err := ctx.Input(build.OutputPath(g.HostSysroot), "host-sysroot")
 	if err != nil {
 		return err
 	}

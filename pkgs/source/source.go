@@ -1,6 +1,10 @@
 package source
 
-import "github.com/Tnze/TnzeOS/build"
+import (
+	"path/filepath"
+
+	"github.com/Tnze/TnzeOS/build"
+)
 
 type SourcePkg struct {
 	Name, Version string
@@ -19,17 +23,11 @@ func (s *SourcePkg) Descriptor() *build.PkgDesc {
 	return build.Descriptor(s.Name, s.Version, build.CategorySourceCode, s)
 }
 
-// Input returns the path of the extracted source archive input. It is a
-// shorthand for ctx.Input(build.OutputPath(s)).
-func (s *SourcePkg) Input(ctx build.BuildContext) (string, error) {
-	return ctx.Input(build.OutputPath(s))
-}
-
 // Evaluate implements [build.Pkg].
 func (s *SourcePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 
-	path, err := ctx.Input(s.Path)
+	path, err := ctx.Input(s.Path, filepath.Base(s.Path))
 	if err != nil {
 		return err
 	}
