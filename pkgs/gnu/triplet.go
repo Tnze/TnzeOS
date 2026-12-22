@@ -53,5 +53,8 @@ func TargetTriplet(arch string) string {
 	if gnuArch(arch) == "x86_64" {
 		return "x86_64-pc-linux-gnu"
 	}
+	if gnuArch(arch) == "arm" {
+		return "arm-linux-gnueabihf"
+	}
 	return gnuArch(arch) + "-linux-gnu"
 }

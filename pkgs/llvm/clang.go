@@ -3,6 +3,7 @@ package llvm
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
@@ -48,6 +49,8 @@ type ClangPkg struct {
 
 	// HostLibC keeps the compiler running in consumers' build roots.
 	HostLibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+	Zstd     build.Pkg `dep-type:"runtime" dep-name:"zstd"`
+	NCurses  build.Pkg `dep-type:"runtime" dep-name:"ncurses"`
 
 	PlatformTriplets gnu.PlatformTriplets
 
@@ -114,7 +117,7 @@ func (p *ClangPkg) supportsTriplet(triple string) bool {
 	if backend == "" {
 		return false
 	}
-	for _, t := range strings.Split(p.TargetsToBuild, ";") {
+	for t := range strings.SplitSeq(p.TargetsToBuild, ";") {
 		t = strings.TrimSpace(t)
 		switch {
 		case strings.EqualFold(t, "All"), strings.EqualFold(t, backend):
@@ -134,6 +137,7 @@ func (p *ClangPkg) Evaluate(ctx build.BuildContext) error {
 	}
 
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	// BuildCC compiles clang itself for the build machine; contribute its own
 	// targeting flags (empty for a native GCC). No --sysroot: this is a
@@ -209,13 +213,7 @@ func defaultTargetsToBuild(triplets gnu.PlatformTriplets) string {
 		if b == "" {
 			return "Native"
 		}
-		dup := false
-		for _, seen := range backends {
-			if seen == b {
-				dup = true
-				break
-			}
-		}
+		dup := slices.Contains(backends, b)
 		if !dup {
 			backends = append(backends, b)
 		}
