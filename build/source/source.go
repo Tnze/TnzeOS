@@ -30,12 +30,12 @@ func NewSourceManager(targetDir string, hostPkgs build.PkgProvider) *SourceManag
 }
 
 func (s *SourceManager) Fetch(name string) (*source.SourcePkg, error) {
-	entires, err := os.ReadDir(s.dl)
+	entries, err := os.ReadDir(s.dl)
 	if err != nil {
 		return nil, fmt.Errorf("could not read dl dir: %w", err)
 	}
 
-	for _, entry := range entires {
+	for _, entry := range entries {
 		if strings.HasPrefix(entry.Name(), name) {
 			baseName := filepath.Base(entry.Name())
 			var extName string
