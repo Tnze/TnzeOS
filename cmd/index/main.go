@@ -1,7 +1,3 @@
-// Command index generates the single full index.json: it constructs every
-// registry instance (assembling network parameters from flags/environment),
-// runs Discover concurrently, merges the results by Fetch name (conflicts
-// are an error), and writes the merged catalog to disk.
 package main
 
 import (
@@ -17,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/go-github/v93/github"
 	"github.com/lmittmann/tint"
 	"github.com/mattn/go-isatty"
 
@@ -26,16 +23,14 @@ import (
 var (
 	out         = flag.String("out", "target", "Output directory for index.json")
 	gnuMirror   = flag.String("gnu-mirror", "", "Override the GNU upstream mirror (default https://ftp.gnu.org/)")
+	githubToken = flag.String("github-token", os.Getenv("GITHUB_TOKEN"), "GitHub API token (raises rate limit); defaults to $GITHUB_TOKEN")
 	timeout     = flag.Duration("timeout", 5*time.Minute, "Per-registry Discover timeout")
 	concurrency = flag.Uint("j", 8, "Max concurrent Discover calls")
 	debug       = flag.Bool("debug", false, "Enable verbose log")
 )
 
-// schemaVersion is the on-disk format version of index.json.
 const schemaVersion = 1
 
-// Index is the on-disk format: the merged catalog of all registries.
-// Packages use a JSON array (name is a field, not an object key).
 type Index struct {
 	SchemaVersion int            `json:"schema_version"`
 	Generated     string         `json:"generated"`
@@ -85,22 +80,16 @@ func main() {
 	slog.Info("Index written", "path", filepath.Join(*out, "index.json"), "packages", len(index.Packages))
 }
 
-// buildIndex constructs all registry instances, discovers concurrently and
-// merges the results.
 func buildIndex(ctx context.Context) (*Index, error) {
-	// Network parameters are assembled once here; each registry instance
-	// shares them.
 	sharedClient := registries.NewHTTPClient(*timeout)
 
 	gnu := registries.NewGNUFromClient(*gnuMirror, sharedClient)
 
-	registryList := []registries.Registry{gnu}
-	// TODO: GitHub registry once implemented:
-	//   gh := registries.NewGitHub(...)
-	//   gh.Add("cmake", "Kitware/CMake")
-	//   ...
+	gh := registries.NewGitHubFromClient("", *githubToken, sharedClient)
+	gh.AddWithPicker("cmake", "Kitware/CMake", pickGenericTarball)
 
-	// Discover concurrently, bounded by -j.
+	registryList := []registries.Registry{gnu, gh}
+
 	sem := make(chan struct{}, int(*concurrency))
 	var (
 		mu      sync.Mutex
@@ -140,9 +129,6 @@ func buildIndex(ctx context.Context) (*Index, error) {
 		return nil, fmt.Errorf("%d registry(ies) failed", len(errs))
 	}
 
-	// Merge by Fetch name; duplicate names across registries are an error.
-	// Results are sorted by registry name first so merge order (and thus
-	// the conflict winner) is deterministic.
 	sort.Slice(results, func(i, j int) bool { return results[i].name < results[j].name })
 
 	merged := make(map[string]*IndexPackage)
@@ -171,6 +157,19 @@ func buildIndex(ctx context.Context) (*Index, error) {
 	}, nil
 }
 
+// pickGenericTarball selects the generic source tarball (no platform hint
+// in the file name) from a release's assets.
+func pickGenericTarball(version string, assets []*github.ReleaseAsset) (*github.ReleaseAsset, bool) {
+	// CMake names its generic source tarball exactly "cmake-<version>.tar.gz".
+	want := "cmake-" + version + ".tar.gz"
+	for _, a := range assets {
+		if a.GetName() == want && a.GetBrowserDownloadURL() != "" {
+			return a, true
+		}
+	}
+	return nil, false
+}
+
 func toIndexVersions(versions []registries.Version) []IndexVersion {
 	out := make([]IndexVersion, 0, len(versions))
 	for _, v := range versions {
@@ -183,14 +182,11 @@ func toIndexVersions(versions []registries.Version) []IndexVersion {
 	return out
 }
 
-// discoverResult is one registry's Discover output, kept with its name for
-// deterministic merge order.
 type discoverResult struct {
 	name string
 	pkgs []registries.Package
 }
 
-// writeIndex writes index.json into dir, creating it if necessary.
 func writeIndex(dir string, index *Index) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create output dir: %w", err)

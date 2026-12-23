@@ -11,9 +11,6 @@ import (
 )
 
 func TestDiscoverGNU(t *testing.T) {
-	// A miniature tree.json.gz-shaped snapshot: two real packages, one
-	// directory with no releases, one directory with companion tarballs
-	// whose names differ from the package name.
 	tree := []treeFile{
 		{
 			Type: "directory", Name: ".", Contents: []treeFile{
@@ -26,7 +23,6 @@ func TestDiscoverGNU(t *testing.T) {
 								{Type: "file", Name: "bash-5.2.tar.gz.sig"},
 								{Type: "file", Name: "bash-5.3.tar.gz"},
 								{Type: "file", Name: "bash-5.3.tar.xz"},
-								// Companion tarball, must not be read as bash 7.0:
 								{Type: "file", Name: "readline-7.0.tar.gz"},
 							},
 						},
@@ -38,7 +34,6 @@ func TestDiscoverGNU(t *testing.T) {
 						{
 							Type: "directory", Name: "glibc", Contents: []treeFile{
 								{Type: "file", Name: "glibc-2.40.tar.xz"},
-								// Companion tarball:
 								{Type: "file", Name: "glibc-ports-2.15.tar.xz"},
 							},
 						},
