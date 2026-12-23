@@ -9,7 +9,10 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -86,7 +89,20 @@ func buildIndex(ctx context.Context) (*Index, error) {
 	gnu := registries.NewGNUFromClient(*gnuMirror, sharedClient)
 
 	gh := registries.NewGitHubFromClient("", *githubToken, sharedClient)
-	gh.AddWithPicker("cmake", "Kitware/CMake", pickGenericTarball)
+	gh.AddWithPicker("cmake", "Kitware/CMake", pickExact("cmake"))
+	gh.AddWithPicker("flex", "westes/flex", pickExact("flex"))
+	gh.AddWithPicker("jinja2", "pallets/jinja", pickExact("jinja2"))
+	gh.AddWithPicker("libffi", "libffi/libffi", pickExact("libffi"))
+	gh.AddWithPrefixAndPicker("llvm-project", "llvm/llvm-project", "llvmorg-", pickSrcTarball("llvm-project"))
+	gh.AddWithPicker("markupsafe", "pallets/markupsafe", pickExact("markupsafe"))
+	gh.AddWithPicker("meson", "mesonbuild/meson", pickExact("meson"))
+	gh.AddWithArchive("ninja", "ninja-build/ninja")
+	gh.AddWithPrefixAndPicker("openssl", "openssl/openssl", "openssl-", pickExact("openssl"))
+	gh.AddWithPrefixAndPicker("pkgconf", "pkgconf/pkgconf", "pkgconf-", pickExact("pkgconf"))
+	gh.AddWithPicker("rsync", "RsyncProject/rsync", pickExact("rsync"))
+	gh.AddWithPicker("xz", "tukaani-project/xz", pickExact("xz", ".tar.xz"))
+	gh.AddWithPicker("zlib", "madler/zlib", pickExact("zlib"))
+	gh.AddWithPicker("zstd", "facebook/zstd", pickExact("zstd"))
 
 	registryList := []registries.Registry{gnu, gh}
 
@@ -139,7 +155,7 @@ func buildIndex(ctx context.Context) (*Index, error) {
 			}
 			merged[pkg.Name] = &IndexPackage{
 				Name:     pkg.Name,
-				Versions: toIndexVersions(pkg.Versions),
+				Versions: sortVersions(toIndexVersions(pkg.Versions)),
 			}
 		}
 	}
@@ -157,17 +173,63 @@ func buildIndex(ctx context.Context) (*Index, error) {
 	}, nil
 }
 
-// pickGenericTarball selects the generic source tarball (no platform hint
-// in the file name) from a release's assets.
-func pickGenericTarball(version string, assets []*github.ReleaseAsset) (*github.ReleaseAsset, bool) {
-	// CMake names its generic source tarball exactly "cmake-<version>.tar.gz".
-	want := "cmake-" + version + ".tar.gz"
-	for _, a := range assets {
-		if a.GetName() == want && a.GetBrowserDownloadURL() != "" {
-			return a, true
+func sortVersions(versions []IndexVersion) []IndexVersion {
+	slices.SortStableFunc(versions, func(a, b IndexVersion) int { return compareVersions(a.Version, b.Version) })
+	slices.Reverse(versions)
+	return versions
+}
+
+func compareVersions(a, b string) int {
+	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(as) && i < len(bs); i++ {
+		an, aerr := strconv.Atoi(as[i])
+		bn, berr := strconv.Atoi(bs[i])
+		if aerr == nil && berr == nil {
+			if an != bn {
+				return an - bn
+			}
+			continue
+		}
+		if aerr == nil {
+			return 1
+		}
+		if berr == nil {
+			return -1
+		}
+		if c := strings.Compare(as[i], bs[i]); c != 0 {
+			return c
 		}
 	}
-	return nil, false
+	return len(as) - len(bs)
+}
+
+func pickSrcTarball(name string) registries.AssetPicker {
+	return func(version string, assets []*github.ReleaseAsset) (*github.ReleaseAsset, bool) {
+		want := fmt.Sprintf("%s-%s.src.tar.xz", name, version)
+		for _, a := range assets {
+			if a.GetName() == want && a.GetBrowserDownloadURL() != "" {
+				return a, true
+			}
+		}
+		return nil, false
+	}
+}
+
+func pickExact(name string, exts ...string) registries.AssetPicker {
+	if len(exts) == 0 {
+		exts = []string{".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst", ".tar.lz"}
+	}
+	return func(version string, assets []*github.ReleaseAsset) (*github.ReleaseAsset, bool) {
+		for _, ext := range exts {
+			want := fmt.Sprintf("%s-%s%s", name, version, ext)
+			for _, a := range assets {
+				if a.GetName() == want && a.GetBrowserDownloadURL() != "" {
+					return a, true
+				}
+			}
+		}
+		return nil, false
+	}
 }
 
 func toIndexVersions(versions []registries.Version) []IndexVersion {

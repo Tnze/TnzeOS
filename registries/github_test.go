@@ -157,4 +157,50 @@ func TestDiscoverGitHubInvalidRepo(t *testing.T) {
 	}
 }
 
+func TestDiscoverGitHubArchive(t *testing.T) {
+	releases := []github.RepositoryRelease{
+		{
+			TagName: "v1.13.2",
+			Assets:  []*github.ReleaseAsset{},
+		},
+		{
+			TagName: "v1.13.1",
+			Assets:  []*github.ReleaseAsset{},
+		},
+		{
+			TagName:    "v1.12.0",
+			Prerelease: true,
+		},
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(releases)
+	}))
+	defer srv.Close()
+
+	g := NewGitHubFromClient(srv.URL+"/", "", srv.Client())
+	g.AddWithArchive("ninja", "ninja-build/ninja")
+
+	pkgs, err := g.Discover(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pkgs) != 1 || len(pkgs[0].Versions) != 2 {
+		t.Fatalf("got %+v, want 1 package with 2 versions", pkgs)
+	}
+
+	v := pkgs[0].Versions[0]
+	if v.Version != "1.13.2" {
+		t.Errorf("Version = %q, want 1.13.2", v.Version)
+	}
+	want := "https://github.com/ninja-build/ninja/archive/refs/tags/v1.13.2.tar.gz"
+	if v.URL != want {
+		t.Errorf("URL = %q, want %q", v.URL, want)
+	}
+	if v.Hash != "" {
+		t.Errorf("Hash = %q, want empty", v.Hash)
+	}
+}
+
 func ptr[T any](v T) *T { return &v }

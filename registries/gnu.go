@@ -89,12 +89,17 @@ func (g *GNU) Discover(ctx context.Context) ([]Package, error) {
 	}
 
 	pkgs := make([]Package, 0, len(root.Contents))
+	seenNames := make(map[string]bool, len(root.Contents))
 	for i := range root.Contents {
 		dir := &root.Contents[i]
 		if dir.Type != "directory" {
 			continue
 		}
-		if pkg, ok := g.parsePackage(dir); ok {
+		if pkg, ok := g.parseDir(dir, dir.Name, dir.Name); ok {
+			if seenNames[pkg.Name] {
+				continue
+			}
+			seenNames[pkg.Name] = true
 			pkgs = append(pkgs, pkg)
 		}
 	}
@@ -133,7 +138,7 @@ func (g *GNU) fetchTree(ctx context.Context) ([]treeFile, error) {
 	return tree, nil
 }
 
-func (g *GNU) parsePackage(dir *treeFile) (Package, bool) {
+func (g *GNU) parseDir(dir *treeFile, name, path string) (Package, bool) {
 	sigs := make(map[string]bool, len(dir.Contents))
 	for i := range dir.Contents {
 		if f := &dir.Contents[i]; f.Type == "file" {
@@ -141,7 +146,7 @@ func (g *GNU) parsePackage(dir *treeFile) (Package, bool) {
 		}
 	}
 
-	pkg := Package{Name: dir.Name}
+	pkg := Package{Name: name}
 	seen := make(map[string]bool, len(dir.Contents))
 
 	for i := range dir.Contents {
@@ -150,7 +155,7 @@ func (g *GNU) parsePackage(dir *treeFile) (Package, bool) {
 			continue
 		}
 		m := tarballRe.FindStringSubmatch(f.Name)
-		if m == nil || m[1] != dir.Name {
+		if m == nil || m[1] != name {
 			continue
 		}
 		version := m[2]
@@ -164,12 +169,29 @@ func (g *GNU) parsePackage(dir *treeFile) (Package, bool) {
 
 		v := Version{
 			Version: version,
-			URL:     g.tarballURL(dir.Name, f.Name),
+			URL:     g.tarballURL(path, f.Name),
 		}
 		if sigs[f.Name+".sig"] {
-			v.Sig = g.tarballURL(dir.Name, f.Name+".sig")
+			v.Sig = g.tarballURL(path, f.Name+".sig")
 		}
 		pkg.Versions = append(pkg.Versions, v)
+	}
+
+	for i := range dir.Contents {
+		sub := &dir.Contents[i]
+		if sub.Type != "directory" {
+			continue
+		}
+		subPkg, ok := g.parseDir(sub, name, path+"/"+sub.Name)
+		if !ok {
+			continue
+		}
+		for _, v := range subPkg.Versions {
+			if !seen[v.Version] {
+				seen[v.Version] = true
+				pkg.Versions = append(pkg.Versions, v)
+			}
+		}
 	}
 
 	if len(pkg.Versions) == 0 {
@@ -178,6 +200,10 @@ func (g *GNU) parsePackage(dir *treeFile) (Package, bool) {
 	return pkg, true
 }
 
-func (g *GNU) tarballURL(pkg, file string) string {
-	return g.mirror + "gnu/" + url.PathEscape(pkg) + "/" + url.PathEscape(file)
+func (g *GNU) tarballURL(path, file string) string {
+	parts := strings.Split(path, "/")
+	for i, p := range parts {
+		parts[i] = url.PathEscape(p)
+	}
+	return g.mirror + "gnu/" + strings.Join(parts, "/") + "/" + url.PathEscape(file)
 }

@@ -22,7 +22,9 @@ type GitHub struct {
 type ghRepo struct {
 	name      string
 	ownerRepo string
+	tagPrefix string
 	pickAsset AssetPicker
+	archive   bool
 }
 
 type GitHubOption struct {
@@ -69,6 +71,7 @@ func NewGitHubFromClient(apiBase, token string, client *http.Client) *GitHub {
 	if !strings.HasSuffix(apiBase, "/") {
 		apiBase += "/"
 	}
+	g := &GitHub{}
 
 	clientOpts := []github.ClientOptionsFunc{
 		github.WithURLs(&apiBase, nil),
@@ -85,7 +88,8 @@ func NewGitHubFromClient(apiBase, token string, client *http.Client) *GitHub {
 	if err != nil {
 		panic(fmt.Sprintf("github: invalid client options: %v", err))
 	}
-	return &GitHub{client: gclient}
+	g.client = gclient
+	return g
 }
 
 func (g *GitHub) Name() string { return "github" }
@@ -96,6 +100,22 @@ func (g *GitHub) Add(name, ownerRepo string) {
 
 func (g *GitHub) AddWithPicker(name, ownerRepo string, pick AssetPicker) {
 	g.repos = append(g.repos, ghRepo{name: name, ownerRepo: ownerRepo, pickAsset: pick})
+}
+
+func (g *GitHub) AddWithPrefix(name, ownerRepo, tagPrefix string) {
+	g.repos = append(g.repos, ghRepo{name: name, ownerRepo: ownerRepo, tagPrefix: tagPrefix})
+}
+
+func (g *GitHub) AddWithPrefixAndPicker(name, ownerRepo, tagPrefix string, pick AssetPicker) {
+	g.repos = append(g.repos, ghRepo{name: name, ownerRepo: ownerRepo, tagPrefix: tagPrefix, pickAsset: pick})
+}
+
+func (g *GitHub) AddWithArchive(name, ownerRepo string) {
+	g.repos = append(g.repos, ghRepo{name: name, ownerRepo: ownerRepo, archive: true})
+}
+
+func (g *GitHub) AddWithPrefixAndArchive(name, ownerRepo, tagPrefix string) {
+	g.repos = append(g.repos, ghRepo{name: name, ownerRepo: ownerRepo, tagPrefix: tagPrefix, archive: true})
 }
 
 var tarAssetExts = []string{".tar.gz", ".tgz", ".tar.xz", ".tar.bz2", ".tar.zst", ".tar.lz", ".tar.Z"}
@@ -121,6 +141,10 @@ func (g *GitHub) Discover(ctx context.Context) ([]Package, error) {
 }
 
 func (g *GitHub) discoverRepo(ctx context.Context, repo ghRepo, owner, repoName string) (*Package, error) {
+	if repo.archive {
+		return g.discoverRepoArchive(ctx, repo, owner, repoName)
+	}
+
 	var allReleases []*github.RepositoryRelease
 	opts := &github.ListOptions{PerPage: 100}
 	for {
@@ -142,7 +166,10 @@ func (g *GitHub) discoverRepo(ctx context.Context, repo ghRepo, owner, repoName 
 		if release.GetDraft() || release.GetPrerelease() {
 			continue
 		}
-		version := strings.TrimPrefix(release.GetTagName(), "v")
+		version := strings.TrimPrefix(release.GetTagName(), repo.tagPrefix)
+		if version == release.GetTagName() {
+			version = strings.TrimPrefix(version, "v")
+		}
 		if seen[version] {
 			continue
 		}
@@ -164,6 +191,54 @@ func (g *GitHub) discoverRepo(ctx context.Context, repo ghRepo, owner, repoName 
 		return nil, nil
 	}
 	return &pkg, nil
+}
+
+func (g *GitHub) discoverRepoArchive(ctx context.Context, repo ghRepo, owner, repoName string) (*Package, error) {
+	var allReleases []*github.RepositoryRelease
+	opts := &github.ListOptions{PerPage: 100}
+	for {
+		releases, resp, err := g.client.Repositories.ListReleases(ctx, owner, repoName, opts)
+		if err != nil {
+			return nil, fmt.Errorf("github: list releases of %s/%s: %w", owner, repoName, err)
+		}
+		allReleases = append(allReleases, releases...)
+		if resp.NextPage == 0 {
+			break
+		}
+		opts.Page = resp.NextPage
+	}
+
+	pkg := Package{Name: repo.name}
+	seen := make(map[string]bool)
+
+	for _, release := range allReleases {
+		if release.GetDraft() || release.GetPrerelease() {
+			continue
+		}
+		tag := release.GetTagName()
+		if repo.tagPrefix != "" {
+			tag = strings.TrimPrefix(tag, repo.tagPrefix)
+		}
+		version := strings.TrimPrefix(tag, "v")
+		if seen[version] {
+			continue
+		}
+		seen[version] = true
+
+		pkg.Versions = append(pkg.Versions, Version{
+			Version: version,
+			URL:     g.archiveURL(owner, repoName, tag),
+		})
+	}
+
+	if len(pkg.Versions) == 0 {
+		return nil, nil
+	}
+	return &pkg, nil
+}
+
+func (g *GitHub) archiveURL(owner, repo, tag string) string {
+	return fmt.Sprintf("https://github.com/%s/%s/archive/refs/tags/%s.tar.gz", owner, repo, tag)
 }
 
 func (r ghRepo) pickAssetFor(version string, assets []*github.ReleaseAsset) (*github.ReleaseAsset, bool) {

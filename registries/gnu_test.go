@@ -121,3 +121,81 @@ func TestDiscoverGNUError(t *testing.T) {
 		t.Error("expected error on 404")
 	}
 }
+
+func TestDiscoverGNUReleaseSubdir(t *testing.T) {
+	tree := []treeFile{
+		{
+			Type: "directory", Name: ".", Contents: []treeFile{
+				{
+					Type: "directory", Name: "gnu", Contents: []treeFile{
+						{
+							Type: "directory", Name: "gcc", Contents: []treeFile{
+								{Type: "file", Name: "gcc-1.42.tar.gz"},
+								{
+									Type: "directory", Name: "gcc-16.2.0", Contents: []treeFile{
+										{Type: "file", Name: "gcc-16.2.0.tar.gz"},
+										{Type: "file", Name: "gcc-16.2.0.tar.gz.sig"},
+										{Type: "file", Name: "gcc-16.1.0-16.2.0.diff.gz"},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	body, err := json.Marshal(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gzBuf bytes.Buffer
+	zw := gzip.NewWriter(&gzBuf)
+	if _, err := zw.Write(body); err != nil {
+		t.Fatal(err)
+	}
+	zw.Close()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-gzip")
+		w.Write(gzBuf.Bytes())
+	}))
+	defer srv.Close()
+
+	g := NewGNUFromClient(srv.URL, srv.Client())
+	pkgs, err := g.Discover(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pkgs) != 1 {
+		t.Fatalf("got %d packages, want 1: %+v", len(pkgs), pkgs)
+	}
+
+	gcc := pkgs[0]
+	if gcc.Name != "gcc" {
+		t.Errorf("Name = %q, want gcc", gcc.Name)
+	}
+	if len(gcc.Versions) != 2 {
+		t.Fatalf("gcc versions = %+v, want 1.42 and 16.2.0", gcc.Versions)
+	}
+
+	byVer := map[string]Version{}
+	for _, v := range gcc.Versions {
+		byVer[v.Version] = v
+	}
+
+	v16, ok := byVer["16.2.0"]
+	if !ok {
+		t.Fatalf("16.2.0 not found: %+v", gcc.Versions)
+	}
+	if want := srv.URL + "/gnu/gcc/gcc-16.2.0/gcc-16.2.0.tar.gz"; v16.URL != want {
+		t.Errorf("URL = %q, want %q", v16.URL, want)
+	}
+	if want := srv.URL + "/gnu/gcc/gcc-16.2.0/gcc-16.2.0.tar.gz.sig"; v16.Sig != want {
+		t.Errorf("Sig = %q, want %q", v16.Sig, want)
+	}
+	if _, ok := byVer["1.42"]; !ok {
+		t.Errorf("1.42 not found: %+v", gcc.Versions)
+	}
+}
