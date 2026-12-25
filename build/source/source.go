@@ -245,7 +245,6 @@ func (s *SourceManager) Download(ctx context.Context) error {
 				mu.Unlock()
 				return
 			}
-			slog.Info("Downloaded", "package", pkg.Name(), "version", pkg.Version())
 		}(pkg)
 	}
 	wg.Wait()
@@ -330,11 +329,13 @@ func (s *SourceManager) copyFromBundle(pkg *source.SourcePkg, dest string) error
 
 func (s *SourceManager) ensureDownloaded(ctx context.Context, pkg *source.SourcePkg, rawURL, dest string) error {
 	if _, err := os.Stat(dest); err == nil {
+		slog.Debug("Source tarball already exists", "package", pkg.Name(), "version", pkg.Version())
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("%s: stat %s: %w", pkg.Name(), dest, err)
 	}
 
+	slog.Info("Start downloading", "package", pkg.Name(), "version", pkg.Version())
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return fmt.Errorf("%s: build request: %w", pkg.Name(), err)
@@ -365,7 +366,11 @@ func (s *SourceManager) ensureDownloaded(ctx context.Context, pkg *source.Source
 		os.Remove(tmp)
 		return fmt.Errorf("%s: close %s: %w", pkg.Name(), tmp, err)
 	}
-	return os.Rename(tmp, dest)
+	if err := os.Rename(tmp, dest); err != nil {
+		return err
+	}
+	slog.Info("Download finished", "package", pkg.Name(), "version", pkg.Version())
+	return nil
 }
 
 func sha3File(path string) ([32]byte, error) {
