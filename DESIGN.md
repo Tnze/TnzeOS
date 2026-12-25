@@ -1,5 +1,9 @@
 # Design
 
+> 注意：构建模型（`Pkg` 接口、依赖声明与哈希计算）的新设计见
+> [docs/build-model.md](docs/build-model.md)；本文档中涉及 `PkgDesc`、`dep-type` 标签和
+> `Descriptor` 哈希的章节待随实现迁移同步更新。
+
 ## How to define a package
 
 To define a package, the management system wants to know:
@@ -128,10 +132,15 @@ how to build its own output.
 
 ```go
 type Pkg interface {
-	Descriptor() *PkgDesc
+	Name() string
+	Version() string
+	Category() PkgCategory
 	Evaluate(ctx BuildContext) error
 }
 ```
+
+`Evaluate` 只通过 `BuildContext` 录制构建步骤和依赖声明，不直接执行；包的身份由录制内容
+和依赖身份共同决定。详见 [docs/build-model.md](docs/build-model.md)。
 
 `Evaluate` runs inside the build sandbox. It reads dependencies through
 `BuildContext.Input`, writes its result to `BuildContext.Output`, and runs
