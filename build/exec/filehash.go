@@ -9,7 +9,7 @@ import (
 	"sync"
 )
 
-const fileHashCacheFileName = ".file-hashes.json"
+const fileHashCacheFileName = "file-hashes.json"
 
 const fileHashCacheVersion = 1
 
@@ -101,7 +101,7 @@ func (c *fileHashCache) save() error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create hash cache dir %q: %w", dir, err)
 	}
-	tmp, err := os.CreateTemp(dir, ".file-hashes-*.tmp")
+	tmp, err := os.CreateTemp(dir, "file-hashes-*.tmp")
 	if err != nil {
 		return fmt.Errorf("create temporary hash cache: %w", err)
 	}

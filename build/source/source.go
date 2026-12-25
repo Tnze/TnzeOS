@@ -158,6 +158,7 @@ func (s *SourceManager) fetchLocked(name, version string) (*source.SourcePkg, er
 		build.Assign(&pkg.GZip, s.hostPkgs, "gzip"),
 		build.Assign(&pkg.XZ, s.hostPkgs, "xz"),
 		build.Assign(&pkg.LZip, s.hostPkgs, "clzip|lzip"),
+		build.Assign(&pkg.BZip2, s.hostPkgs, "bzip2"),
 		build.Assign(&pkg.ZSTD, s.hostPkgs, "zstd"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill build deps for %s: %w", name, err)

@@ -182,7 +182,7 @@ type BuildContext interface {
 - `InputString` / `InputBlob`：内容直接参与录制和哈希；执行时由 Executor 内容寻址落盘。
 - `InputFile`：录制时记录相对路径与**文件内容摘要**，并保存内容快照（或执行前校验摘要），
   避免录制后宿主文件被改动导致哈希与实际内容不一致。摘要会缓存到 target 目录下的
-  `.file-hashes.json`：按相对路径记录文件 mtime、大小与 SHA3-256 摘要，下一次运行时若
+  `file-hashes.json`：按相对路径记录文件 mtime、大小与 SHA3-256 摘要，下一次运行时若
   mtime 与大小未变化则直接复用缓存摘要，否则重新计算。
 - `InputFS`：录制时按确定顺序遍历 FS，记录目录树（路径、文件权限、内容摘要），
   执行时使用录制时快照，而不是再次读取可能变化的原 FS。
@@ -278,7 +278,7 @@ prebuilt：     ${TARGET}/prebuilts/<name>-<version>
    - 成功后把输出目录重命名到最终位置。
 6. **清理/错误传播**：失败不写入缓存，通过 `context.WithCancelCause` 取消其他任务。
 
-Executor 在 `Build` 期间对 target 目录持有排他文件锁（`${TARGET}/.build.lock`，Linux `flock`），
+Executor 在 `Build` 期间对 target 目录本身持有排他文件锁（打开目录 fd 后 Linux `flock`），
 防止多个构建进程同时操作同一个 target 目录；第二个构建进程会直接报错退出。
 
 root 合并、sysroot 合并、JobServer、日志与 bwrap 参数拼装等实现可继续沿用当前 Executor 的方式，

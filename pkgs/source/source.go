@@ -11,11 +11,12 @@ type SourcePkg struct {
 	Path                string
 	Hash                [32]byte
 
-	Tar  build.Pkg
-	GZip build.Pkg
-	XZ   build.Pkg
-	LZip build.Pkg
-	ZSTD build.Pkg
+	Tar   build.Pkg
+	GZip  build.Pkg
+	XZ    build.Pkg
+	LZip  build.Pkg
+	BZip2 build.Pkg
+	ZSTD  build.Pkg
 }
 
 // Name implements [build.Pkg].
@@ -33,6 +34,7 @@ func (s *SourcePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(s.GZip)
 	ctx.InstallBuild(s.XZ)
 	ctx.InstallBuild(s.LZip)
+	ctx.InstallBuild(s.BZip2)
 	ctx.InstallBuild(s.ZSTD)
 
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")

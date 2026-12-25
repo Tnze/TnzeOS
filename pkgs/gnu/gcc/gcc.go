@@ -129,7 +129,6 @@ func FromSource(
 		build.Assign(&pkg.RuntimeGMP, hostPkgs, "gmp"),
 		build.Assign(&pkg.RuntimeMPFR, hostPkgs, "mpfr"),
 		build.Assign(&pkg.RuntimeMPC, hostPkgs, "mpc"),
-		build.Assign(&pkg.RuntimeBinUtils, hostPkgs, "binutils"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gcc: %w", err)
 	}
@@ -204,7 +203,6 @@ func FromSourceInitial(
 		build.Assign(&pkg.RuntimeGMP, hostPkgs, "gmp"),
 		build.Assign(&pkg.RuntimeMPFR, hostPkgs, "mpfr"),
 		build.Assign(&pkg.RuntimeMPC, hostPkgs, "mpc"),
-		build.Assign(&pkg.RuntimeBinUtils, hostPkgs, "binutils"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gcc: %w", err)
 	}
