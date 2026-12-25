@@ -17,6 +17,10 @@ type PlatformTriplets struct {
 	Target string
 }
 
+func (p PlatformTriplets) HostRunnable() bool {
+	return p.Build == "" || p.Host == p.Build
+}
+
 func (p *PlatformTriplets) BuildArg() string  { return "--build=" + p.Build }
 func (p *PlatformTriplets) HostArg() string   { return "--host=" + p.Host }
 func (p *PlatformTriplets) TargetArg() string { return "--target=" + p.Target }

@@ -7,9 +7,9 @@ import (
 )
 
 type SourcePkg struct {
-	Name, Version string
-	Path          string `hash:"-"`
-	Hash          [32]byte
+	PkgName, PkgVersion string
+	Path                string `hash:"-"`
+	Hash                [32]byte
 
 	Tar  build.Pkg `dep-type:"build" dep-name:"tar"`
 	GZip build.Pkg `dep-type:"build" dep-name:"gzip"`
@@ -18,24 +18,30 @@ type SourcePkg struct {
 	ZSTD build.Pkg `dep-type:"build" dep-name:"zstd"`
 }
 
-// Descriptor implements [build.Pkg].
-func (s *SourcePkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor(s.Name, s.Version, build.CategorySourceCode, s)
-}
+// Name implements [build.Pkg].
+func (s *SourcePkg) Name() string { return s.PkgName }
+
+// Version implements [build.Pkg].
+func (s *SourcePkg) Version() string { return s.PkgVersion }
+
+// Category implements [build.Pkg].
+func (s *SourcePkg) Category() build.PkgCategory { return build.CategorySourceCode }
 
 // Evaluate implements [build.Pkg].
 func (s *SourcePkg) Evaluate(ctx build.BuildContext) error {
+	ctx.InstallBuild(s.Tar)
+	ctx.InstallBuild(s.GZip)
+	ctx.InstallBuild(s.XZ)
+	ctx.InstallBuild(s.LZip)
+	ctx.InstallBuild(s.ZSTD)
+
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 
-	path, err := ctx.Input(s.Path, filepath.Base(s.Path))
+	path, err := ctx.InputFile(s.Path, filepath.Base(s.Path))
 	if err != nil {
 		return err
 	}
-	err = ctx.Run("tar", "xvf", path, "-C", ctx.Output(), "--strip-components=1")
-	if err != nil {
-		return err
-	}
-	return nil
+	return ctx.Run("extract", "tar", "xvf", path, "-C", ctx.Output(), "--strip-components=1")
 }
 
 var _ build.Pkg = (*SourcePkg)(nil)

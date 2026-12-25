@@ -61,17 +61,35 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-//
-// PlatformTriplets and ExtraConfigureArgs are untagged fields, so
-// [build.Descriptor] hashes them into the package identity automatically.
-func (b *BashPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("bash", b.Source.Descriptor().Version, build.CategoryDefault, b)
-}
+// Name implements [build.Pkg].
+func (b *BashPkg) Name() string { return "bash" }
+
+// Version implements [build.Pkg].
+func (b *BashPkg) Version() string { return b.Source.Version() }
+
+// Category implements [build.Pkg].
+func (b *BashPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (b *BashPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(b.Source), "source")
+	ctx.InstallBuild(b.Bash)
+	ctx.InstallBuild(b.BinUtils)
+	ctx.InstallBuild(b.CoreUtils)
+	ctx.InstallBuild(b.DiffUtils)
+	ctx.InstallBuild(b.FindUtils)
+	ctx.InstallBuild(b.UtilLinux)
+	ctx.InstallBuild(b.GAwk)
+	ctx.InstallBuild(b.Grep)
+	ctx.InstallBuild(b.Sed)
+	ctx.InstallBuild(b.CC)
+	ctx.InstallBuild(b.HostCC)
+	ctx.InstallBuild(b.Make)
+	ctx.InstallSysroot(b.LibC)
+	if b.PlatformTriplets.HostRunnable() {
+		ctx.InstallBuild(b.LibC)
+	}
+
+	src, err := ctx.InputPkg(b.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -103,18 +121,18 @@ func (b *BashPkg) Evaluate(ctx build.BuildContext) error {
 
 	cmdline = append(cmdline, b.ExtraConfigureArgs...)
 
-	if err := ctx.Run(cmdline...); err != nil {
+	if err := ctx.Run("configure", cmdline...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make"); err != nil {
+	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
-	if err := ctx.Run("make", "install", "DESTDIR="+ctx.Output()); err != nil {
+	if err := ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output()); err != nil {
 		return err
 	}
 
 	// Provide the POSIX shell name alongside bash.
-	return ctx.Run("ln", "-sfn", "bash", filepath.Join(ctx.Output(), "usr", "bin", "sh"))
+	return ctx.Run("symlink", "ln", "-sfn", "bash", filepath.Join(ctx.Output(), "usr", "bin", "sh"))
 }
 
 var _ build.Pkg = (*BashPkg)(nil)

@@ -26,7 +26,7 @@ import (
 // tree root, and clang/ and lld/ sit beside it, so clang and lld are
 // enabled through LLVM_ENABLE_PROJECTS with no manual tree assembly.
 type ClangPkg struct {
-	Name string
+	PkgName string
 
 	LLVMSource build.Pkg `dep-type:"input"`
 
@@ -69,7 +69,7 @@ func FromSource(buildPkgs, hostPkgs build.PkgProvider, sourceManager *source.Sou
 	}
 
 	var pkg ClangPkg
-	pkg.Name = "clang"
+	pkg.PkgName = "clang"
 	pkg.LLVMSource = llvmSource
 	pkg.PlatformTriplets = triplets
 	pkg.EnableProjects = "clang;lld"
@@ -86,10 +86,19 @@ func FromSource(buildPkgs, hostPkgs build.PkgProvider, sourceManager *source.Sou
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-func (p *ClangPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor(p.Name, p.LLVMSource.Descriptor().Version, build.CategoryDefault, p)
+// Name implements [build.Pkg].
+func (p *ClangPkg) Name() string {
+	if p.PkgName == "" {
+		return "clang"
+	}
+	return p.PkgName
 }
+
+// Version implements [build.Pkg].
+func (p *ClangPkg) Version() string { return p.LLVMSource.Version() }
+
+// Category implements [build.Pkg].
+func (p *ClangPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // LookupToolchain implements [build.ToolchainBundle]. It serves any triplet
 // whose backend is enabled in [ClangPkg.TargetsToBuild]; the returned
@@ -131,7 +140,28 @@ func (p *ClangPkg) supportsTriplet(triple string) bool {
 
 // Evaluate implements [build.Pkg].
 func (p *ClangPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(p.LLVMSource), "source")
+	ctx.InstallBuild(p.Bash)
+	ctx.InstallBuild(p.CoreUtils)
+	ctx.InstallBuild(p.DiffUtils)
+	ctx.InstallBuild(p.FindUtils)
+	ctx.InstallBuild(p.UtilLinux)
+	ctx.InstallBuild(p.GAwk)
+	ctx.InstallBuild(p.Grep)
+	ctx.InstallBuild(p.Sed)
+	ctx.InstallBuild(p.Python)
+	ctx.InstallBuild(p.CMake)
+	ctx.InstallBuild(p.Ninja)
+	ctx.InstallBuild(p.BuildCC)
+	ctx.InstallSysroot(p.HostLibC)
+	ctx.InstallSysroot(p.Zstd)
+	ctx.InstallSysroot(p.NCurses)
+	if p.PlatformTriplets.HostRunnable() {
+		ctx.InstallBuild(p.HostLibC)
+		ctx.InstallBuild(p.Zstd)
+		ctx.InstallBuild(p.NCurses)
+	}
+
+	src, err := ctx.InputPkg(p.LLVMSource, "source")
 	if err != nil {
 		return err
 	}
@@ -155,7 +185,7 @@ func (p *ClangPkg) Evaluate(ctx build.BuildContext) error {
 	// CMake needs a writable build tree, and LLVM's sources are read-only,
 	// so copy the monorepo into the work dir and configure from llvm/.
 	const srcDir = "llvm-project"
-	if err := ctx.Run("cp", "-a", src, srcDir); err != nil {
+	if err := ctx.Run("copy-src", "cp", "-a", src, srcDir); err != nil {
 		return err
 	}
 
@@ -185,11 +215,11 @@ func (p *ClangPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	configure = append(configure, p.ExtraCMakeArgs...)
 
-	if err := ctx.Run(configure...); err != nil {
+	if err := ctx.Run("cmake-configure", configure...); err != nil {
 		return err
 	}
 	for _, t := range p.BuildTargets {
-		if err := ctx.Run("ninja", "-C", "build", t); err != nil {
+		if err := ctx.Run("ninja-build", "ninja", "-C", "build", t); err != nil {
 			return err
 		}
 	}
@@ -198,7 +228,7 @@ func (p *ClangPkg) Evaluate(ctx build.BuildContext) error {
 	// llvm-ar, headers and resource headers) through their install rules and
 	// creates the clang driver symlinks, so install wholesale into DESTDIR.
 	ctx.SetEnv("DESTDIR", ctx.Output())
-	if err := ctx.Run("ninja", "-C", "build", "install"); err != nil {
+	if err := ctx.Run("install", "ninja", "-C", "build", "install"); err != nil {
 		return err
 	}
 	return nil

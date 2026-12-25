@@ -481,8 +481,8 @@ FillPkgs:
 			if r.MatchString(v.name) {
 				slog.Debug("Found package for prebuilt bundle", "name", v.name, "version", v.version)
 				pkg.Set(reflect.ValueOf(&prebuilt.PrebuiltPkg{
-					Name:    v.name,
-					Version: v.version,
+					PkgName:    v.name,
+					PkgVersion: v.version,
 				}))
 				continue FillPkgs
 			}

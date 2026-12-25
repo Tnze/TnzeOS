@@ -61,15 +61,35 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-func (b *BinutilsPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor("binutils", b.Source.Descriptor().Version, build.CategoryDefault, b)
-	return desc
-}
+// Name implements [build.Pkg].
+func (b *BinutilsPkg) Name() string { return "binutils" }
+
+// Version implements [build.Pkg].
+func (b *BinutilsPkg) Version() string { return b.Source.Version() }
+
+// Category implements [build.Pkg].
+func (b *BinutilsPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (b *BinutilsPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(b.Source), "source")
+	ctx.InstallBuild(b.Bash)
+	ctx.InstallBuild(b.BinUtils)
+	ctx.InstallBuild(b.CoreUtils)
+	ctx.InstallBuild(b.DiffUtils)
+	ctx.InstallBuild(b.FindUtils)
+	ctx.InstallBuild(b.UtilLinux)
+	ctx.InstallBuild(b.GAwk)
+	ctx.InstallBuild(b.Grep)
+	ctx.InstallBuild(b.Sed)
+	ctx.InstallBuild(b.CC)
+	ctx.InstallBuild(b.HostCC)
+	ctx.InstallBuild(b.Make)
+	ctx.InstallSysroot(b.LibC)
+	if b.PlatformTriplets.HostRunnable() {
+		ctx.InstallBuild(b.LibC)
+	}
+
+	src, err := ctx.InputPkg(b.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -99,13 +119,13 @@ func (b *BinutilsPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	cmdline = append(cmdline, "CC="+b.CC.CC)
 	cmdline = append(cmdline, "CC_FOR_BUILD="+b.HostCC.CC)
-	if err := ctx.Run(cmdline...); err != nil {
+	if err := ctx.Run("configure", cmdline...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make"); err != nil {
+	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
-	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+	return ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output())
 }
 
 // Target implements [build.BinUtilsPkg]

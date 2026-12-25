@@ -55,14 +55,35 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-func (z *ZstdPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("zstd", z.Source.Descriptor().Version, build.CategoryDefault, z)
-}
+// Name implements [build.Pkg].
+func (z *ZstdPkg) Name() string { return "zstd" }
+
+// Version implements [build.Pkg].
+func (z *ZstdPkg) Version() string { return z.Source.Version() }
+
+// Category implements [build.Pkg].
+func (z *ZstdPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (z *ZstdPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.WritableInput(build.OutputPath(z.Source), "source")
+	ctx.InstallBuild(z.Bash)
+	ctx.InstallBuild(z.CoreUtils)
+	ctx.InstallBuild(z.DiffUtils)
+	ctx.InstallBuild(z.FindUtils)
+	ctx.InstallBuild(z.UtilLinux)
+	ctx.InstallBuild(z.GAwk)
+	ctx.InstallBuild(z.Grep)
+	ctx.InstallBuild(z.Sed)
+	if z.CC.ToolchainBundle != nil {
+		ctx.InstallBuild(z.CC)
+	}
+	ctx.InstallBuild(z.Make)
+	ctx.InstallSysroot(z.LibC)
+	if z.PlatformTriplets.HostRunnable() {
+		ctx.InstallBuild(z.LibC)
+	}
+
+	src, err := ctx.WritableInputPkg(z.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -76,10 +97,10 @@ func (z *ZstdPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("CXXFLAGS", strings.Join(slices.Concat(z.CC.CXXFLAGS, []string{"--sysroot=/sysroot"}), " "))
 	ctx.SetEnv("LDFLAGS", strings.Join(slices.Concat(z.CC.LDFLAGS, []string{"--sysroot=/sysroot"}), " "))
 
-	if err := ctx.Run("make", "-C", src); err != nil {
+	if err := ctx.Run("make", "make", "-C", src); err != nil {
 		return err
 	}
-	return ctx.Run("make", "-C", src, "install", "PREFIX=/usr", "DESTDIR="+ctx.Output())
+	return ctx.Run("make-install", "make", "-C", src, "install", "PREFIX=/usr", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*ZstdPkg)(nil)

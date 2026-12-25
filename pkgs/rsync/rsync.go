@@ -53,14 +53,34 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-func (r *RsyncPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("rsync", r.Source.Descriptor().Version, build.CategoryDefault, r)
-}
+// Name implements [build.Pkg].
+func (r *RsyncPkg) Name() string { return "rsync" }
+
+// Version implements [build.Pkg].
+func (r *RsyncPkg) Version() string { return r.Source.Version() }
+
+// Category implements [build.Pkg].
+func (r *RsyncPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (r *RsyncPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(r.Source), "source")
+	ctx.InstallBuild(r.Bash)
+	ctx.InstallBuild(r.BinUtils)
+	ctx.InstallBuild(r.CoreUtils)
+	ctx.InstallBuild(r.DiffUtils)
+	ctx.InstallBuild(r.FindUtils)
+	ctx.InstallBuild(r.UtilLinux)
+	ctx.InstallBuild(r.GAwk)
+	ctx.InstallBuild(r.Grep)
+	ctx.InstallBuild(r.Sed)
+	ctx.InstallBuild(r.CC)
+	ctx.InstallBuild(r.Make)
+	ctx.InstallSysroot(r.LibC)
+	if r.PlatformTriplets.HostRunnable() {
+		ctx.InstallBuild(r.LibC)
+	}
+
+	src, err := ctx.InputPkg(r.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -79,13 +99,13 @@ func (r *RsyncPkg) Evaluate(ctx build.BuildContext) error {
 		"CC=" + r.CC.CC,
 	}
 
-	if err := ctx.Run(cmds...); err != nil {
+	if err := ctx.Run("configure", cmds...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make"); err != nil {
+	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
-	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+	return ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*RsyncPkg)(nil)

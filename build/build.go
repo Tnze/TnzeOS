@@ -1,21 +1,16 @@
 package build
 
 import (
-	"context"
-	"crypto/sha3"
-	"encoding/binary"
-	"fmt"
-	"hash"
-	"iter"
-	"path/filepath"
+	"io/fs"
 	"strings"
 )
 
 // Pkg is a package that the executor can build and that can appear in the
-// dependency graph. The executor schedules Pkgs and mounts their dependencies
-// according to the dep-type tags.
+// dependency graph.
 type Pkg interface {
-	Descriptor() *PkgDesc
+	Name() string
+	Version() string
+	Category() PkgCategory
 	Evaluate(ctx BuildContext) error
 }
 
@@ -33,76 +28,71 @@ type PythonPkg interface {
 	Python() string
 }
 
-// FullName returns the on-disk name of pkg's output, e.g.
-// "bash-5.3-<hash>" for a source package and "bash-5.3" for a prebuilt one.
-// It is derived entirely from the package descriptor.
-func FullName(pkg Pkg) string {
-	return FullNameDesc(pkg.Descriptor())
+// PkgBase is a helper that implements Name, Version and Category for packages
+// that store those values in fields.
+type PkgBase struct {
+	PkgName     string
+	PkgVersion  string
+	PkgCategory PkgCategory
 }
 
-// FullNameDesc returns the on-disk name encoded in desc. The executor uses it
-// for every output and dependency directory name, so the derivation cannot
-// drift between call sites.
+func (p PkgBase) Name() string          { return p.PkgName }
+func (p PkgBase) Version() string       { return p.PkgVersion }
+func (p PkgBase) Category() PkgCategory { return p.PkgCategory }
+
+// BuildContext is the recording interface passed to [Pkg.Evaluate].
 //
-// Prebuilt packages are identified by name and version only: their directories
-// are produced by external tooling whose hash does not match the package
-// descriptor hash, so appending one would only cause mismatches.
-func FullNameDesc(desc *PkgDesc) string {
-	if desc.Category == CategoryPrebuilt {
-		return desc.Name + "-" + desc.Version
-	}
-	h := sha3.New256()
-	desc.Hash(h)
-	return fmt.Sprintf("%s-%s-%02x", desc.Name, desc.Version, h.Sum(nil))
-}
-
+// Evaluate runs while the executor records a build plan; no command is
+// executed during Evaluate. All methods describe the dependencies, inputs,
+// environment and commands of the build.
 type BuildContext interface {
-	context.Context
+	// InstallBuild declares pkg as part of the build root (/).
+	InstallBuild(pkg Pkg)
+	// InstallSysroot declares pkg as part of the target sysroot (/sysroot).
+	InstallSysroot(pkg Pkg)
 
-	// SetEnv sets environment variable for the building process.
-	// This effects all commands executed later by [BuildContext.Run] method.
+	// Input declarations. target names the path inside the container: an
+	// absolute target is used as-is, a relative one is resolved against
+	// [BuildContext.WorkDir]. When target is already taken, a ".1", ".2", ...
+	// suffix is appended to its last element. The returned path is usable with
+	// [path/filepath.Join].
+	InputPkg(pkg Pkg, target string) (string, error)
+	InputString(content, target string) (string, error)
+	InputBlob(data []byte, target string) (string, error)
+	InputFile(path, target string) (string, error)
+	InputFS(fsys fs.FS, target string) (string, error)
+
+	// Writable input declarations. The input is writable during the build;
+	// writes are visible to later Run calls and never modify the original
+	// input.
+	WritableInputPkg(pkg Pkg, target string) (string, error)
+	WritableInputString(content, target string) (string, error)
+	WritableInputBlob(data []byte, target string) (string, error)
+	WritableInputFile(path, target string) (string, error)
+	WritableInputFS(fsys fs.FS, target string) (string, error)
+
+	// SetEnv sets an environment variable for the building process.
+	// It affects all commands recorded later.
 	SetEnv(name, value string)
 
-	// Symlink create symlink within the container.
+	// Symlink creates a symlink within the container.
 	Symlink(target, linkName string)
 
-	// Input makes files or directories accessible inside the building
-	// container. path is the file or directory on the host.
-	//
-	// target names the input inside the container: an absolute target is
-	// mounted at that absolute path, a relative one is resolved against the
-	// [BuildContext.WorkDir] directory.
-	//
-	// This method returns the path to access the file or directory in the
-	// container. The path is usable with [path/filepath.Join].
-	//
-	// When target is already taken by another input, a ".1", ".2", ... suffix
-	// is appended to its last element until the path is free, so multiple
-	// inputs never overwrite each other.
-	Input(path, target string) (string, error)
-
-	// WritableInput is like [BuildContext.Input], but the input is mounted
-	// through an overlayfs so the build can write into it. Writes go to a
-	// per-package upper directory kept under the working directory on the
-	// host; the input itself is never modified.
-	WritableInput(path, target string) (string, error)
-
-	// Output returns the path in the container the package
-	// should installed to.
-	//
-	// Example: ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+	// Output returns the path in the container the package should be installed
+	// to. Example: ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output())
 	Output() string
 
-	// WorkDir returns the working directory path when executing building commands
+	// WorkDir returns the working directory path when executing build commands.
 	WorkDir() string
 
-	// JobServer returns path inside the container to access
-	// the fifo of the JobServer. Or return empty string if the
-	// executor implement doesn't support the jobserver protocol.
+	// JobServer returns the path inside the container to access the FIFO of
+	// the JobServer.
 	JobServer() string
 
-	// Run executes commands inside the container.
-	Run(command ...string) error
+	// Run records a command to execute inside the container. desc is a short
+	// human-readable description of the step (for example "configure", "make"
+	// or "make-install") used as a hint for log file naming.
+	Run(desc string, command ...string) error
 
 	// SetRootWritable keeps the container root (/) writable for all later Run
 	// calls; by default it is remounted read-only after the child mounts.
@@ -158,92 +148,4 @@ func parseDepType(tag string) (deps depType) {
 		}
 	}
 	return
-}
-
-type PkgDesc struct {
-	Name     string
-	Version  string
-	Category PkgCategory
-
-	// ExtraConfig captures build configuration that affects the output but is
-	// not part of the dependency graph, such as configure flags, the target
-	// triplet or the kernel arch. [Descriptor] fills it automatically by
-	// reflecting the package's basic-typed fields; packages that build their
-	// configuration from package-level constants can write to it manually with
-	// [HashString]. It contributes to [PkgDesc.Hash], so packages with
-	// different ExtraConfig are different packages.
-	ExtraConfig hash.Hash
-
-	BuildDeps   []Pkg
-	RuntimeDeps []Pkg
-	// SysrootDeps are target packages that are only needed in /sysroot while
-	// this package is built, such as kernel headers. Packages that are also
-	// needed at runtime should use "runtime" instead: runtime deps are mounted
-	// in the sysroot as well, and they are what a rootfs packager installs.
-	SysrootDeps []Pkg
-	// InputDeps are built before this package runs but are not mounted
-	// automatically. The package can expose their outputs explicitly with
-	// [BuildContext.Input]. Inputs whose descriptor has category
-	// [CategorySourceCode] are mounted at /source for the build.
-	InputDeps []Pkg
-}
-
-func (p *PkgDesc) Dependencies() iter.Seq[Pkg] {
-	return func(yield func(pkg Pkg) bool) {
-		for _, pkg := range p.InputDeps {
-			if !yield(pkg) {
-				return
-			}
-		}
-		for _, pkg := range p.BuildDeps {
-			if !yield(pkg) {
-				return
-			}
-		}
-		for _, pkg := range p.SysrootDeps {
-			if !yield(pkg) {
-				return
-			}
-		}
-		for _, pkg := range p.RuntimeDeps {
-			if !yield(pkg) {
-				return
-			}
-		}
-	}
-}
-
-// OutputPath returns the on-disk path of pkg's output relative to the
-// executor's target directory, e.g. "src/gcc-16.2.0-<hash>". Packages use it
-// to expose their inputs through [BuildContext.Input].
-func OutputPath(pkg Pkg) string {
-	desc := pkg.Descriptor()
-	return filepath.Join(desc.Category.Name(), FullName(pkg))
-}
-
-// Hash writes the full package identity. Every field that affects the output
-// must be part of the descriptor, so two packages with the same hash are
-// interchangeable.
-func (p *PkgDesc) Hash(h hash.Hash) {
-	HashString(h, p.Name)
-	HashString(h, p.Version)
-	binary.Write(h, binary.BigEndian, p.Category)
-	if p.ExtraConfig != nil {
-		h.Write(p.ExtraConfig.Sum(nil))
-	}
-	for dep := range p.Dependencies() {
-		if dep == nil {
-			panic("package " + p.Name + " has nil dependency")
-		}
-		dep.Descriptor().Hash(h)
-	}
-}
-
-// HashString writes str into h with a length prefix, using the same encoding
-// as the values [Descriptor] reflects into [PkgDesc.ExtraConfig]. Packages use
-// it to add configuration that is not a struct field, such as package-level
-// configure flags.
-func HashString(h hash.Hash, str string) {
-	binary.Write(h, binary.BigEndian, len(str))
-	h.Write([]byte(str))
 }

@@ -3,24 +3,11 @@
 package autoconf
 
 import (
-	"hash"
 	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
-
-// Config hashes the configure and make flags into h. Flags affect the output,
-// so packages whose flags come from package-level constants must write them
-// into [build.PkgDesc.ExtraConfig].
-func Config(h hash.Hash, configureArgs, makeArgs []string) {
-	for _, arg := range configureArgs {
-		build.HashString(h, arg)
-	}
-	for _, arg := range makeArgs {
-		build.HashString(h, arg)
-	}
-}
 
 // Setup prepares the environment used by the common host tools.
 func Setup(ctx build.BuildContext) {
@@ -70,7 +57,7 @@ func CrossArgs(host, build string) []string {
 // archives makes libtool resolve -l<name> through the normal -L search order,
 // where the sysroot comes first.
 func RemoveLibtoolArchives(ctx build.BuildContext) error {
-	return ctx.Run("find", ctx.Output(), "-name", "*.la", "-delete")
+	return ctx.Run("remove-libtool-archives", "find", ctx.Output(), "-name", "*.la", "-delete")
 }
 
 // Build extracts src and runs its configure script, make and make install.
@@ -78,17 +65,17 @@ func RemoveLibtoolArchives(ctx build.BuildContext) error {
 // configureArgs are passed after the configure path. makeArgs are passed to
 // both make invocations.
 func Build(ctx build.BuildContext, src *source.SourcePkg, configureArgs, makeArgs []string) error {
-	path, err := ctx.Input(build.OutputPath(src), "source")
+	path, err := ctx.InputPkg(src, "source")
 	if err != nil {
 		return err
 	}
 
 	Setup(ctx)
-	if err := ctx.Run(append([]string{filepath.Join(path, "configure")}, configureArgs...)...); err != nil {
+	if err := ctx.Run("configure", append([]string{filepath.Join(path, "configure")}, configureArgs...)...); err != nil {
 		return err
 	}
-	if err := ctx.Run(append([]string{"make"}, makeArgs...)...); err != nil {
+	if err := ctx.Run("make", append([]string{"make"}, makeArgs...)...); err != nil {
 		return err
 	}
-	return ctx.Run(append(append([]string{"make"}, makeArgs...), "install", "DESTDIR="+ctx.Output())...)
+	return ctx.Run("make-install", append(append([]string{"make"}, makeArgs...), "install", "DESTDIR="+ctx.Output())...)
 }

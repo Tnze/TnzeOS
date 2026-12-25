@@ -59,14 +59,34 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-func (m *MPCPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("mpc", m.Source.Descriptor().Version, build.CategoryDefault, m)
-}
+// Name implements [build.Pkg].
+func (m *MPCPkg) Name() string { return "mpc" }
+
+// Version implements [build.Pkg].
+func (m *MPCPkg) Version() string { return m.Source.Version() }
+
+// Category implements [build.Pkg].
+func (m *MPCPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (m *MPCPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(m.Source), "source")
+	ctx.InstallBuild(m.Bash)
+	ctx.InstallBuild(m.BinUtils)
+	ctx.InstallBuild(m.CoreUtils)
+	ctx.InstallBuild(m.DiffUtils)
+	ctx.InstallBuild(m.FindUtils)
+	ctx.InstallBuild(m.UtilLinux)
+	ctx.InstallBuild(m.GAwk)
+	ctx.InstallBuild(m.Grep)
+	ctx.InstallBuild(m.Sed)
+	ctx.InstallSysroot(m.GMP)
+	ctx.InstallSysroot(m.MPFR)
+	if m.CC.ToolchainBundle != nil {
+		ctx.InstallBuild(m.CC)
+	}
+	ctx.InstallBuild(m.Make)
+
+	src, err := ctx.InputPkg(m.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -87,14 +107,14 @@ func (m *MPCPkg) Evaluate(ctx build.BuildContext) error {
 	args = append(args, m.ExtraConfigureArgs...)
 	args = append(args, "CC="+m.CC.CC)
 
-	if err := ctx.Run(args...); err != nil {
+	if err := ctx.Run("configure", args...); err != nil {
 		return err
 	}
 
-	if err := ctx.Run("make"); err != nil {
+	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
-	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+	return ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*MPCPkg)(nil)

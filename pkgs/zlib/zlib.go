@@ -59,14 +59,35 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-func (z *ZlibPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("zlib", z.Source.Descriptor().Version, build.CategoryDefault, z)
-}
+// Name implements [build.Pkg].
+func (z *ZlibPkg) Name() string { return "zlib" }
+
+// Version implements [build.Pkg].
+func (z *ZlibPkg) Version() string { return z.Source.Version() }
+
+// Category implements [build.Pkg].
+func (z *ZlibPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (z *ZlibPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(z.Source), "source")
+	ctx.InstallBuild(z.Bash)
+	ctx.InstallBuild(z.CoreUtils)
+	ctx.InstallBuild(z.DiffUtils)
+	ctx.InstallBuild(z.FindUtils)
+	ctx.InstallBuild(z.UtilLinux)
+	ctx.InstallBuild(z.GAwk)
+	ctx.InstallBuild(z.Grep)
+	ctx.InstallBuild(z.Sed)
+	if z.CC.ToolchainBundle != nil {
+		ctx.InstallBuild(z.CC)
+	}
+	ctx.InstallBuild(z.Make)
+	ctx.InstallSysroot(z.LibC)
+	if z.PlatformTriplets.HostRunnable() {
+		ctx.InstallBuild(z.LibC)
+	}
+
+	src, err := ctx.InputPkg(z.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -85,13 +106,13 @@ func (z *ZlibPkg) Evaluate(ctx build.BuildContext) error {
 		"--prefix=/usr",
 		z.PlatformTriplets.HostArg(),
 	}
-	if err := ctx.Run(cmdline...); err != nil {
+	if err := ctx.Run("configure", cmdline...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make"); err != nil {
+	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
-	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+	return ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*ZlibPkg)(nil)

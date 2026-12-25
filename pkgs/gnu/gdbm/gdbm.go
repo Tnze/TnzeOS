@@ -57,14 +57,37 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-func (p *GDBMPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("gdbm", p.Source.Descriptor().Version, build.CategoryDefault, p)
-}
+// Name implements [build.Pkg].
+func (p *GDBMPkg) Name() string { return "gdbm" }
+
+// Version implements [build.Pkg].
+func (p *GDBMPkg) Version() string { return p.Source.Version() }
+
+// Category implements [build.Pkg].
+func (p *GDBMPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (p *GDBMPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(p.Source), "source")
+	ctx.InstallBuild(p.Bash)
+	ctx.InstallBuild(p.BinUtils)
+	ctx.InstallBuild(p.CoreUtils)
+	ctx.InstallBuild(p.DiffUtils)
+	ctx.InstallBuild(p.FindUtils)
+	ctx.InstallBuild(p.UtilLinux)
+	ctx.InstallBuild(p.GAwk)
+	ctx.InstallBuild(p.Grep)
+	ctx.InstallBuild(p.Sed)
+	ctx.InstallBuild(p.M4)
+	if p.CC.ToolchainBundle != nil {
+		ctx.InstallBuild(p.CC)
+	}
+	ctx.InstallBuild(p.Make)
+	ctx.InstallSysroot(p.LibC)
+	if p.PlatformTriplets.HostRunnable() {
+		ctx.InstallBuild(p.LibC)
+	}
+
+	src, err := ctx.InputPkg(p.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -84,13 +107,13 @@ func (p *GDBMPkg) Evaluate(ctx build.BuildContext) error {
 		"--enable-libgdbm-compat",
 		"CC=" + p.CC.CC,
 	}
-	if err := ctx.Run(cmdline...); err != nil {
+	if err := ctx.Run("configure", cmdline...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make"); err != nil {
+	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
-	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+	return ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*GDBMPkg)(nil)

@@ -60,14 +60,39 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-func (p *GzipPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("gzip", p.Source.Descriptor().Version, build.CategoryDefault, p)
-}
+// Name implements [build.Pkg].
+func (p *GzipPkg) Name() string { return "gzip" }
+
+// Version implements [build.Pkg].
+func (p *GzipPkg) Version() string { return p.Source.Version() }
+
+// Category implements [build.Pkg].
+func (p *GzipPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (p *GzipPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(p.Source), "source")
+	ctx.InstallBuild(p.Bash)
+	ctx.InstallBuild(p.BinUtils)
+	ctx.InstallBuild(p.CoreUtils)
+	ctx.InstallBuild(p.DiffUtils)
+	ctx.InstallBuild(p.FindUtils)
+	ctx.InstallBuild(p.UtilLinux)
+	ctx.InstallBuild(p.GAwk)
+	ctx.InstallBuild(p.Grep)
+	ctx.InstallBuild(p.Sed)
+	if p.CC.ToolchainBundle != nil {
+		ctx.InstallBuild(p.CC)
+	}
+	if p.HostCC.ToolchainBundle != nil {
+		ctx.InstallBuild(p.HostCC)
+	}
+	ctx.InstallBuild(p.Make)
+	ctx.InstallSysroot(p.LibC)
+	if p.PlatformTriplets.HostRunnable() {
+		ctx.InstallBuild(p.LibC)
+	}
+
+	src, err := ctx.InputPkg(p.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -81,14 +106,14 @@ func (p *GzipPkg) Evaluate(ctx build.BuildContext) error {
 	// ahead of "gzip.h", so the kernel headers are processed before the
 	// macro is defined.
 	workSrc := filepath.Join(ctx.WorkDir(), "gzip-src")
-	if err := ctx.Run("cp", "-a", src, workSrc); err != nil {
+	if err := ctx.Run("copy-src", "cp", "-a", src, workSrc); err != nil {
 		return err
 	}
 	gzipC := filepath.Join(workSrc, "gzip.c")
-	if err := ctx.Run("sed", "-i", `/#include <signal\.h>/d`, gzipC); err != nil {
+	if err := ctx.Run("patch-remove-signal", "sed", "-i", `/#include <signal\.h>/d`, gzipC); err != nil {
 		return err
 	}
-	if err := ctx.Run("sed", "-i", `0,/#include "gzip\.h"/s//#include <signal.h>\n&/`, gzipC); err != nil {
+	if err := ctx.Run("patch-move-signal", "sed", "-i", `0,/#include "gzip\.h"/s//#include <signal.h>\n&/`, gzipC); err != nil {
 		return err
 	}
 
@@ -112,13 +137,13 @@ func (p *GzipPkg) Evaluate(ctx build.BuildContext) error {
 		"CC=" + p.CC.CC,
 		"CC_FOR_BUILD=" + p.HostCC.CC,
 	}
-	if err := ctx.Run(cmdline...); err != nil {
+	if err := ctx.Run("configure", cmdline...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make"); err != nil {
+	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
-	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+	return ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*GzipPkg)(nil)

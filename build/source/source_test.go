@@ -31,7 +31,7 @@ func TestFetchLatestFromIndex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Fetch bash: %v", err)
 	}
-	if pkg.Name != "bash" || pkg.Version == "" {
+	if pkg.Name() != "bash" || pkg.Version() == "" {
 		t.Fatalf("bad pkg: %+v", pkg)
 	}
 	t.Logf("bash -> %s", pkg.Path)
@@ -46,7 +46,7 @@ func TestFetchLatestFromIndex(t *testing.T) {
 
 	pkg3, err := sm.FetchVersion("bash", "99.0.0")
 	if err == nil {
-		t.Fatalf("FetchVersion for nonexistent version should fail, got %s", pkg3.Version)
+		t.Fatalf("FetchVersion for nonexistent version should fail, got %s", pkg3.Version())
 	}
 
 	if err := sm.Download(context.Background()); err != nil {

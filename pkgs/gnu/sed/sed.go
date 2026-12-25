@@ -54,14 +54,36 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-func (s *SedPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("sed", s.Source.Descriptor().Version, build.CategoryDefault, s)
-}
+// Name implements [build.Pkg].
+func (s *SedPkg) Name() string { return "sed" }
+
+// Version implements [build.Pkg].
+func (s *SedPkg) Version() string { return s.Source.Version() }
+
+// Category implements [build.Pkg].
+func (s *SedPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (s *SedPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(s.Source), "source")
+	ctx.InstallBuild(s.Bash)
+	ctx.InstallBuild(s.BinUtils)
+	ctx.InstallBuild(s.CoreUtils)
+	ctx.InstallBuild(s.DiffUtils)
+	ctx.InstallBuild(s.FindUtils)
+	ctx.InstallBuild(s.UtilLinux)
+	ctx.InstallBuild(s.GAwk)
+	ctx.InstallBuild(s.Grep)
+	ctx.InstallBuild(s.Sed)
+	if s.CC.ToolchainBundle != nil {
+		ctx.InstallBuild(s.CC)
+	}
+	ctx.InstallBuild(s.Make)
+	ctx.InstallSysroot(s.LibC)
+	if s.PlatformTriplets.HostRunnable() {
+		ctx.InstallBuild(s.LibC)
+	}
+
+	src, err := ctx.InputPkg(s.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -82,13 +104,13 @@ func (s *SedPkg) Evaluate(ctx build.BuildContext) error {
 		"--disable-nls",
 	}
 	cmdline = append(cmdline, "CC="+s.CC.CC)
-	if err := ctx.Run(cmdline...); err != nil {
+	if err := ctx.Run("configure", cmdline...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make"); err != nil {
+	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
-	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+	return ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*SedPkg)(nil)

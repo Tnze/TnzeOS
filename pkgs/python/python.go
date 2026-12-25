@@ -3,7 +3,6 @@ package python
 import (
 	_ "embed"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -87,46 +86,68 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-//
-// PlatformTriplets and ExtraConfigureArgs are untagged struct fields, so
-// [build.Descriptor] hashes them into the package identity automatically. The
-// embedded config.site is added manually because it is not a field; it feeds
-// configure decisions that affect the result but is only written out at
-// evaluate time.
-func (p *PythonPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor("python", p.Source.Descriptor().Version, build.CategoryDefault, p)
-	build.HashString(desc.ExtraConfig, configSiteContent)
-	return desc
-}
+// Name implements [build.Pkg].
+func (p *PythonPkg) Name() string { return "python" }
+
+// Version implements [build.Pkg].
+func (p *PythonPkg) Version() string { return p.Source.Version() }
+
+// Category implements [build.Pkg].
+func (p *PythonPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 //go:embed config.site
 var configSiteContent string
 
 // Evaluate implements [build.Pkg].
 func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(p.Source), "source")
+	ctx.InstallBuild(p.Bash)
+	ctx.InstallBuild(p.BinUtils)
+	ctx.InstallBuild(p.CoreUtils)
+	ctx.InstallBuild(p.DiffUtils)
+	ctx.InstallBuild(p.FindUtils)
+	ctx.InstallBuild(p.UtilLinux)
+	ctx.InstallBuild(p.GAwk)
+	ctx.InstallBuild(p.Grep)
+	ctx.InstallBuild(p.Sed)
+	ctx.InstallBuild(p.CC)
+	ctx.InstallBuild(p.HostCC)
+	ctx.InstallBuild(p.Make)
+	ctx.InstallBuild(p.HostZLib)
+	if p.HostPython != nil {
+		ctx.InstallBuild(p.HostPython)
+	}
+	ctx.InstallSysroot(p.LibC)
+	ctx.InstallSysroot(p.ZLib)
+	ctx.InstallSysroot(p.XZ)
+	ctx.InstallSysroot(p.LibFFI)
+	ctx.InstallSysroot(p.NCurses)
+	ctx.InstallSysroot(p.Readline)
+	ctx.InstallSysroot(p.SQLite)
+	ctx.InstallSysroot(p.BZip2)
+	ctx.InstallSysroot(p.Zstd)
+	ctx.InstallSysroot(p.GDBM)
+	ctx.InstallSysroot(p.OpenSSL)
+	if p.PlatformTriplets.HostRunnable() {
+		ctx.InstallBuild(p.LibC)
+		ctx.InstallBuild(p.ZLib)
+		ctx.InstallBuild(p.XZ)
+		ctx.InstallBuild(p.LibFFI)
+		ctx.InstallBuild(p.NCurses)
+		ctx.InstallBuild(p.Readline)
+		ctx.InstallBuild(p.SQLite)
+		ctx.InstallBuild(p.BZip2)
+		ctx.InstallBuild(p.Zstd)
+		ctx.InstallBuild(p.GDBM)
+		ctx.InstallBuild(p.OpenSSL)
+	}
+
+	src, err := ctx.InputPkg(p.Source, "source")
 	if err != nil {
 		return err
 	}
 
 	// config.site
-	configSite, err := os.CreateTemp(os.TempDir(), "config.site-*")
-	if err != nil {
-		return fmt.Errorf("failed to create tmp file for config.site: %w", err)
-	}
-	defer os.Remove(configSite.Name())
-
-	_, err = configSite.WriteString(configSiteContent)
-	if err != nil {
-		return fmt.Errorf("failed to write config.site: %w", err)
-	}
-
-	if err := configSite.Close(); err != nil {
-		return fmt.Errorf("failed to close tmp file: %w", err)
-	}
-
-	config, err := ctx.Input(configSite.Name(), "config.site")
+	config, err := ctx.InputString(configSiteContent, "config.site")
 	if err != nil {
 		return err
 	}
@@ -155,7 +176,7 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 		buildPython = py.Python()
 	}
 
-	if err := ctx.Run(filepath.Join(src, "configure"), "--help"); err != nil {
+	if err := ctx.Run("configure", filepath.Join(src, "configure"), "--help"); err != nil {
 		return err
 	}
 
@@ -197,13 +218,13 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 
 	cmdline = append(cmdline, "CC="+p.CC.CC)
 
-	if err := ctx.Run(cmdline...); err != nil {
+	if err := ctx.Run("configure", cmdline...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make"); err != nil {
+	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
-	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+	return ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output())
 }
 
 func (p *PythonPkg) Python() string {

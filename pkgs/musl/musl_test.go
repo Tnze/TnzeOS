@@ -1,11 +1,9 @@
 package musl
 
 import (
-	"crypto/sha3"
 	"testing"
 
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/pkgs/autoconf"
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
@@ -13,70 +11,39 @@ import (
 // the source tarball.
 const Version = "1.2.6"
 
-func hashDesc(desc *build.PkgDesc) string {
-	h := sha3.New256()
-	desc.Hash(h)
-	return string(h.Sum(nil))
-}
-
-func TestDescriptor(t *testing.T) {
+func TestIdentity(t *testing.T) {
 	p := &MuslPkg{
 		Source: &source.SourcePkg{
-			Name:    "musl",
-			Version: Version,
-			Path:    "dl/musl-1.2.6.tar.gz",
+			PkgName:    "musl",
+			PkgVersion: Version,
+			Path:       "dl/musl-1.2.6.tar.gz",
 		},
 	}
-	desc := p.Descriptor()
-	if desc.Name != "musl" {
-		t.Fatalf("name = %q, want musl", desc.Name)
+	if p.Name() != "musl" {
+		t.Fatalf("Name() = %q, want musl", p.Name())
 	}
-	if desc.Version != Version {
-		t.Fatalf("version = %q, want %q", desc.Version, Version)
+	if p.Version() != Version {
+		t.Fatalf("Version() = %q, want %q", p.Version(), Version)
 	}
-	if desc.ExtraConfig == nil {
-		t.Fatal("ExtraConfig is nil")
+	if p.Category() != build.CategoryDefault {
+		t.Fatalf("Category() = %v, want default", p.Category())
+	}
+
+	renamed := &MuslPkg{Source: p.Source, PkgName: "musl-custom"}
+	if renamed.Name() != "musl-custom" {
+		t.Fatalf("Name() = %q, want musl-custom", renamed.Name())
 	}
 }
 
-// The default prefix and syslibdir are resolved inside Descriptor, so the
-// configure flags are identical for default and explicit configuration. The
-// identity hash also covers the raw fields, which the reflection hashes as
-// written, so only the flags part can be compared here.
+// The default prefix and syslibdir must resolve to the same values as the
+// explicit configuration.
 func TestDefaultConfigFlags(t *testing.T) {
-	src := func() *source.SourcePkg {
-		return &source.SourcePkg{Name: "musl", Version: Version}
+	a := &MuslPkg{}
+	b := &MuslPkg{Prefix: "/usr", Syslibdir: "/lib"}
+	if a.prefix() != b.prefix() {
+		t.Errorf("prefix() = %q, want %q", a.prefix(), b.prefix())
 	}
-	h := sha3.New256()
-	autoconf.Config(h, []string{
-		"--prefix=" + (&MuslPkg{Source: src()}).prefix(),
-		"--syslibdir=" + (&MuslPkg{Source: src()}).syslibdir(),
-	}, nil)
-	want := string(h.Sum(nil))
-
-	h.Reset()
-	autoconf.Config(h, []string{
-		"--prefix=" + (&MuslPkg{Source: src(), Prefix: "/usr", Syslibdir: "/lib"}).prefix(),
-		"--syslibdir=" + (&MuslPkg{Source: src(), Prefix: "/usr", Syslibdir: "/lib"}).syslibdir(),
-	}, nil)
-	if got := string(h.Sum(nil)); got != want {
-		t.Errorf("resolved configure flags differ:\n got %x\nwant %x", got, want)
-	}
-}
-
-// Different configuration must produce different hashes.
-func TestConfigAffectsHash(t *testing.T) {
-	src := func() *source.SourcePkg {
-		return &source.SourcePkg{Name: "musl", Version: Version}
-	}
-	native := &MuslPkg{Source: src()}
-	cross := &MuslPkg{Source: src(), Target: "aarch64-linux-gnu"}
-	crossSyslib := &MuslPkg{Source: src(), Syslibdir: "/lib64"}
-	nativeHash := hashDesc(native.Descriptor())
-	if crossHash := hashDesc(cross.Descriptor()); nativeHash == crossHash {
-		t.Error("cross build has the same hash as native build")
-	}
-	if syslibHash := hashDesc(crossSyslib.Descriptor()); nativeHash == syslibHash {
-		t.Error("different syslibdir has the same hash")
+	if a.syslibdir() != b.syslibdir() {
+		t.Errorf("syslibdir() = %q, want %q", a.syslibdir(), b.syslibdir())
 	}
 }

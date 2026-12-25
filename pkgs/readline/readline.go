@@ -58,14 +58,38 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-func (r *ReadlinePkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("readline", r.Source.Descriptor().Version, build.CategoryDefault, r)
-}
+// Name implements [build.Pkg].
+func (r *ReadlinePkg) Name() string { return "readline" }
+
+// Version implements [build.Pkg].
+func (r *ReadlinePkg) Version() string { return r.Source.Version() }
+
+// Category implements [build.Pkg].
+func (r *ReadlinePkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (r *ReadlinePkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(r.Source), "source")
+	ctx.InstallBuild(r.Bash)
+	ctx.InstallBuild(r.BinUtils)
+	ctx.InstallBuild(r.CoreUtils)
+	ctx.InstallBuild(r.DiffUtils)
+	ctx.InstallBuild(r.FindUtils)
+	ctx.InstallBuild(r.UtilLinux)
+	ctx.InstallBuild(r.GAwk)
+	ctx.InstallBuild(r.Grep)
+	ctx.InstallBuild(r.Sed)
+	if r.CC.ToolchainBundle != nil {
+		ctx.InstallBuild(r.CC)
+	}
+	ctx.InstallBuild(r.Make)
+	ctx.InstallSysroot(r.LibC)
+	ctx.InstallSysroot(r.NCurses)
+	if r.PlatformTriplets.HostRunnable() {
+		ctx.InstallBuild(r.LibC)
+		ctx.InstallBuild(r.NCurses)
+	}
+
+	src, err := ctx.InputPkg(r.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -87,13 +111,13 @@ func (r *ReadlinePkg) Evaluate(ctx build.BuildContext) error {
 		"CC=" + r.CC.CC,
 	}
 
-	if err := ctx.Run(cmdline...); err != nil {
+	if err := ctx.Run("configure", cmdline...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make"); err != nil {
+	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
-	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+	return ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*ReadlinePkg)(nil)

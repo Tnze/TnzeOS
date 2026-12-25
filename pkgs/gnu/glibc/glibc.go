@@ -11,8 +11,8 @@ import (
 )
 
 type GLibCPkg struct {
-	Name   string
-	Source build.Pkg `dep-type:"input"`
+	PkgName string
+	Source  build.Pkg `dep-type:"input"`
 
 	// Bash provides /bin/sh for the configure script and its helpers.
 	Bash build.Pkg `dep-type:"build" dep-name:"bash"`
@@ -51,7 +51,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	var pkg GLibCPkg
 	pkg.Source = source
-	pkg.Name = "glibc"
+	pkg.PkgName = "glibc"
 	pkg.PlatformTriplets = triplets
 
 	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
@@ -64,17 +64,39 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-//
-// PlatformTriplets and ExtraConfigureArgs are untagged fields, so
-// [build.Descriptor] hashes them into the package identity automatically.
-func (g *GLibCPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor(g.Name, g.Source.Descriptor().Version, build.CategoryDefault, g)
+// Name implements [build.Pkg].
+func (g *GLibCPkg) Name() string {
+	if g.PkgName == "" {
+		return "glibc"
+	}
+	return g.PkgName
 }
+
+// Version implements [build.Pkg].
+func (g *GLibCPkg) Version() string { return g.Source.Version() }
+
+// Category implements [build.Pkg].
+func (g *GLibCPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(g.Source), "source")
+	ctx.InstallBuild(g.Bash)
+	ctx.InstallBuild(g.GAwk)
+	ctx.InstallBuild(g.Grep)
+	ctx.InstallBuild(g.Sed)
+	ctx.InstallBuild(g.CoreUtils)
+	ctx.InstallBuild(g.DiffUtils)
+	ctx.InstallBuild(g.FindUtils)
+	ctx.InstallBuild(g.Make)
+	ctx.InstallBuild(g.Bison)
+	ctx.InstallBuild(g.M4)
+	ctx.InstallBuild(g.GZip)
+	ctx.InstallBuild(g.Python)
+	ctx.InstallBuild(g.CC)
+	ctx.InstallBuild(g.BinUtils)
+	ctx.InstallSysroot(g.KernelHeaders)
+
+	src, err := ctx.InputPkg(g.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -101,7 +123,7 @@ func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
 		ctx.SetEnv("LDFLAGS", s)
 	}
 
-	if err := ctx.Run(args...); err != nil {
+	if err := ctx.Run("configure", args...); err != nil {
 		return err
 	}
 
@@ -110,15 +132,15 @@ func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
 		`printf 'slibdir=%s\nrtlddir=%s\nrootsbindir=/usr/bin\n' > configparms`,
 		libDir, libDir,
 	)
-	if err := ctx.Run("bash", "-c", configparms); err != nil {
+	if err := ctx.Run("glibc-configparms", "bash", "-c", configparms); err != nil {
 		return err
 	}
 
-	if err := ctx.Run("make"); err != nil {
+	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
 
-	if err := ctx.Run("make", "install", "DESTDIR="+ctx.Output()); err != nil {
+	if err := ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output()); err != nil {
 		return err
 	}
 
@@ -132,11 +154,11 @@ func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
 	if g.PlatformTriplets.Host == "x86_64-pc-linux-gnu" {
 		links = append(links, [2]string{"lib64", "./usr/lib"})
 	}
-	if err := ctx.Run("mkdir", "-p", filepath.Join(out, "usr", "lib")); err != nil {
+	if err := ctx.Run("mkdir", "mkdir", "-p", filepath.Join(out, "usr", "lib")); err != nil {
 		return err
 	}
 	for _, link := range links {
-		if err := ctx.Run("ln", "-sfn", link[1], filepath.Join(out, link[0])); err != nil {
+		if err := ctx.Run("symlink", "ln", "-sfn", link[1], filepath.Join(out, link[0])); err != nil {
 			return err
 		}
 	}

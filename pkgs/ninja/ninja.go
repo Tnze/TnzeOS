@@ -66,14 +66,35 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-func (p *NinjaPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("ninja", p.Source.Descriptor().Version, build.CategoryDefault, p)
-}
+// Name implements [build.Pkg].
+func (p *NinjaPkg) Name() string { return "ninja" }
+
+// Version implements [build.Pkg].
+func (p *NinjaPkg) Version() string { return p.Source.Version() }
+
+// Category implements [build.Pkg].
+func (p *NinjaPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (p *NinjaPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(p.Source), "source")
+	ctx.InstallBuild(p.Bash)
+	ctx.InstallBuild(p.CoreUtils)
+	ctx.InstallBuild(p.DiffUtils)
+	ctx.InstallBuild(p.FindUtils)
+	ctx.InstallBuild(p.UtilLinux)
+	ctx.InstallBuild(p.Grep)
+	ctx.InstallBuild(p.Sed)
+	if p.CC.ToolchainBundle != nil {
+		ctx.InstallBuild(p.CC)
+	}
+	ctx.InstallBuild(p.Make)
+	ctx.InstallBuild(p.CMake)
+	ctx.InstallSysroot(p.LibC)
+	if p.PlatformTriplets.HostRunnable() {
+		ctx.InstallBuild(p.LibC)
+	}
+
+	src, err := ctx.InputPkg(p.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -106,15 +127,15 @@ func (p *NinjaPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	configure = append(configure, p.ExtraCMakeArgs...)
 
-	if err := ctx.Run(configure...); err != nil {
+	if err := ctx.Run("cmake-configure", configure...); err != nil {
 		return err
 	}
-	if err := ctx.Run("cmake", "--build", "build"); err != nil {
+	if err := ctx.Run("cmake-build", "cmake", "--build", "build"); err != nil {
 		return err
 	}
 
 	ctx.SetEnv("DESTDIR", ctx.Output())
-	return ctx.Run("cmake", "--install", "build")
+	return ctx.Run("cmake-install", "cmake", "--install", "build")
 }
 
 var _ build.Pkg = (*NinjaPkg)(nil)

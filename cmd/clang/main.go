@@ -117,36 +117,39 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := run(ctx, clangPkg); err != nil {
+	if out, err := run(ctx, clangPkg); err != nil {
 		slog.Error("Failed to build clang", "err", err)
 		os.Exit(1)
+	} else {
+		slog.Info("Build success", "out", out)
 	}
-
-	out := filepath.Join(*target, build.OutputPath(clangPkg))
-	slog.Info("Build success", "out", out)
 }
 
-func run(ctx context.Context, pkg build.Pkg) error {
+func run(ctx context.Context, pkg build.Pkg) (string, error) {
 	jobServer, err := exec.NewJobServer()
 	if err != nil {
-		return fmt.Errorf("failed to create jobserver: %w", err)
+		return "", fmt.Errorf("failed to create jobserver: %w", err)
 	}
 
 	for i := *jobs; i > 0; i-- {
 		if err := jobServer.Increase('+'); err != nil {
-			return fmt.Errorf("failed to put tokens into jobserver: %w", err)
+			return "", fmt.Errorf("failed to put tokens into jobserver: %w", err)
 		}
 	}
 
 	executor := exec.NewBubbleWrapExecutor(jobServer, *target)
 	if err := executor.Build(ctx, pkg); err != nil {
 		_ = jobServer.Close()
-		return err
+		return "", err
 	}
 
 	if err := jobServer.Close(); err != nil {
-		return fmt.Errorf("failed to close jobserver: %w", err)
+		return "", fmt.Errorf("failed to close jobserver: %w", err)
 	}
 
-	return nil
+	out, err := executor.OutputPath(pkg)
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve output path: %w", err)
+	}
+	return out, nil
 }

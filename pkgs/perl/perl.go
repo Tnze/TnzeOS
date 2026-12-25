@@ -56,14 +56,34 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-func (p *PerlPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("perl", p.Source.Descriptor().Version, build.CategoryDefault, p)
-}
+// Name implements [build.Pkg].
+func (p *PerlPkg) Name() string { return "perl" }
+
+// Version implements [build.Pkg].
+func (p *PerlPkg) Version() string { return p.Source.Version() }
+
+// Category implements [build.Pkg].
+func (p *PerlPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (p *PerlPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(p.Source), "source")
+	ctx.InstallBuild(p.Bash)
+	ctx.InstallBuild(p.BinUtils)
+	ctx.InstallBuild(p.CoreUtils)
+	ctx.InstallBuild(p.DiffUtils)
+	ctx.InstallBuild(p.FindUtils)
+	ctx.InstallBuild(p.UtilLinux)
+	ctx.InstallBuild(p.GAwk)
+	ctx.InstallBuild(p.Grep)
+	ctx.InstallBuild(p.Sed)
+	ctx.InstallBuild(p.CC)
+	ctx.InstallBuild(p.Make)
+	ctx.InstallSysroot(p.LibC)
+	if p.PlatformTriplets.HostRunnable() {
+		ctx.InstallBuild(p.LibC)
+	}
+
+	src, err := ctx.InputPkg(p.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -85,7 +105,7 @@ func (p *PerlPkg) Evaluate(ctx build.BuildContext) error {
 
 	cmdline = append(cmdline, "&&", "make", "install", "DESTDIR="+ctx.Output())
 
-	if err := ctx.Run("bash", "-c", strings.Join(cmdline, " ")); err != nil {
+	if err := ctx.Run("configure-install", "bash", "-c", strings.Join(cmdline, " ")); err != nil {
 		return err
 	}
 	return nil

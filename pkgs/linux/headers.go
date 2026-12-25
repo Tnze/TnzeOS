@@ -49,18 +49,30 @@ func FromSource(hostPkgs build.PkgProvider, sourceManager *source.SourceManager)
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-func (h *HeaderPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor("linux-headers", h.Source.Descriptor().Version, build.CategoryDefault, h)
-	// The reflection hashes the raw Arch field, but the build uses ArchName,
-	// which defaults an empty arch to the host's. Hash the effective name too.
-	build.HashString(desc.ExtraConfig, ArchName(h.Arch))
-	return desc
-}
+// Name implements [build.Pkg].
+func (h *HeaderPkg) Name() string { return "linux-headers" }
+
+// Version implements [build.Pkg].
+func (h *HeaderPkg) Version() string { return h.Source.Version() }
+
+// Category implements [build.Pkg].
+func (h *HeaderPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (h *HeaderPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(h.Source), "source")
+	ctx.InstallBuild(h.Bash)
+	ctx.InstallBuild(h.GAwk)
+	ctx.InstallBuild(h.Grep)
+	ctx.InstallBuild(h.Sed)
+	ctx.InstallBuild(h.BinUtils)
+	ctx.InstallBuild(h.CoreUtils)
+	ctx.InstallBuild(h.DiffUtils)
+	ctx.InstallBuild(h.FindUtils)
+	ctx.InstallBuild(h.Rsync)
+	ctx.InstallBuild(h.Make)
+	ctx.InstallBuild(h.HostCC)
+
+	src, err := ctx.InputPkg(h.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -68,6 +80,7 @@ func (h *HeaderPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	return ctx.Run(
+		"headers-install",
 		"make",
 		"-C", src,
 		"ARCH="+ArchName(h.Arch),

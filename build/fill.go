@@ -110,7 +110,7 @@ func FillDeps(hostPkgs, targetPkgs PkgProvider, v any) error {
 			var pkgList []string
 			if provider != nil {
 				for pkg := range provider.AllPkgs() {
-					pkgList = append(pkgList, pkg.Descriptor().Name)
+					pkgList = append(pkgList, pkg.Name())
 				}
 			}
 			slog.Error("Cannot found package", "want", name, "availiable", pkgList)
@@ -143,7 +143,7 @@ func FindPkgByName(provider PkgProvider, reg *regexp.Regexp) Pkg {
 		return nil
 	}
 	for pkg := range provider.AllPkgs() {
-		if reg.MatchString(pkg.Descriptor().Name) {
+		if reg.MatchString(pkg.Name()) {
 			return pkg
 		}
 	}

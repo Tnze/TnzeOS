@@ -1,7 +1,6 @@
 package skalibs
 
 import (
-	"crypto/sha3"
 	"testing"
 
 	"github.com/Tnze/TnzeOS/build"
@@ -12,44 +11,32 @@ import (
 // the source tarball.
 const Version = "2.16.0.0"
 
-func hashDesc(desc *build.PkgDesc) string {
-	h := sha3.New256()
-	desc.Hash(h)
-	return string(h.Sum(nil))
-}
+func TestIdentity(t *testing.T) {
+	src := &source.SourcePkg{PkgName: "skalibs", PkgVersion: Version}
+	p := &SkalibsPkg{Source: src}
+	if p.Name() != "skalibs" {
+		t.Fatalf("Name() = %q, want skalibs", p.Name())
+	}
+	if p.Version() != Version {
+		t.Fatalf("Version() = %q, want %q", p.Version(), Version)
+	}
+	if p.Category() != build.CategoryDefault {
+		t.Fatalf("Category() = %v, want default", p.Category())
+	}
 
-// The cross sysdeps are selected by Target inside Descriptor, so a cross build
-// must have a different hash from a native one, and the hash must be stable.
-func TestDescriptorHash(t *testing.T) {
-	src := func() *source.SourcePkg {
-		return &source.SourcePkg{Name: "skalibs", Version: Version}
-	}
-	native := &SkalibsPkg{Source: src()}
-	cross := &SkalibsPkg{Source: src(), Target: "aarch64-linux-gnu"}
-
-	nativeHash := hashDesc(native.Descriptor())
-	if nativeHash != hashDesc(native.Descriptor()) {
-		t.Error("native descriptor hash is not stable")
-	}
-	crossHash := hashDesc(cross.Descriptor())
-	if crossHash != hashDesc(cross.Descriptor()) {
-		t.Error("cross descriptor hash is not stable")
-	}
-	if nativeHash == crossHash {
-		t.Error("cross build has the same hash as native build")
+	renamed := &SkalibsPkg{Source: src, PkgName: "skalibs-custom"}
+	if renamed.Name() != "skalibs-custom" {
+		t.Fatalf("Name() = %q, want skalibs-custom", renamed.Name())
 	}
 }
 
-// Two cross builds with the same target must have the same hash, even though
-// the same target may also select different dependencies. Here we only check
-// that the configuration part is deterministic.
-func TestSameTargetSameHash(t *testing.T) {
-	src := func() *source.SourcePkg {
-		return &source.SourcePkg{Name: "skalibs", Version: Version}
+func TestCrossArgs(t *testing.T) {
+	native := &SkalibsPkg{}
+	if len(native.args()) != len(configureArgs) {
+		t.Fatalf("native args = %v, want only configureArgs", native.args())
 	}
-	a := &SkalibsPkg{Source: src(), Target: "aarch64-linux-gnu"}
-	b := &SkalibsPkg{Source: src(), Target: "aarch64-linux-gnu"}
-	if hashDesc(a.Descriptor()) != hashDesc(b.Descriptor()) {
-		t.Error("same configuration produced different hashes")
+	cross := &SkalibsPkg{Target: "aarch64-linux-gnu"}
+	if len(cross.args()) <= len(configureArgs) {
+		t.Fatalf("cross args = %v, want extra sysdeps", cross.args())
 	}
 }

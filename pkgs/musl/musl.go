@@ -27,8 +27,8 @@ type MuslPkg struct {
 	// Target is the target triplet for cross builds, e.g.
 	// "aarch64-linux-gnu". Empty means a native build.
 	Target string
-	// Name overrides the package name used in the output path.
-	Name string
+	// PkgName overrides the package name used in the output path.
+	PkgName string
 
 	// Prefix is the installation prefix. It defaults to /usr.
 	Prefix string
@@ -51,26 +51,27 @@ func (p *MuslPkg) syslibdir() string {
 	return p.Syslibdir
 }
 
-// Descriptor implements [build.Pkg].
-func (p *MuslPkg) Descriptor() *build.PkgDesc {
-	name := p.Name
-	if name == "" {
-		name = "musl"
+// Name implements [build.Pkg].
+func (p *MuslPkg) Name() string {
+	if p.PkgName == "" {
+		return "musl"
 	}
-	desc := build.Descriptor(name, p.Source.Version, build.CategoryDefault, p)
-	// Target and Name are struct fields and are hashed automatically; the
-	// configure flags are built from the resolved prefix/syslibdir, whose
-	// defaults are not visible to the reflection, so they are hashed by hand.
-	autoconf.Config(desc.ExtraConfig, []string{
-		"--prefix=" + p.prefix(),
-		"--syslibdir=" + p.syslibdir(),
-	}, nil)
-	return desc
+	return p.PkgName
 }
+
+// Version implements [build.Pkg].
+func (p *MuslPkg) Version() string { return p.Source.Version() }
+
+// Category implements [build.Pkg].
+func (p *MuslPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (p *MuslPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(p.Source), "source")
+	ctx.InstallBuild(p.Base)
+	ctx.InstallBuild(p.CC)
+	ctx.InstallBuild(p.TargetBinUtils)
+
+	src, err := ctx.InputPkg(p.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -79,7 +80,7 @@ func (p *MuslPkg) Evaluate(ctx build.BuildContext) error {
 	// source tree, so work on a writable copy. The copy name must not be
 	// "source", which the mount already occupies.
 	const workSrc = "src"
-	if err := ctx.Run("cp", "-a", src, workSrc); err != nil {
+	if err := ctx.Run("copy-src", "cp", "-a", src, workSrc); err != nil {
 		return err
 	}
 
@@ -92,15 +93,15 @@ func (p *MuslPkg) Evaluate(ctx build.BuildContext) error {
 	if p.Target != "" {
 		args = append(args, "--target="+p.Target, "CC="+p.Target+"-gcc")
 	}
-	if err := ctx.Run(args...); err != nil {
+	if err := ctx.Run("configure", args...); err != nil {
 		return err
 	}
 	// musl's configure writes config.mak in the current directory and symlinks
 	// the top-level Makefile, so the build must run from here, not from workSrc.
-	if err := ctx.Run("make"); err != nil {
+	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
-	if err := ctx.Run("make", "install", "DESTDIR="+ctx.Output()); err != nil {
+	if err := ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output()); err != nil {
 		return err
 	}
 	return nil

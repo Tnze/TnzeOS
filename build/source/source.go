@@ -149,9 +149,9 @@ func (s *SourceManager) fetchLocked(name, version string) (*source.SourcePkg, er
 	}
 
 	pkg := &source.SourcePkg{
-		Name:    name,
-		Version: version,
-		Path:    filepath.Join(dlDirName, Filename(name, version, u)),
+		PkgName:    name,
+		PkgVersion: version,
+		Path:       filepath.Join(dlDirName, Filename(name, version, u)),
 	}
 	if err := build.FillDeps(s.hostPkgs, nil, pkg); err != nil {
 		return nil, fmt.Errorf("failed to fill build deps for %s: %w", name, err)
@@ -238,7 +238,7 @@ func (s *SourceManager) Download(ctx context.Context) error {
 				mu.Unlock()
 				return
 			}
-			slog.Info("Downloaded", "package", pkg.Name, "version", pkg.Version)
+			slog.Info("Downloaded", "package", pkg.Name(), "version", pkg.Version())
 		}(pkg)
 	}
 	wg.Wait()
@@ -257,7 +257,7 @@ func (s *SourceManager) downloadOne(ctx context.Context, pkg *source.SourcePkg) 
 		return err
 	}
 
-	u, upstreamHash, err := s.lookup(pkg.Name, pkg.Version)
+	u, upstreamHash, err := s.lookup(pkg.Name(), pkg.Version())
 	if err != nil {
 		return err
 	}
@@ -272,7 +272,7 @@ func (s *SourceManager) downloadOne(ctx context.Context, pkg *source.SourcePkg) 
 		if got, err := sha3File(dest); err != nil {
 			return err
 		} else if hex.EncodeToString(got[:]) != upstreamHash {
-			return fmt.Errorf("%s: bundle hash mismatch: want %s, got %s", pkg.Name, upstreamHash, hex.EncodeToString(got[:]))
+			return fmt.Errorf("%s: bundle hash mismatch: want %s, got %s", pkg.Name(), upstreamHash, hex.EncodeToString(got[:]))
 		}
 	default:
 		if err := s.ensureDownloaded(ctx, pkg, u, dest); err != nil {
@@ -280,9 +280,9 @@ func (s *SourceManager) downloadOne(ctx context.Context, pkg *source.SourcePkg) 
 		}
 		if upstreamHash != "" {
 			if _, ok, err := verifyHash(dest, upstreamHash); err != nil {
-				return fmt.Errorf("%s: %w", pkg.Name, err)
+				return fmt.Errorf("%s: %w", pkg.Name(), err)
 			} else if !ok {
-				slog.Warn("Upstream hash not verifiable", "package", pkg.Name, "version", pkg.Version)
+				slog.Warn("Upstream hash not verifiable", "package", pkg.Name(), "version", pkg.Version())
 			}
 		}
 	}
@@ -300,23 +300,23 @@ func (s *SourceManager) copyFromBundle(pkg *source.SourcePkg, dest string) error
 	src := filepath.Join(s.bundleDir, filepath.Base(pkg.Path))
 	in, err := os.Open(src)
 	if err != nil {
-		return fmt.Errorf("%s: open bundle tarball %s: %w", pkg.Name, src, err)
+		return fmt.Errorf("%s: open bundle tarball %s: %w", pkg.Name(), src, err)
 	}
 	defer in.Close()
 
 	tmp := dest + ".part"
 	out, err := os.Create(tmp)
 	if err != nil {
-		return fmt.Errorf("%s: create %s: %w", pkg.Name, tmp, err)
+		return fmt.Errorf("%s: create %s: %w", pkg.Name(), tmp, err)
 	}
 	if _, err := io.Copy(out, in); err != nil {
 		out.Close()
 		os.Remove(tmp)
-		return fmt.Errorf("%s: copy bundle tarball: %w", pkg.Name, err)
+		return fmt.Errorf("%s: copy bundle tarball: %w", pkg.Name(), err)
 	}
 	if err := out.Close(); err != nil {
 		os.Remove(tmp)
-		return fmt.Errorf("%s: close %s: %w", pkg.Name, tmp, err)
+		return fmt.Errorf("%s: close %s: %w", pkg.Name(), tmp, err)
 	}
 	return os.Rename(tmp, dest)
 }
@@ -325,38 +325,38 @@ func (s *SourceManager) ensureDownloaded(ctx context.Context, pkg *source.Source
 	if _, err := os.Stat(dest); err == nil {
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("%s: stat %s: %w", pkg.Name, dest, err)
+		return fmt.Errorf("%s: stat %s: %w", pkg.Name(), dest, err)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return fmt.Errorf("%s: build request: %w", pkg.Name, err)
+		return fmt.Errorf("%s: build request: %w", pkg.Name(), err)
 	}
 	req.Header.Set("User-Agent", userAgent)
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("%s: fetch %s: %w", pkg.Name, rawURL, err)
+		return fmt.Errorf("%s: fetch %s: %w", pkg.Name(), rawURL, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: fetch %s: %s", pkg.Name, rawURL, resp.Status)
+		return fmt.Errorf("%s: fetch %s: %s", pkg.Name(), rawURL, resp.Status)
 	}
 
 	tmp := fmt.Sprintf("%s.%d.part", dest, os.Getpid())
 	f, err := os.Create(tmp)
 	if err != nil {
-		return fmt.Errorf("%s: create %s: %w", pkg.Name, tmp, err)
+		return fmt.Errorf("%s: create %s: %w", pkg.Name(), tmp, err)
 	}
 	if _, err := io.Copy(f, resp.Body); err != nil {
 		f.Close()
 		os.Remove(tmp)
-		return fmt.Errorf("%s: download %s: %w", pkg.Name, rawURL, err)
+		return fmt.Errorf("%s: download %s: %w", pkg.Name(), rawURL, err)
 	}
 	if err := f.Close(); err != nil {
 		os.Remove(tmp)
-		return fmt.Errorf("%s: close %s: %w", pkg.Name, tmp, err)
+		return fmt.Errorf("%s: close %s: %w", pkg.Name(), tmp, err)
 	}
 	return os.Rename(tmp, dest)
 }
@@ -475,7 +475,7 @@ func (s *SourceManager) GenerateBundle(ctx context.Context, dir string) error {
 				return
 			}
 
-			u, _, err := s.lookup(pkg.Name, pkg.Version)
+			u, _, err := s.lookup(pkg.Name(), pkg.Version())
 			if err != nil {
 				mu.Lock()
 				if err1 == nil {
@@ -486,13 +486,13 @@ func (s *SourceManager) GenerateBundle(ctx context.Context, dir string) error {
 			}
 
 			res[i] = metadataPkg{
-				Name:     pkg.Name,
-				Version:  pkg.Version,
+				Name:     pkg.Name(),
+				Version:  pkg.Version(),
 				Filename: filename,
 				URL:      u,
 				Hash:     hex.EncodeToString(hash[:]),
 			}
-			slog.Info("Staged bundle tarball", "package", pkg.Name, "version", pkg.Version)
+			slog.Info("Staged bundle tarball", "package", pkg.Name(), "version", pkg.Version())
 		}(i, pkg)
 	}
 	wg.Wait()
@@ -528,7 +528,7 @@ func (s *SourceManager) stageTarball(ctx context.Context, pkg *source.SourcePkg,
 	if _, err := os.Stat(dest); err == nil {
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("%s: stat %s: %w", pkg.Name, dest, err)
+		return fmt.Errorf("%s: stat %s: %w", pkg.Name(), dest, err)
 	}
 
 	if s.mode == "bundle" {
@@ -539,10 +539,10 @@ func (s *SourceManager) stageTarball(ctx context.Context, pkg *source.SourcePkg,
 	if _, err := os.Stat(dlPath); err == nil {
 		return s.copyFile(dlPath, dest)
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("%s: stat %s: %w", pkg.Name, dlPath, err)
+		return fmt.Errorf("%s: stat %s: %w", pkg.Name(), dlPath, err)
 	}
 
-	u, _, err := s.lookup(pkg.Name, pkg.Version)
+	u, _, err := s.lookup(pkg.Name(), pkg.Version())
 	if err != nil {
 		return err
 	}

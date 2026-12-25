@@ -3,7 +3,6 @@ package diffutils
 import (
 	_ "embed"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -57,43 +56,44 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-//
-// PlatformTriplets is a struct field, so [build.Descriptor] hashes it into the
-// package identity automatically. The embedded config.site feeds configure
-// decisions that affect the result but is only written out at evaluate time,
-// so it is hashed manually.
-func (p *DiffutilsPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor("diffutils", p.Source.Descriptor().Version, build.CategoryDefault, p)
-	build.HashString(desc.ExtraConfig, configSiteContent)
-	return desc
-}
+// Name implements [build.Pkg].
+func (p *DiffutilsPkg) Name() string { return "diffutils" }
+
+// Version implements [build.Pkg].
+func (p *DiffutilsPkg) Version() string { return p.Source.Version() }
+
+// Category implements [build.Pkg].
+func (p *DiffutilsPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 //go:embed config.site
 var configSiteContent string
 
 // Evaluate implements [build.Pkg].
 func (p *DiffutilsPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(p.Source), "source")
+	ctx.InstallBuild(p.Bash)
+	ctx.InstallBuild(p.BinUtils)
+	ctx.InstallBuild(p.CoreUtils)
+	ctx.InstallBuild(p.DiffUtils)
+	ctx.InstallBuild(p.FindUtils)
+	ctx.InstallBuild(p.UtilLinux)
+	ctx.InstallBuild(p.GAwk)
+	ctx.InstallBuild(p.Grep)
+	ctx.InstallBuild(p.Sed)
+	ctx.InstallBuild(p.CC)
+	ctx.InstallBuild(p.Make)
+	ctx.InstallSysroot(p.LibC)
+	if p.PlatformTriplets.HostRunnable() {
+		ctx.InstallBuild(p.LibC)
+	}
+
+	src, err := ctx.InputPkg(p.Source, "source")
 	if err != nil {
 		return err
 	}
 
 	// config.site answers the configure probes that cannot run test programs
 	// while cross compiling; see the file for details.
-	configSite, err := os.CreateTemp(os.TempDir(), "config.site-*")
-	if err != nil {
-		return fmt.Errorf("failed to create tmp file for config.site: %w", err)
-	}
-	defer os.Remove(configSite.Name())
-
-	if _, err := configSite.WriteString(configSiteContent); err != nil {
-		return fmt.Errorf("failed to write config.site: %w", err)
-	}
-	if err := configSite.Close(); err != nil {
-		return fmt.Errorf("failed to close tmp file: %w", err)
-	}
-	config, err := ctx.Input(configSite.Name(), "config.site")
+	config, err := ctx.InputString(configSiteContent, "config.site")
 	if err != nil {
 		return err
 	}
@@ -115,14 +115,14 @@ func (p *DiffutilsPkg) Evaluate(ctx build.BuildContext) error {
 		"--disable-nls",
 	}
 
-	if err := ctx.Run(cmdline...); err != nil {
+	if err := ctx.Run("configure", cmdline...); err != nil {
 		return err
 	}
 
-	if err := ctx.Run("make"); err != nil {
+	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
-	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+	return ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*DiffutilsPkg)(nil)

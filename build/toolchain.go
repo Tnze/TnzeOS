@@ -60,7 +60,7 @@ func SelectToolchain(provider PkgProvider, triple string) (Toolchain, error) {
 		if !ok {
 			continue
 		}
-		candidates = append(candidates, FullName(tb))
+		candidates = append(candidates, fmt.Sprintf("%s-%s", tb.Name(), tb.Version()))
 		if tc, ok := tb.LookupToolchain(triple); ok {
 			return tc, nil
 		}

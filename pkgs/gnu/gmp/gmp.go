@@ -60,14 +60,40 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-func (g *GMPPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("gmp", g.Source.Descriptor().Version, build.CategoryDefault, g)
-}
+// Name implements [build.Pkg].
+func (g *GMPPkg) Name() string { return "gmp" }
+
+// Version implements [build.Pkg].
+func (g *GMPPkg) Version() string { return g.Source.Version() }
+
+// Category implements [build.Pkg].
+func (g *GMPPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (g *GMPPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(g.Source), "source")
+	ctx.InstallBuild(g.Bash)
+	ctx.InstallBuild(g.BinUtils)
+	ctx.InstallBuild(g.CoreUtils)
+	ctx.InstallBuild(g.DiffUtils)
+	ctx.InstallBuild(g.FindUtils)
+	ctx.InstallBuild(g.UtilLinux)
+	ctx.InstallBuild(g.GAwk)
+	ctx.InstallBuild(g.Grep)
+	ctx.InstallBuild(g.Sed)
+	ctx.InstallBuild(g.M4)
+	if g.CC.ToolchainBundle != nil {
+		ctx.InstallBuild(g.CC)
+	}
+	if g.HostCC.ToolchainBundle != nil {
+		ctx.InstallBuild(g.HostCC)
+	}
+	ctx.InstallBuild(g.Make)
+	ctx.InstallSysroot(g.LibC)
+	if g.PlatformTriplets.HostRunnable() {
+		ctx.InstallBuild(g.LibC)
+	}
+
+	src, err := ctx.InputPkg(g.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -94,15 +120,15 @@ func (g *GMPPkg) Evaluate(ctx build.BuildContext) error {
 	args = append(args, g.ExtraConfigureArgs...)
 	args = append(args, "CC="+g.CC.CC)
 	args = append(args, "CC_FOR_BUILD="+g.HostCC.CC)
-	if err := ctx.Run(args...); err != nil {
+	if err := ctx.Run("configure", args...); err != nil {
 		return err
 	}
 
-	if err := ctx.Run("make"); err != nil {
+	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
 
-	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+	return ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*GMPPkg)(nil)

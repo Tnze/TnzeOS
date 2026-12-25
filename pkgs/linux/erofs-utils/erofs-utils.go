@@ -49,14 +49,31 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-func (e *EroFSUtilsPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("erofs-utils", e.Source.Descriptor().Version, build.CategoryDefault, e)
-}
+// Name implements [build.Pkg].
+func (e *EroFSUtilsPkg) Name() string { return "erofs-utils" }
+
+// Version implements [build.Pkg].
+func (e *EroFSUtilsPkg) Version() string { return e.Source.Version() }
+
+// Category implements [build.Pkg].
+func (e *EroFSUtilsPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (e *EroFSUtilsPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.WritableInput(build.OutputPath(e.Source), "source")
+	ctx.InstallBuild(e.Bash)
+	ctx.InstallBuild(e.BinUtils)
+	ctx.InstallBuild(e.CoreUtils)
+	ctx.InstallBuild(e.DiffUtils)
+	ctx.InstallBuild(e.FindUtils)
+	ctx.InstallBuild(e.UtilLinux)
+	ctx.InstallBuild(e.CC)
+	ctx.InstallBuild(e.Make)
+	ctx.InstallSysroot(e.LibC)
+	if e.PlatformTriplets.HostRunnable() {
+		ctx.InstallBuild(e.LibC)
+	}
+
+	src, err := ctx.WritableInputPkg(e.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -64,11 +81,12 @@ func (e *EroFSUtilsPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	if err := ctx.Run(filepath.Join(src, "autogen.sh")); err != nil {
+	if err := ctx.Run("autogen", filepath.Join(src, "autogen.sh")); err != nil {
 		return err
 	}
 
 	if err := ctx.Run(
+		"configure",
 		filepath.Join(src, "configure"),
 		"--enable-lz4",
 		"--enable-lzma",
@@ -78,7 +96,7 @@ func (e *EroFSUtilsPkg) Evaluate(ctx build.BuildContext) error {
 		return err
 	}
 
-	if err := ctx.Run("make"); err != nil {
+	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
 

@@ -29,8 +29,8 @@ const (
 // separate from the target sysroot makes the recipe identical when the host and
 // target triplets actually differ.
 type GCCPkg struct {
-	Name   string
-	Source build.Pkg `dep-type:"input"`
+	PkgName string
+	Source  build.Pkg `dep-type:"input"`
 
 	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
 	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
@@ -86,7 +86,7 @@ func FromSource(
 	}
 
 	var pkg GCCPkg
-	pkg.Name = "gcc"
+	pkg.PkgName = "gcc"
 	pkg.Source = source
 	pkg.PlatformTriplets = triplets
 	pkg.Languages = defaultLanguages
@@ -106,7 +106,7 @@ func FromSource(
 
 	// Set a placeholder so FillDeps skips the manually filled input dependency.
 	var sysrootPkgs sysrootPkg
-	sysrootPkgs.Name = "gcc-host-sysroot"
+	sysrootPkgs.PkgName = "gcc-host-sysroot"
 	pkg.HostSysroot = &sysrootPkgs
 
 	if err := build.FillDeps(buildPkgs, hostPkgs, &pkg); err != nil {
@@ -140,7 +140,7 @@ func FromSourceInitial(
 	}
 
 	var pkg GCCPkg
-	pkg.Name = "gcc-initial"
+	pkg.PkgName = "gcc-initial"
 	pkg.Source = source
 	pkg.PlatformTriplets = triplets
 	pkg.Languages = "c"
@@ -155,7 +155,7 @@ func FromSourceInitial(
 
 	// Set a placeholder so FillDeps skips the manually filled input dependency.
 	var sysrootPkgs sysrootPkg
-	sysrootPkgs.Name = "gcc-host-sysroot"
+	sysrootPkgs.PkgName = "gcc-host-sysroot"
 	pkg.HostSysroot = &sysrootPkgs
 
 	if err := build.FillDeps(buildPkgs, hostPkgs, &pkg); err != nil {
@@ -191,23 +191,67 @@ func FromSourceInitial(
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-//
-// Name, PlatformTriplets, Languages and ExtraConfigureArgs are untagged
-// fields, so [build.Descriptor] hashes them into the package identity
-// automatically.
-func (g *GCCPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor(g.Name, g.Source.Descriptor().Version, build.CategoryDefault, g)
+// Name implements [build.Pkg].
+func (g *GCCPkg) Name() string {
+	if g.PkgName == "" {
+		return "gcc"
+	}
+	return g.PkgName
 }
+
+// Version implements [build.Pkg].
+func (g *GCCPkg) Version() string { return g.Source.Version() }
+
+// Category implements [build.Pkg].
+func (g *GCCPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(g.Source), "source")
+	ctx.InstallBuild(g.Bash)
+	ctx.InstallBuild(g.CoreUtils)
+	ctx.InstallBuild(g.DiffUtils)
+	ctx.InstallBuild(g.FindUtils)
+	ctx.InstallBuild(g.UtilLinux)
+	ctx.InstallBuild(g.GAwk)
+	ctx.InstallBuild(g.Grep)
+	ctx.InstallBuild(g.Sed)
+	ctx.InstallBuild(g.M4)
+	ctx.InstallBuild(g.Make)
+	ctx.InstallBuild(g.Tar)
+
+	if g.BuildCC.ToolchainBundle != nil {
+		ctx.InstallBuild(g.BuildCC)
+	}
+	if g.CC.ToolchainBundle != nil {
+		ctx.InstallBuild(g.CC)
+	}
+	if g.TargetCC.ToolchainBundle != nil {
+		ctx.InstallBuild(g.TargetCC)
+	}
+
+	ctx.InstallSysroot(g.HostGMP)
+	ctx.InstallSysroot(g.HostMPFR)
+	ctx.InstallSysroot(g.HostMPC)
+
+	ctx.InstallSysroot(g.HostLibC)
+	ctx.InstallSysroot(g.RuntimeGMP)
+	ctx.InstallSysroot(g.RuntimeMPFR)
+	ctx.InstallSysroot(g.RuntimeMPC)
+	ctx.InstallSysroot(g.RuntimeBinUtils)
+	if g.PlatformTriplets.HostRunnable() {
+		ctx.InstallBuild(g.HostLibC)
+		ctx.InstallBuild(g.RuntimeGMP)
+		ctx.InstallBuild(g.RuntimeMPFR)
+		ctx.InstallBuild(g.RuntimeMPC)
+		ctx.InstallBuild(g.RuntimeBinUtils)
+	}
+
+	src, err := ctx.InputPkg(g.Source, "source")
 	if err != nil {
 		return err
 	}
 
-	hostSysroot, err := ctx.Input(build.OutputPath(g.HostSysroot), "host-sysroot")
+	hostSysroot, err := ctx.InputPkg(g.HostSysroot, "host-sysroot")
 	if err != nil {
 		return err
 	}
@@ -215,7 +259,7 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	if err := ctx.Run(filepath.Join(src, "configure"), "--help"); err != nil {
+	if err := ctx.Run("configure", filepath.Join(src, "configure"), "--help"); err != nil {
 		return err
 	}
 
@@ -266,13 +310,13 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 		args = append(args, "LDFLAGS="+strings.Join(g.BuildCC.LDFLAGS, " "))
 	}
 
-	if err := ctx.Run(args...); err != nil {
+	if err := ctx.Run("configure", args...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make"); err != nil {
+	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
-	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+	return ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output())
 }
 
 // LookupToolchain implements [build.ToolchainBundle]. A GCC build serves

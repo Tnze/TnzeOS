@@ -112,14 +112,32 @@ func Target(arch string) string {
 	}
 }
 
-// Descriptor implements [build.Pkg].
-func (o *OpenSSLPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("openssl", o.Source.Descriptor().Version, build.CategoryDefault, o)
-}
+// Name implements [build.Pkg].
+func (o *OpenSSLPkg) Name() string { return "openssl" }
+
+// Version implements [build.Pkg].
+func (o *OpenSSLPkg) Version() string { return o.Source.Version() }
+
+// Category implements [build.Pkg].
+func (o *OpenSSLPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (o *OpenSSLPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(o.Source), "source")
+	ctx.InstallBuild(o.Bash)
+	ctx.InstallBuild(o.CoreUtils)
+	ctx.InstallBuild(o.DiffUtils)
+	ctx.InstallBuild(o.FindUtils)
+	ctx.InstallBuild(o.UtilLinux)
+	ctx.InstallBuild(o.GAwk)
+	ctx.InstallBuild(o.Grep)
+	ctx.InstallBuild(o.Sed)
+	ctx.InstallBuild(o.Perl)
+	ctx.InstallBuild(o.CC)
+	ctx.InstallBuild(o.BinUtils)
+	ctx.InstallBuild(o.Make)
+	ctx.InstallSysroot(o.LibC)
+
+	src, err := ctx.InputPkg(o.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -132,7 +150,7 @@ func (o *OpenSSLPkg) Evaluate(ctx build.BuildContext) error {
 	// under a hash-free name so no package hash can corrupt that path, and so
 	// the copy does not collide with the read-only source mount.
 	const workSrc = "src"
-	if err := ctx.Run("cp", "-a", src, workSrc); err != nil {
+	if err := ctx.Run("copy-src", "cp", "-a", src, workSrc); err != nil {
 		return err
 	}
 
@@ -149,13 +167,13 @@ func (o *OpenSSLPkg) Evaluate(ctx build.BuildContext) error {
 		"--openssldir=/etc/ssl",
 		"--libdir=lib",
 	}
-	if err := ctx.Run(cmdline...); err != nil {
+	if err := ctx.Run("configure", cmdline...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make"); err != nil {
+	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
-	return ctx.Run("make", "install_sw", "DESTDIR="+ctx.Output())
+	return ctx.Run("make-install", "make", "install_sw", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*OpenSSLPkg)(nil)

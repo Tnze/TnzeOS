@@ -57,14 +57,34 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-func (b *Bzip2Pkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("bzip2", b.Source.Descriptor().Version, build.CategoryDefault, b)
-}
+// Name implements [build.Pkg].
+func (b *Bzip2Pkg) Name() string { return "bzip2" }
+
+// Version implements [build.Pkg].
+func (b *Bzip2Pkg) Version() string { return b.Source.Version() }
+
+// Category implements [build.Pkg].
+func (b *Bzip2Pkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (b *Bzip2Pkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.WritableInput(build.OutputPath(b.Source), "source")
+	ctx.InstallBuild(b.Bash)
+	ctx.InstallBuild(b.CoreUtils)
+	ctx.InstallBuild(b.DiffUtils)
+	ctx.InstallBuild(b.FindUtils)
+	ctx.InstallBuild(b.UtilLinux)
+	ctx.InstallBuild(b.GAwk)
+	ctx.InstallBuild(b.Grep)
+	ctx.InstallBuild(b.Sed)
+	ctx.InstallBuild(b.CC)
+	ctx.InstallBuild(b.BinUtils)
+	ctx.InstallBuild(b.Make)
+	ctx.InstallSysroot(b.LibC)
+	if b.PlatformTriplets.HostRunnable() {
+		ctx.InstallBuild(b.LibC)
+	}
+
+	src, err := ctx.WritableInputPkg(b.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -79,25 +99,25 @@ func (b *Bzip2Pkg) Evaluate(ctx build.BuildContext) error {
 		"AR=" + b.BinUtils.ToolPrefix() + "ar",
 	}
 
-	if err := ctx.Run(append([]string{"make", "-C", src, "-f", "Makefile-libbz2_so"}, makeArgs...)...); err != nil {
+	if err := ctx.Run("make-shared", append([]string{"make", "-C", src, "-f", "Makefile-libbz2_so"}, makeArgs...)...); err != nil {
 		return err
 	}
 
-	if err := ctx.Run(append([]string{"make", "-C", src, "install", "PREFIX=" + filepath.Join(ctx.Output(), "usr")}, makeArgs...)...); err != nil {
+	if err := ctx.Run("make-install", append([]string{"make", "-C", src, "install", "PREFIX=" + filepath.Join(ctx.Output(), "usr")}, makeArgs...)...); err != nil {
 		return err
 	}
 
 	lib := filepath.Join(ctx.Output(), "usr", "lib")
-	if err := ctx.Run("mkdir", "-p", lib); err != nil {
+	if err := ctx.Run("mkdir-lib", "mkdir", "-p", lib); err != nil {
 		return err
 	}
-	if err := ctx.Run("cp", "-a", filepath.Join(src, "libbz2.so.1.0.8"), lib); err != nil {
+	if err := ctx.Run("install-lib", "cp", "-a", filepath.Join(src, "libbz2.so.1.0.8"), lib); err != nil {
 		return err
 	}
-	if err := ctx.Run("ln", "-sfn", "libbz2.so.1.0.8", filepath.Join(lib, "libbz2.so.1.0")); err != nil {
+	if err := ctx.Run("symlink-soname", "ln", "-sfn", "libbz2.so.1.0.8", filepath.Join(lib, "libbz2.so.1.0")); err != nil {
 		return err
 	}
-	return ctx.Run("ln", "-sfn", "libbz2.so.1.0.8", filepath.Join(lib, "libbz2.so"))
+	return ctx.Run("symlink-lib", "ln", "-sfn", "libbz2.so.1.0.8", filepath.Join(lib, "libbz2.so"))
 }
 
 var _ build.Pkg = (*Bzip2Pkg)(nil)

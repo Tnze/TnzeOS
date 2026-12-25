@@ -59,7 +59,7 @@ func crossGCC(
 	}
 	crossGCCPkg.TargetCC = asOnlyToolchain
 
-	gccInitialPkg.Name = "gcc-init"
-	glibcInitial.Name = "glibc-init"
+	gccInitialPkg.PkgName = "gcc-init"
+	glibcInitial.PkgName = "glibc-init"
 	return crossGCCPkg, nil
 }

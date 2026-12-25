@@ -52,33 +52,24 @@ type KernelPkg struct {
 	MakeArgs []string
 	// NoModules disables building and installing loadable modules.
 	NoModules bool
-	// Name overrides the package name used in the output path. It defaults to
-	// "linux".
-	Name string
+	// PkgName overrides the package name used in the output path. It defaults
+	// to "linux".
+	PkgName string
 }
 
-// Descriptor implements [build.Pkg].
-func (k *KernelPkg) Descriptor() *build.PkgDesc {
-	name := k.Name
-	if name == "" {
-		name = "linux"
+// Name implements [build.Pkg].
+func (k *KernelPkg) Name() string {
+	if k.PkgName != "" {
+		return k.PkgName
 	}
-	desc := build.Descriptor(name, k.Source.Descriptor().Version, build.CategoryDefault, k)
-	// The reflection hashes the raw fields, but the output depends on the
-	// resolved values, which apply defaults per arch. Hash the effective ones
-	// here as well so that these values are guaranteed to contribute to the
-	// identity; note the raw fields are hashed too, so the identity follows
-	// the raw fields as well.
-	for _, s := range []string{
-		k.arch(),
-		k.defconfig(),
-		k.image(),
-		k.imagePath(),
-	} {
-		build.HashString(desc.ExtraConfig, s)
-	}
-	return desc
+	return "linux"
 }
+
+// Version implements [build.Pkg].
+func (k *KernelPkg) Version() string { return k.Source.Version() }
+
+// Category implements [build.Pkg].
+func (k *KernelPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (k *KernelPkg) Evaluate(ctx build.BuildContext) error {
@@ -89,7 +80,17 @@ func (k *KernelPkg) Evaluate(ctx build.BuildContext) error {
 		return fmt.Errorf("linux: no default image path for arch %q; set ImagePath", k.arch())
 	}
 
-	src, err := ctx.Input(build.OutputPath(k.Source), "source")
+	ctx.InstallBuild(k.Base)
+	ctx.InstallBuild(k.Flex)
+	ctx.InstallBuild(k.BC)
+	if k.CrossCC != nil {
+		ctx.InstallBuild(k.CrossCC)
+	}
+	if k.CrossBinUtils != nil {
+		ctx.InstallBuild(k.CrossBinUtils)
+	}
+
+	src, err := ctx.InputPkg(k.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -103,22 +104,22 @@ func (k *KernelPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	args = append(args, k.MakeArgs...)
 
-	if err := ctx.Run(append(append([]string{"make"}, args...), k.defconfig())...); err != nil {
+	if err := ctx.Run("configure", append(append([]string{"make"}, args...), k.defconfig())...); err != nil {
 		return fmt.Errorf("linux: configure: %w", err)
 	}
-	if err := ctx.Run(append(append([]string{"make"}, args...), k.image())...); err != nil {
+	if err := ctx.Run("make", append(append([]string{"make"}, args...), k.image())...); err != nil {
 		return fmt.Errorf("linux: build image: %w", err)
 	}
 
 	if !k.NoModules {
-		if err := ctx.Run(append(append([]string{"make"}, args...), "modules")...); err != nil {
+		if err := ctx.Run("make-modules", append(append([]string{"make"}, args...), "modules")...); err != nil {
 			return fmt.Errorf("linux: build modules: %w", err)
 		}
 		install := append(append([]string{"make"}, args...),
 			"INSTALL_MOD_PATH="+ctx.Output(),
 			"modules_install",
 		)
-		if err := ctx.Run(install...); err != nil {
+		if err := ctx.Run("make-install", install...); err != nil {
 			return fmt.Errorf("linux: install modules: %w", err)
 		}
 		// modules_install links <release>/build and <release>/source back to the
@@ -126,23 +127,23 @@ func (k *KernelPkg) Evaluate(ctx build.BuildContext) error {
 		script := "rm -f " +
 			filepath.Join(ctx.Output(), "lib", "modules") + "/*/build " +
 			filepath.Join(ctx.Output(), "lib", "modules") + "/*/source"
-		if err := ctx.Run("bash", "-c", script); err != nil {
+		if err := ctx.Run("clean-module-links", "bash", "-c", script); err != nil {
 			return fmt.Errorf("linux: clean module links: %w", err)
 		}
 	}
 
 	boot := filepath.Join(ctx.Output(), "boot")
-	if err := ctx.Run("mkdir", "-p", boot); err != nil {
+	if err := ctx.Run("mkdir", "mkdir", "-p", boot); err != nil {
 		return err
 	}
-	if err := ctx.Run("cp",
+	if err := ctx.Run("install-image", "cp",
 		filepath.Join(obj, k.imagePath()),
 		filepath.Join(boot, filepath.Base(k.imagePath())),
 	); err != nil {
 		return fmt.Errorf("linux: install image: %w", err)
 	}
 	for _, file := range []string{"System.map", ".config"} {
-		if err := ctx.Run("cp",
+		if err := ctx.Run("install-"+strings.TrimPrefix(file, "."), "cp",
 			filepath.Join(obj, file),
 			filepath.Join(boot, strings.TrimPrefix(file, ".")),
 		); err != nil {

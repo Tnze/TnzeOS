@@ -22,15 +22,18 @@ type BcPkg struct {
 	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
 }
 
-// Descriptor implements [build.Pkg].
-func (p *BcPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor("bc", p.Source.Version, build.CategoryDefault, p)
-	autoconf.Config(desc.ExtraConfig, configureArgs, makeArgs)
-	return desc
-}
+// Name implements [build.Pkg].
+func (p *BcPkg) Name() string { return "bc" }
+
+// Version implements [build.Pkg].
+func (p *BcPkg) Version() string { return p.Source.Version() }
+
+// Category implements [build.Pkg].
+func (p *BcPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (p *BcPkg) Evaluate(ctx build.BuildContext) error {
+	ctx.InstallBuild(p.Base)
 	return autoconf.Build(ctx, p.Source, configureArgs, makeArgs)
 }
 

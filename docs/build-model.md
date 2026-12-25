@@ -141,7 +141,7 @@ type BuildContext interface {
 	Output() string
 	WorkDir() string
 	JobServer() string
-	Run(command ...string) error
+	Run(desc string, command ...string) error
 	SetRootWritable() error
 }
 ```
@@ -197,6 +197,9 @@ type BuildContext interface {
 
 Executor 把宿主机 JobServer FIFO `--bind` 到 `/tmp/jobserver`（位于 `--tmpfs /tmp` 之后），
 使输出命令和哈希中不出现随机路径。
+
+`Run(desc, command...)` 的 `desc` 是当前操作的简要说明（如 `configure`、`make`、
+`make-install`），作为日志文件命名的 hint，不参与构建内容哈希。
 
 ## Executor 内部：Plan 与录制
 

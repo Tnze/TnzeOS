@@ -8,12 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"iter"
 	"log/slog"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/Tnze/TnzeOS/build"
@@ -31,6 +32,124 @@ type BubbleWrapExecutor struct {
 	cacheLock     sync.Mutex
 	rootCache     map[[32]byte]<-chan struct{}
 	rootCacheLock sync.Mutex
+
+	resolverLock sync.Mutex
+	resolver     *resolver
+}
+
+type resolvedPlan struct {
+	pkg        build.Pkg
+	steps      []step
+	deps       []resolvedDep
+	planHash   [32]byte
+	fullDigest [32]byte
+	outputPath string // relative to targetDir, slash-separated
+	fullName   string
+	category   build.PkgCategory
+}
+
+type resolvedDep struct {
+	role depRole
+	dep  *resolvedPlan
+}
+
+type resolver struct {
+	targetDir string
+	resolved  map[build.Pkg]*resolvedPlan
+	resolving map[build.Pkg]bool
+}
+
+func newResolver(targetDir string) *resolver {
+	return &resolver{
+		targetDir: targetDir,
+		resolved:  make(map[build.Pkg]*resolvedPlan),
+		resolving: make(map[build.Pkg]bool),
+	}
+}
+
+func (r *resolver) resolve(pkg build.Pkg) (*resolvedPlan, error) {
+	pkg = normalizePkg(pkg)
+	if pkg == nil {
+		return nil, errors.New("nil package")
+	}
+	if rp, ok := r.resolved[pkg]; ok {
+		return rp, nil
+	}
+	if r.resolving[pkg] {
+		return nil, fmt.Errorf("dependency cycle at package %s-%s", pkg.Name(), pkg.Version())
+	}
+	r.resolving[pkg] = true
+	defer delete(r.resolving, pkg)
+
+	pc := newPlanContext(r.targetDir)
+	if err := pkg.Evaluate(pc); err != nil {
+		return nil, fmt.Errorf("evaluate %s-%s: %w", pkg.Name(), pkg.Version(), err)
+	}
+	raw, err := pc.finish()
+	if err != nil {
+		return nil, fmt.Errorf("evaluate %s-%s: %w", pkg.Name(), pkg.Version(), err)
+	}
+
+	resolvedDeps := make([]resolvedDep, 0, len(raw.deps))
+	depMap := make(map[build.Pkg]*resolvedPlan, len(raw.deps))
+	for _, d := range raw.deps {
+		depPkg := normalizePkg(d.pkg)
+		if depPkg == nil {
+			return nil, fmt.Errorf("package %s-%s: nil dependency", pkg.Name(), pkg.Version())
+		}
+		depRP, err := r.resolve(depPkg)
+		if err != nil {
+			return nil, err
+		}
+		resolvedDeps = append(resolvedDeps, resolvedDep{role: d.role, dep: depRP})
+		depMap[depPkg] = depRP
+	}
+
+	if err := raw.resolvePkgSources(func(dep build.Pkg) (string, [32]byte, bool) {
+		rp, ok := depMap[dep]
+		if !ok {
+			return "", [32]byte{}, false
+		}
+		return rp.outputPath, rp.fullDigest, true
+	}); err != nil {
+		return nil, err
+	}
+
+	planHash := hashPlan(pkg.Name(), pkg.Version(), pkg.Category(), raw.steps)
+	fullDigest := hashIdentity(planHash, resolvedDeps)
+
+	category := pkg.Category()
+	var fullName string
+	if category == build.CategoryPrebuilt {
+		fullName = pkg.Name() + "-" + pkg.Version()
+	} else {
+		fullName = fmt.Sprintf("%s-%s-%s", pkg.Name(), pkg.Version(), hex.EncodeToString(fullDigest[:]))
+	}
+
+	rp := &resolvedPlan{
+		pkg:        pkg,
+		steps:      raw.steps,
+		deps:       resolvedDeps,
+		planHash:   planHash,
+		fullDigest: fullDigest,
+		outputPath: path.Join(category.Name(), fullName),
+		fullName:   fullName,
+		category:   category,
+	}
+	r.resolved[pkg] = rp
+	return rp, nil
+}
+
+func hashIdentity(planHash [32]byte, deps []resolvedDep) [32]byte {
+	h := sha3.New256()
+	writeUint32(h, identityVersion)
+	h.Write(planHash[:])
+	writeLen(h, uint64(len(deps)))
+	for _, d := range deps {
+		writeByte(h, byte(d.role))
+		h.Write(d.dep.fullDigest[:])
+	}
+	return sum32(h)
 }
 
 func NewBubbleWrapExecutor(jobServer *JobServer, target string) *BubbleWrapExecutor {
@@ -43,10 +162,34 @@ func NewBubbleWrapExecutor(jobServer *JobServer, target string) *BubbleWrapExecu
 	}
 }
 
+func (b *BubbleWrapExecutor) getResolver() *resolver {
+	b.resolverLock.Lock()
+	defer b.resolverLock.Unlock()
+	if b.resolver == nil {
+		b.resolver = newResolver(b.targetDir)
+	}
+	return b.resolver
+}
+
+// OutputPath returns the host output directory of pkg.
+func (b *BubbleWrapExecutor) OutputPath(pkg build.Pkg) (string, error) {
+	rp, err := b.getResolver().resolve(pkg)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(b.targetDir, filepath.FromSlash(rp.outputPath)), nil
+}
+
 func (b *BubbleWrapExecutor) Build(ctx context.Context, target build.Pkg) error {
+	r := b.getResolver()
+	target = normalizePkg(target)
+	if _, err := r.resolve(target); err != nil {
+		return err
+	}
+
 	var wg sync.WaitGroup
 	ctx, onerror := context.WithCancelCause(ctx)
-	ch := b.build(ctx, &wg, onerror, target)
+	ch := b.build(ctx, &wg, onerror, r, target)
 	select {
 	case <-ctx.Done():
 	case <-ch:
@@ -55,12 +198,16 @@ func (b *BubbleWrapExecutor) Build(ctx context.Context, target build.Pkg) error 
 	return context.Cause(ctx)
 }
 
-func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, onerror func(error), target build.Pkg) <-chan struct{} {
-	desc := target.Descriptor()
-
-	h := sha3.New256()
-	desc.Hash(h)
-	hash := [32]byte(h.Sum(nil))
+func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, onerror func(error), r *resolver, target build.Pkg) <-chan struct{} {
+	target = normalizePkg(target)
+	rp, err := r.resolve(target)
+	if err != nil {
+		ch := make(chan struct{})
+		close(ch)
+		onerror(err)
+		return ch
+	}
+	hash := rp.fullDigest
 
 	b.cacheLock.Lock()
 	if ch, ok := b.cache[hash]; ok {
@@ -71,24 +218,28 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 	b.cache[hash] = ch
 	b.cacheLock.Unlock()
 
-	if len(desc.Name) == 0 {
-		close(ch)
-		onerror(fmt.Errorf("package name must not empty: %T", target))
-		return ch
+	deleteCache := func() {
+		b.cacheLock.Lock()
+		delete(b.cache, hash)
+		b.cacheLock.Unlock()
 	}
 
-	fullName := build.FullNameDesc(desc)
-
-	fullOutputDir := filepath.Join(b.targetDir, desc.Category.Name(), fullName)
+	fullOutputDir := filepath.Join(b.targetDir, filepath.FromSlash(rp.outputPath))
 	if _, err := os.Stat(fullOutputDir); err == nil {
-		b.logger.Debug("Skip building package", "name", fullName)
+		b.logger.Debug("Skip building package", "name", rp.fullName)
 		close(ch)
 		return ch
 	}
+	if rp.category == build.CategoryPrebuilt {
+		deleteCache()
+		close(ch)
+		onerror(fmt.Errorf("prebuilt package not prebuilt: %s", rp.outputPath))
+		return ch
+	}
 
-	deps := make([]<-chan struct{}, 0, 1+len(desc.BuildDeps)+len(desc.RuntimeDeps)+len(desc.SysrootDeps)+len(desc.InputDeps))
-	for dep := range desc.Dependencies() {
-		ch := b.build(ctx, wg, onerror, dep)
+	deps := make([]<-chan struct{}, 0, len(rp.deps))
+	for _, d := range rp.deps {
+		ch := b.build(ctx, wg, onerror, r, d.dep.pkg)
 		deps = append(deps, ch)
 	}
 
@@ -97,11 +248,7 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 		defer close(ch)
 		defer func() {
 			if !built {
-				// Never keep a failed build in the cache: the closed channel
-				// alone would make a later request treat it as "already built".
-				b.cacheLock.Lock()
-				delete(b.cache, hash)
-				b.cacheLock.Unlock()
+				deleteCache()
 			}
 		}()
 
@@ -136,17 +283,12 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			return
 		}
 
-		var hostPkgs, targetPkgs []string
-		for pkgPath := range b.allPkgFullName(walkHostDeps, desc) {
-			hostPkgs = append(hostPkgs, pkgPath)
-		}
-		for pkgPath := range b.allPkgFullName(walkSysrootDeps, desc) {
-			targetPkgs = append(targetPkgs, pkgPath)
-		}
+		hostPkgs := collectDepPaths(rp, depBuild)
+		targetPkgs := collectDepPaths(rp, depSysroot)
 
-		tmpDir := filepath.Join("tmp", fullName)
-		workingDir := filepath.Join("build", fullName)
-		loggingDir := filepath.Join("log", fullName)
+		tmpDir := filepath.Join("tmp", rp.fullName)
+		workingDir := filepath.Join("build", rp.fullName)
+		loggingDir := filepath.Join("log", rp.fullName)
 
 		// Prepare tmp output dir at ${TARGET}/tmp/${name}
 		tmpDirHost := filepath.Join(b.targetDir, tmpDir)
@@ -197,33 +339,12 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			onerror(err)
 			return
 		}
-		b.logger.Info("Start building package", "name", fullName, "buildroot", buildrootDir, "sysroot", sysrootDir)
+		b.logger.Info("Start building package", "name", rp.fullName, "buildroot", buildrootDir, "sysroot", sysrootDir)
 
-		bctx := bubbleWrapContext{
-			executor: b,
-			Context:  ctx,
-			logger:   b.logger.With("name", desc.Name, "version", desc.Version),
-
-			buildrootHost:  buildrootDir,
-			sysrootHost:    sysrootDir,
-			tmpDirHost:     tmpDir,
-			workingDirHost: workingDir,
-			loggingDirHost: loggingDir,
-
-			name:    fullName,
-			output:  "/output",
-			workdir: "/build",
-			sysroot: "/sysroot",
-
-			envs:   ds.NewBTreeMap[string, string](),
-			inputs: ds.NewBTreeMap[string, inputMount](),
-		}
-
-		bctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
-
-		if err := target.Evaluate(&bctx); err != nil {
-			if !errors.Is(err, context.Canceled) && ctx.Err() == nil {
-				bctx.logger.Error("Failed to build package", "err", err)
+		execCtx := newPlanExecutor(ctx, b, rp, buildrootDir, sysrootDir, tmpDir, workingDir, loggingDir, rp.fullName)
+		if err := execCtx.runPlan(); err != nil {
+			if ctx.Err() == nil {
+				execCtx.logger.Error("Failed to build package", "err", err)
 			}
 			onerror(err)
 			return
@@ -244,81 +365,29 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 		}
 
 		built = true
-		b.logger.Info("Build succeed", "name", fullName)
+		b.logger.Info("Build succeed", "name", rp.fullName)
 	})
 	return ch
 }
 
-func walkHostDeps(desc *build.PkgDesc, yield func(*build.PkgDesc) bool) bool {
-	for _, pkg := range desc.BuildDeps {
-		desc := pkg.Descriptor()
-		if !walkRuntimeDeps(desc, yield) {
-			return false
-		}
-		if !yield(desc) {
-			return false
-		}
-	}
-	return true
-}
-
-func walkRuntimeDeps(desc *build.PkgDesc, yield func(*build.PkgDesc) bool) bool {
-	for _, pkg := range desc.RuntimeDeps {
-		desc := pkg.Descriptor()
-		if !walkRuntimeDeps(desc, yield) {
-			return false
-		}
-		if !yield(desc) {
-			return false
-		}
-	}
-	return true
-}
-
-func walkSysrootDeps(desc *build.PkgDesc, yield func(*build.PkgDesc) bool) bool {
-	for _, pkg := range desc.SysrootDeps {
-		dep := pkg.Descriptor()
-		if !walkSysrootDeps(dep, yield) {
-			return false
-		}
-		if !yield(dep) {
-			return false
-		}
-	}
-	// Runtime deps are mounted in the sysroot as well, together with their own
-	// sysroot dependencies (e.g. the kernel headers of a libc).
-	for _, pkg := range desc.RuntimeDeps {
-		dep := pkg.Descriptor()
-		if !walkSysrootDeps(dep, yield) {
-			return false
-		}
-		if !yield(dep) {
-			return false
-		}
-	}
-	return true
-}
-
-func (b *BubbleWrapExecutor) allPkgFullName(
-	walker func(
-		desc *build.PkgDesc,
-		yield func(*build.PkgDesc) bool,
-	) bool,
-	desc *build.PkgDesc,
-) iter.Seq[string] {
-	done := make(map[string]struct{})
-	return func(yield func(string) bool) {
-		walker(desc, func(d *build.PkgDesc) bool {
-			fullName := build.FullNameDesc(d)
-			if _, ok := done[fullName]; !ok {
-				done[fullName] = struct{}{}
-				if !yield(filepath.Join(d.Category.Name(), fullName)) {
-					return false
-				}
+func collectDepPaths(root *resolvedPlan, role depRole) []string {
+	seen := make(map[string]struct{})
+	var out []string
+	var walk func(*resolvedPlan)
+	walk = func(p *resolvedPlan) {
+		for _, d := range p.deps {
+			if d.role != role {
+				continue
 			}
-			return true
-		})
+			walk(d.dep)
+			if _, ok := seen[d.dep.outputPath]; !ok {
+				seen[d.dep.outputPath] = struct{}{}
+				out = append(out, d.dep.outputPath)
+			}
+		}
 	}
+	walk(root)
+	return out
 }
 
 func (b *BubbleWrapExecutor) mergeRoot(ctx context.Context, paths []string, runLdconfig bool) (string, error) {
@@ -366,7 +435,7 @@ func (b *BubbleWrapExecutor) mergeRoot(ctx context.Context, paths []string, runL
 		mergeArgs := make([]string, 0, 1+len(paths)+1)
 		mergeArgs = append(mergeArgs, "-al")
 		for _, pkgPath := range paths {
-			path := filepath.Join(b.targetDir, pkgPath)
+			path := filepath.Join(b.targetDir, filepath.FromSlash(pkgPath))
 			mergeArgs = append(mergeArgs, path+string(filepath.Separator)+".") // the Join cleans the path, but we need keep the "/."
 		}
 		mergeArgs = append(mergeArgs, tmp)
@@ -412,26 +481,33 @@ func (b *BubbleWrapExecutor) mergeRoot(ctx context.Context, paths []string, runL
 	return dstTarget, nil
 }
 
-var ErrUnsupportedInputPath = errors.New("UnsupportedInputPath")
+type mountKind uint8
+
+const (
+	mountReadOnly mountKind = iota + 1
+	mountWritableFile
+	mountOverlay
+)
 
 type inputMount struct {
-	src      string
-	writable bool
-	index    int
+	kind     mountKind
+	hostPath string // relative to targetDir
+	upper    string // relative to targetDir, mountOverlay only
+	work     string // relative to targetDir, mountOverlay only
 }
 
-type bubbleWrapContext struct {
+// planExecutor interprets a resolved plan inside the bwrap sandbox.
+type planExecutor struct {
+	ctx      context.Context
 	executor *BubbleWrapExecutor
-	context.Context
-	logger *slog.Logger
+	logger   *slog.Logger
+	plan     *resolvedPlan
 
 	buildrootHost  string
 	sysrootHost    string
 	tmpDirHost     string // contains output
 	workingDirHost string
 	loggingDirHost string
-
-	inputCount int
 
 	name    string
 	output  string
@@ -441,90 +517,176 @@ type bubbleWrapContext struct {
 	envs     *ds.BTreeMap[string, string]
 	inputs   *ds.BTreeMap[string, inputMount]
 	symlinks [][2]string
-	cmdCount int
 
-	// rootWritable and rootUpperHost/rootWorkHost are set by SetRootWritable.
+	inputCount   int
+	cmdCount     int
 	rootWritable bool
 }
 
-// SetEnv implements [build.BuildContext].
-func (b *bubbleWrapContext) SetEnv(name string, value string) {
-	b.envs.Put(name, value)
+func newPlanExecutor(ctx context.Context, b *BubbleWrapExecutor, rp *resolvedPlan, buildrootHost, sysrootHost, tmpDirHost, workingDirHost, loggingDirHost, name string) *planExecutor {
+	return &planExecutor{
+		ctx:      ctx,
+		executor: b,
+		logger:   b.logger.With("name", rp.pkg.Name(), "version", rp.pkg.Version()),
+		plan:     rp,
+
+		buildrootHost:  buildrootHost,
+		sysrootHost:    sysrootHost,
+		tmpDirHost:     tmpDirHost,
+		workingDirHost: workingDirHost,
+		loggingDirHost: loggingDirHost,
+
+		name:    name,
+		output:  containerOutput,
+		workdir: containerWorkDir,
+		sysroot: containerSysroot,
+
+		envs:   ds.NewBTreeMap[string, string](),
+		inputs: ds.NewBTreeMap[string, inputMount](),
+	}
 }
 
-// SetRootWritable implements [build.BuildContext].
-func (b *bubbleWrapContext) SetRootWritable() error {
-	b.rootWritable = true
+func (e *planExecutor) runPlan() error {
+	for _, st := range e.plan.steps {
+		switch s := st.(type) {
+		case setEnvStep:
+			e.envs.Put(s.name, s.value)
+		case symlinkStep:
+			e.symlinks = append(e.symlinks, [2]string{s.target, s.link})
+		case setRootWritableStep:
+			e.rootWritable = true
+		case inputStep:
+			if err := e.applyInput(s); err != nil {
+				return err
+			}
+		case runStep:
+			if err := e.execRun(s); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("unsupported plan step %T", st)
+		}
+	}
 	return nil
 }
 
-// Symlink implements [build.BuildContext].
-func (b *bubbleWrapContext) Symlink(target, linkName string) {
-	b.symlinks = append(b.symlinks, [2]string{target, linkName})
-}
-
-// Input implements [build.BuildContext].
-func (b *bubbleWrapContext) Input(path, target string) (string, error) {
-	return b.input(path, target, false)
-}
-
-// WritableInput implements [build.BuildContext].
-func (b *bubbleWrapContext) WritableInput(path, target string) (string, error) {
-	return b.input(path, target, true)
-}
-
-func (b *bubbleWrapContext) input(path, target string, writable bool) (string, error) {
-	base := filepath.Base(target)
-	if base == "/" || base == "." {
-		b.logger.Error("Unsupported input path", "path", path, "target", target, "base", base)
-		return "", ErrUnsupportedInputPath
+func (e *planExecutor) applyInput(in inputStep) error {
+	hostRel, isDir, err := e.materializeSource(in.source)
+	if err != nil {
+		return err
+	}
+	if !in.writable {
+		e.inputs.Put(in.target, inputMount{kind: mountReadOnly, hostPath: hostRel})
+		return nil
 	}
 
-	// Absolute targets keep their path, relative ones are mounted below the
-	// working directory. Deduplication appends ".1", ".2", ... to the last
-	// element, so the directory structure stays intact.
-	dst := target
-	if !filepath.IsAbs(dst) {
-		dst = filepath.Join(b.workdir, dst)
-	}
-	for i := 1; ; i++ {
-		if _, ok := b.inputs.Get(dst); !ok {
-			break
+	e.inputCount++
+	idx := strconv.Itoa(e.inputCount)
+	if isDir {
+		upper := filepath.Join(e.workingDirHost, "input-upper-"+idx)
+		work := filepath.Join(e.workingDirHost, "input-work-"+idx)
+		if err := os.MkdirAll(filepath.Join(e.executor.targetDir, upper), 0755); err != nil {
+			return fmt.Errorf("failed to create input upper dir %q: %w", upper, err)
 		}
-		dst = filepath.Join(filepath.Dir(dst), base+"."+strconv.Itoa(i))
+		if err := os.MkdirAll(filepath.Join(e.executor.targetDir, work), 0755); err != nil {
+			return fmt.Errorf("failed to create input work dir %q: %w", work, err)
+		}
+		e.inputs.Put(in.target, inputMount{kind: mountOverlay, hostPath: hostRel, upper: upper, work: work})
+		return nil
 	}
 
-	if writable {
-		b.inputCount++
+	privateRel := filepath.Join(e.workingDirHost, "input-file-"+idx)
+	src := filepath.Join(e.executor.targetDir, hostRel)
+	dst := filepath.Join(e.executor.targetDir, privateRel)
+	if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+		return fmt.Errorf("failed to create input dir: %w", err)
 	}
-	b.inputs.Put(dst, inputMount{src: path, writable: writable, index: b.inputCount})
-	return dst, nil
-}
-
-// Output implements [build.BuildContext].
-func (b *bubbleWrapContext) Output() string {
-	return b.output
-}
-
-// WorkDir implements [build.BuildContext].
-func (b *bubbleWrapContext) WorkDir() string {
-	return b.workdir
-}
-
-// JobServer implements [build.BuildContext].
-func (b *bubbleWrapContext) JobServer() string {
-	if b.executor.j == nil {
-		return ""
+	if err := copyFile(src, dst); err != nil {
+		return err
 	}
-	return b.executor.j.path
+	e.inputs.Put(in.target, inputMount{kind: mountWritableFile, hostPath: privateRel})
+	return nil
 }
 
-// Run implements [build.BuildContext].
-func (b *bubbleWrapContext) Run(command ...string) error {
+func (e *planExecutor) materializeSource(src inputSource) (hostRel string, isDir bool, err error) {
+	switch s := src.(type) {
+	case pkgOutputSource:
+		return filepath.FromSlash(s.path), true, nil
+	case hostFileSource:
+		return filepath.FromSlash(s.path), false, nil
+	case blobSource:
+		stage := filepath.Join(e.tmpDirHost, "inputs", hex.EncodeToString(s.digest[:]))
+		abs := filepath.Join(e.executor.targetDir, stage)
+		if err := os.MkdirAll(filepath.Dir(abs), 0755); err != nil {
+			return "", false, fmt.Errorf("failed to create input dir: %w", err)
+		}
+		if err := os.WriteFile(abs, s.data, 0644); err != nil {
+			return "", false, fmt.Errorf("failed to write inline input: %w", err)
+		}
+		return stage, false, nil
+	case fsTreeSource:
+		stage := filepath.Join(e.tmpDirHost, "inputs", "fs-"+hex.EncodeToString(s.digest[:]))
+		abs := filepath.Join(e.executor.targetDir, stage)
+		if err := materializeFS(abs, s.entries); err != nil {
+			return "", false, err
+		}
+		return stage, true, nil
+	default:
+		return "", false, fmt.Errorf("unsupported input source %T", src)
+	}
+}
+
+func materializeFS(absRoot string, entries []fsEntry) error {
+	if _, err := os.Stat(absRoot); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(absRoot, 0755); err != nil {
+		return fmt.Errorf("failed to create input fs dir: %w", err)
+	}
+	for _, ent := range entries {
+		dst := filepath.Join(absRoot, filepath.FromSlash(ent.path))
+		if ent.dir {
+			if err := os.MkdirAll(dst, 0755); err != nil {
+				return fmt.Errorf("failed to create input fs dir %q: %w", ent.path, err)
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+			return fmt.Errorf("failed to create input fs parent for %q: %w", ent.path, err)
+		}
+		mode := ent.mode.Perm()
+		if mode == 0 {
+			mode = 0644
+		}
+		if err := os.WriteFile(dst, ent.data, mode); err != nil {
+			return fmt.Errorf("failed to write input fs file %q: %w", ent.path, err)
+		}
+	}
+	return nil
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return fmt.Errorf("open input file %q: %w", src, err)
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return fmt.Errorf("create writable input %q: %w", dst, err)
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return fmt.Errorf("copy input file: %w", err)
+	}
+	if err := out.Close(); err != nil {
+		return fmt.Errorf("close writable input: %w", err)
+	}
+	return nil
+}
+
+func (e *planExecutor) execRun(s runStep) error {
 	var args []string
-	if len(command) == 0 {
-		return errors.New("invalid command")
-	}
 
 	// The merged build dependencies are only ever used as an overlay lower
 	// layer: they are hard-linked copies that must not be modified, so the
@@ -532,12 +694,12 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 	// layer. The overlay is mounted read-write so the child mounts below can
 	// create their mount points; unless the package asked for a writable root,
 	// it is remounted read-only afterwards.
-	if b.buildrootHost != "" {
-		args = append(args, "--overlay-src", b.buildrootHost)
+	if e.buildrootHost != "" {
+		args = append(args, "--overlay-src", e.buildrootHost)
 		args = append(args,
 			"--overlay",
-			filepath.Join(b.workingDirHost, "overlay-upper"),
-			filepath.Join(b.workingDirHost, "overlay-work"),
+			filepath.Join(e.workingDirHost, "overlay-upper"),
+			filepath.Join(e.workingDirHost, "overlay-work"),
 			"/",
 		)
 	}
@@ -550,44 +712,37 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 
 	// Expose the JobServer fifo to the container. This must come after the
 	// /tmp tmpfs is mounted, otherwise the fifo would be hidden by it.
-	if j := b.executor.j; j != nil {
-		args = append(args, "--bind", j.path, j.path)
+	if j := e.executor.j; j != nil {
+		args = append(args, "--bind", j.path, containerJobServer)
 	}
 
-	for _, symlink := range b.symlinks {
+	for _, symlink := range e.symlinks {
 		args = append(args, "--symlink", symlink[0], symlink[1])
 	}
 
 	// mount /sysroot
-	args = append(args, "--ro-bind", b.sysrootHost, b.sysroot)
+	args = append(args, "--ro-bind", e.sysrootHost, e.sysroot)
 
-	args = append(args, "--bind", filepath.Join(b.tmpDirHost, "output"), b.output)
-	args = append(args, "--bind", b.workingDirHost, b.workdir)
+	args = append(args, "--bind", filepath.Join(e.tmpDirHost, "output"), e.output)
+	args = append(args, "--bind", e.workingDirHost, e.workdir)
 
-	// Expose files registered through [BuildContext.Input] inside the workdir.
-	// This must come after /build is bound so the nested mounts apply.
-	// Absolute targets are mounted as-is, relative ones are already resolved
-	// against the workdir by Input.
-	for dst, in := range b.inputs.AscendAll() {
-		if !in.writable {
-			args = append(args, "--ro-bind", in.src, dst)
-			continue
+	for dst, in := range e.inputs.AscendAll() {
+		switch in.kind {
+		case mountReadOnly:
+			args = append(args, "--ro-bind", in.hostPath, dst)
+		case mountWritableFile:
+			args = append(args, "--bind", in.hostPath, dst)
+		case mountOverlay:
+			args = append(args, "--overlay-src", in.hostPath)
+			args = append(args, "--overlay", in.upper, in.work, dst)
+		default:
+			return fmt.Errorf("unknown input mount kind %d", in.kind)
 		}
-		upper := filepath.Join(b.workingDirHost, "input-upper-"+strconv.Itoa(in.index))
-		work := filepath.Join(b.workingDirHost, "input-work-"+strconv.Itoa(in.index))
-		if err := os.MkdirAll(filepath.Join(b.executor.targetDir, upper), 0755); err != nil {
-			return fmt.Errorf("failed to create input upper dir %q: %w", upper, err)
-		}
-		if err := os.MkdirAll(filepath.Join(b.executor.targetDir, work), 0755); err != nil {
-			return fmt.Errorf("failed to create input work dir %q: %w", work, err)
-		}
-		args = append(args, "--overlay-src", in.src)
-		args = append(args, "--overlay", upper, work, dst)
 	}
 
 	// Remount the root read-only once all child mounts are in place; unless
 	// the package asked for a writable root.
-	if b.buildrootHost != "" && !b.rootWritable {
+	if e.buildrootHost != "" && !e.rootWritable {
 		args = append(args, "--remount-ro", "/")
 	}
 
@@ -598,22 +753,22 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 		"--new-session",
 		"--cap-drop", "ALL",
 		"--hostname", "build-host",
-		"--chdir", b.workdir,
+		"--chdir", e.workdir,
 	)
 
-	for name, value := range b.envs.AscendAll() {
+	for name, value := range e.envs.AscendAll() {
 		args = append(args, "--setenv", name, value)
 	}
 
 	args = append(args, "--")
-	args = append(args, command...)
+	args = append(args, s.argv...)
 
 	// Create logging file
-	b.cmdCount++
+	e.cmdCount++
 	logFilePath := filepath.Join(
-		b.executor.targetDir,
-		b.loggingDirHost,
-		fmt.Sprintf("%02d-%s.log", b.cmdCount, filepath.Base(command[0])),
+		e.executor.targetDir,
+		e.loggingDirHost,
+		fmt.Sprintf("%02d-%s.log", e.cmdCount, logFileHint(s.desc, s.argv)),
 	)
 	f, err := os.Create(logFilePath)
 	if err != nil {
@@ -621,7 +776,7 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 	}
 	defer f.Close()
 
-	if _, err := fmt.Fprintln(f, command); err != nil {
+	if _, err := fmt.Fprintln(f, s.argv); err != nil {
 		return fmt.Errorf("failed to write command line to log file: %w", err)
 	}
 
@@ -630,22 +785,51 @@ func (b *bubbleWrapContext) Run(command ...string) error {
 		remaining: 1 * 1024 * 1024 * 1024, // 1 GiB
 	}
 
-	cmd := exec.CommandContext(b.Context, "bwrap", args...)
-	cmd.Dir = b.executor.targetDir
+	cmd := exec.CommandContext(e.ctx, "bwrap", args...)
+	cmd.Dir = e.executor.targetDir
 	cmd.Stdout = &logWriter
 	cmd.Stderr = &logWriter
-	b.logger.Debug("Prepared bwrap command-line", "command", cmd)
+	e.logger.Debug("Prepared bwrap command-line", "command", cmd)
 
-	b.logger.Info("Run command", "command", command)
+	e.logger.Info("Run command", "description", s.desc, "command", s.argv)
 	if err := cmd.Run(); err != nil {
-		b.logger.Error("Failed to execute command", "err", err, "log", logFilePath)
-		return fmt.Errorf("failed to execute command %v: %w", command, err)
+		e.logger.Error("Failed to execute command", "err", err, "log", logFilePath)
+		return fmt.Errorf("failed to execute command %v: %w", s.argv, err)
 	}
 
 	return nil
 }
 
-var _ build.BuildContext = (*bubbleWrapContext)(nil)
+func logFileHint(desc string, argv []string) string {
+	hint := sanitizeLogHint(desc)
+	if hint == "" && len(argv) > 0 {
+		hint = sanitizeLogHint(filepath.Base(argv[0]))
+	}
+	if hint == "" {
+		hint = "run"
+	}
+	if len(hint) > 64 {
+		hint = hint[:64]
+	}
+	return hint
+}
+
+func sanitizeLogHint(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('-')
+		}
+	}
+	return strings.Trim(b.String(), "-.")
+}
 
 // cleanupDir make sure a directory is created and empty.
 func cleanupDir(path string) error {

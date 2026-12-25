@@ -16,15 +16,18 @@ type FlexPkg struct {
 	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
 }
 
-// Descriptor implements [build.Pkg].
-func (p *FlexPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor("flex", p.Source.Version, build.CategoryDefault, p)
-	autoconf.Config(desc.ExtraConfig, configureArgs, nil)
-	return desc
-}
+// Name implements [build.Pkg].
+func (p *FlexPkg) Name() string { return "flex" }
+
+// Version implements [build.Pkg].
+func (p *FlexPkg) Version() string { return p.Source.Version() }
+
+// Category implements [build.Pkg].
+func (p *FlexPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (p *FlexPkg) Evaluate(ctx build.BuildContext) error {
+	ctx.InstallBuild(p.Base)
 	return autoconf.Build(ctx, p.Source, configureArgs, nil)
 }
 

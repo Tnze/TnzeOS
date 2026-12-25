@@ -9,27 +9,34 @@ type ErrNotBuilt struct {
 }
 
 func (e ErrNotBuilt) Error() string {
-	return "Prebuilt package not prebuilt: " + build.OutputPath(e.Pkg)
+	return "prebuilt package not prebuilt: " + e.Pkg.PkgName + "-" + e.Pkg.PkgVersion
 }
 
 type PrebuiltPkg struct {
-	Name, Version string
-	RuntimeDeps   []build.Pkg
+	PkgName, PkgVersion string
+	RuntimeDeps         []build.Pkg
 }
 
-// Descriptor implements [build.Pkg].
-func (p *PrebuiltPkg) Descriptor() *build.PkgDesc {
-	return &build.PkgDesc{
-		Name:        p.Name,
-		Version:     p.Version,
-		Category:    build.CategoryPrebuilt,
-		RuntimeDeps: p.RuntimeDeps,
-	}
-}
+// Name implements [build.Pkg].
+func (p *PrebuiltPkg) Name() string { return p.PkgName }
+
+// Version implements [build.Pkg].
+func (p *PrebuiltPkg) Version() string { return p.PkgVersion }
+
+// Category implements [build.Pkg].
+func (p *PrebuiltPkg) Category() build.PkgCategory { return build.CategoryPrebuilt }
 
 // Evaluate implements [build.Pkg].
+//
+// Prebuilt packages are external outputs: they have no build steps, but their
+// runtime dependencies still form part of the build/sysroot dependency sets of
+// packages that use them.
 func (p *PrebuiltPkg) Evaluate(ctx build.BuildContext) error {
-	return ErrNotBuilt{p}
+	for _, dep := range p.RuntimeDeps {
+		ctx.InstallBuild(dep)
+		ctx.InstallSysroot(dep)
+	}
+	return nil
 }
 
 var _ build.Pkg = (*PrebuiltPkg)(nil)

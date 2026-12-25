@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"path/filepath"
-	"slices"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/bundles/bootstrap"
@@ -22,20 +21,24 @@ type TarballPkg struct {
 	ZSTD build.Pkg `dep-type:"build" dep-name:"zstd"`
 }
 
-// Descriptor implements [build.Pkg].
-func (t *TarballPkg) Descriptor() *build.PkgDesc {
-	desc := &build.PkgDesc{
-		Name:      "bootstrap",
-		Version:   "1.0.0",
-		Category:  build.CategoryDefault,
-		BuildDeps: []build.Pkg{t.Tar, t.GZip, t.XZ, t.ZSTD, t.Bash},
-		InputDeps: slices.Collect(t.bundle.AllPkgs()),
-	}
-	return desc
-}
+// Name implements [build.Pkg].
+func (t *TarballPkg) Name() string { return "bootstrap" }
+
+// Version implements [build.Pkg].
+func (t *TarballPkg) Version() string { return "1.0.0" }
+
+// Category implements [build.Pkg].
+func (t *TarballPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (t *TarballPkg) Evaluate(ctx build.BuildContext) error {
+	ctx.InstallBuild(t.Tar)
+	ctx.InstallBuild(t.Bash)
+	ctx.InstallBuild(t.GZip)
+	ctx.InstallBuild(t.XZ)
+	ctx.InstallBuild(t.LZip)
+	ctx.InstallBuild(t.ZSTD)
+
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 
 	cmd := []string{"tar", "-caf", filepath.Join(ctx.Output(), t.filename)}
@@ -45,16 +48,15 @@ func (t *TarballPkg) Evaluate(ctx build.BuildContext) error {
 		// Mount each package under a hash-free <name>-<version> so the
 		// archive members match the prebuilts directory naming; the bundle
 		// must not contain two packages that would collide there.
-		desc := pkg.Descriptor()
-		name := desc.Name + "-" + desc.Version
+		name := pkg.Name() + "-" + pkg.Version()
 		if _, ok := pkgSet[name]; ok {
-			return fmt.Errorf("duplicate packages in bootstrap bundle: %s", desc.Name)
+			return fmt.Errorf("duplicate packages in bootstrap bundle: %s", pkg.Name())
 		}
 		pkgSet[name] = struct{}{}
 
-		path, err := ctx.Input(build.OutputPath(pkg), name)
+		path, err := ctx.InputPkg(pkg, name)
 		if err != nil {
-			return fmt.Errorf("cannot input package %s: %w", desc.Name, err)
+			return fmt.Errorf("cannot input package %s: %w", pkg.Name(), err)
 		}
 
 		if dir := filepath.Dir(path); lastDir != dir {
@@ -64,5 +66,7 @@ func (t *TarballPkg) Evaluate(ctx build.BuildContext) error {
 		cmd = append(cmd, filepath.Base(path))
 	}
 
-	return ctx.Run(cmd...)
+	return ctx.Run("pack-bundle", cmd...)
 }
+
+var _ build.Pkg = (*TarballPkg)(nil)

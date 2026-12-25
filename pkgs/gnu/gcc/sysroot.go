@@ -13,8 +13,8 @@ import (
 // separately. Members are merged in order, with later members overriding
 // earlier ones, matching the overlay precedence the executor uses.
 type sysrootPkg struct {
-	Name   string
-	Inputs struct {
+	PkgName string
+	Inputs  struct {
 		// When building with --without-headers, allowed to without this dep
 		LibC         build.Pkg `dep-type:"runtime,optional" dep-name:"glibc"`
 		LinuxHeaders build.Pkg `dep-type:"runtime" dep-name:"linux-headers"`
@@ -33,16 +33,31 @@ func (s *sysrootPkg) Packages() []build.Pkg {
 	return pkgs
 }
 
-// Descriptor implements [build.Pkg].
-func (s *sysrootPkg) Descriptor() *build.PkgDesc {
-	desc := build.Descriptor(s.Name, "1", build.CategoryDefault, s)
-	desc.InputDeps = append(desc.InputDeps, s.Packages()...)
-	return desc
+// Name implements [build.Pkg].
+func (s *sysrootPkg) Name() string {
+	if s.PkgName == "" {
+		return "gcc-host-sysroot"
+	}
+	return s.PkgName
 }
+
+// Version implements [build.Pkg].
+func (s *sysrootPkg) Version() string { return "1" }
+
+// Category implements [build.Pkg].
+func (s *sysrootPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (s *sysrootPkg) Evaluate(ctx build.BuildContext) error {
-	inputs := s.Packages()
+	ctx.InstallBuild(s.Bash)
+	ctx.InstallBuild(s.CoreUtils)
+
+	var inputs []build.Pkg
+	for _, pkg := range s.Packages() {
+		if pkg != nil {
+			inputs = append(inputs, pkg)
+		}
+	}
 	if len(inputs) == 0 {
 		return nil
 	}
@@ -54,15 +69,16 @@ func (s *sysrootPkg) Evaluate(ctx build.BuildContext) error {
 	args := make([]string, 0, len(inputs)+1)
 	args = append(args, "-a")
 	for _, pkg := range inputs {
-		src, err := ctx.Input(build.OutputPath(pkg), "sysroot-"+build.FullName(pkg))
+		name := pkg.Name() + "-" + pkg.Version()
+		src, err := ctx.InputPkg(pkg, "sysroot-"+name)
 		if err != nil {
-			return fmt.Errorf("%s: expose %s: %w", s.Name, build.FullName(pkg), err)
+			return fmt.Errorf("%s: expose %s: %w", s.Name(), name, err)
 		}
 		args = append(args, src+"/.")
 	}
 	args = append(args, ctx.Output())
 
-	return ctx.Run(append([]string{"cp"}, args...)...)
+	return ctx.Run("merge-sysroot", append([]string{"cp"}, args...)...)
 }
 
 var _ build.Pkg = (*sysrootPkg)(nil)

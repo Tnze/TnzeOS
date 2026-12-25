@@ -56,14 +56,36 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	return &pkg, nil
 }
 
-// Descriptor implements [build.Pkg].
-func (c *CoreutilsPkg) Descriptor() *build.PkgDesc {
-	return build.Descriptor("coreutils", c.Source.Descriptor().Version, build.CategoryDefault, c)
-}
+// Name implements [build.Pkg].
+func (c *CoreutilsPkg) Name() string { return "coreutils" }
+
+// Version implements [build.Pkg].
+func (c *CoreutilsPkg) Version() string { return c.Source.Version() }
+
+// Category implements [build.Pkg].
+func (c *CoreutilsPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (c *CoreutilsPkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.Input(build.OutputPath(c.Source), "source")
+	ctx.InstallBuild(c.Bash)
+	ctx.InstallBuild(c.BinUtils)
+	ctx.InstallBuild(c.CoreUtils)
+	ctx.InstallBuild(c.DiffUtils)
+	ctx.InstallBuild(c.FindUtils)
+	ctx.InstallBuild(c.UtilLinux)
+	ctx.InstallBuild(c.GAwk)
+	ctx.InstallBuild(c.Grep)
+	ctx.InstallBuild(c.Sed)
+	if c.CC.ToolchainBundle != nil {
+		ctx.InstallBuild(c.CC)
+	}
+	ctx.InstallBuild(c.Make)
+	ctx.InstallSysroot(c.LibC)
+	if c.PlatformTriplets.HostRunnable() {
+		ctx.InstallBuild(c.LibC)
+	}
+
+	src, err := ctx.InputPkg(c.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -84,13 +106,13 @@ func (c *CoreutilsPkg) Evaluate(ctx build.BuildContext) error {
 		"CC=" + c.CC.CC,
 	}
 
-	if err := ctx.Run(args...); err != nil {
+	if err := ctx.Run("configure", args...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make"); err != nil {
+	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
-	return ctx.Run("make", "install", "DESTDIR="+ctx.Output())
+	return ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*CoreutilsPkg)(nil)

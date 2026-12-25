@@ -37,26 +37,35 @@ type S6Pkg struct {
 	// Target is the GNU triplet of the target for cross builds. Empty means a
 	// native build.
 	Target string
-	// Name overrides the package name used in the output path.
-	Name string
+	// PkgName overrides the package name used in the output path.
+	PkgName string
 }
 
-// Descriptor implements [build.Pkg].
-func (p *S6Pkg) Descriptor() *build.PkgDesc {
-	name := p.Name
-	if name == "" {
-		name = "s6"
+// Name implements [build.Pkg].
+func (p *S6Pkg) Name() string {
+	if p.PkgName != "" {
+		return p.PkgName
 	}
-	desc := build.Descriptor(name, p.Source.Version, build.CategoryDefault, p)
-	// Target and Name are struct fields and are hashed automatically; only the
-	// package-level configure flags need to be written by hand.
-	autoconf.Config(desc.ExtraConfig, configureArgs, nil)
-	return desc
+	return "s6"
 }
+
+// Version implements [build.Pkg].
+func (p *S6Pkg) Version() string { return p.Source.Version() }
+
+// Category implements [build.Pkg].
+func (p *S6Pkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (p *S6Pkg) Evaluate(ctx build.BuildContext) error {
-	src, err := ctx.WritableInput(build.OutputPath(p.Source), "source")
+	ctx.InstallBuild(p.Base)
+	ctx.InstallSysroot(p.Skalibs)
+	ctx.InstallSysroot(p.Execline)
+	ctx.InstallBuild(p.CC)
+	ctx.InstallBuild(p.TargetBinUtils)
+	ctx.InstallSysroot(p.LibC)
+	ctx.InstallSysroot(p.KernelHeaders)
+
+	src, err := ctx.WritableInputPkg(p.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -66,13 +75,13 @@ func (p *S6Pkg) Evaluate(ctx build.BuildContext) error {
 	if p.Target != "" {
 		args = append(args, "--host="+p.Target)
 	}
-	if err := ctx.Run(args...); err != nil {
+	if err := ctx.Run("configure", args...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make", "-C", src); err != nil {
+	if err := ctx.Run("make", "make", "-C", src); err != nil {
 		return err
 	}
-	return ctx.Run("make", "-C", src, "install", "DESTDIR="+ctx.Output())
+	return ctx.Run("make-install", "make", "-C", src, "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*S6Pkg)(nil)
