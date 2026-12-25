@@ -54,17 +54,26 @@ type resolvedDep struct {
 }
 
 type resolver struct {
-	targetDir string
-	resolved  map[build.Pkg]*resolvedPlan
-	resolving map[build.Pkg]bool
+	targetDir  string
+	fileHashes *fileHashCache
+	resolved   map[build.Pkg]*resolvedPlan
+	resolving  map[build.Pkg]bool
 }
 
 func newResolver(targetDir string) *resolver {
 	return &resolver{
-		targetDir: targetDir,
-		resolved:  make(map[build.Pkg]*resolvedPlan),
-		resolving: make(map[build.Pkg]bool),
+		targetDir:  targetDir,
+		fileHashes: loadFileHashCache(targetDir),
+		resolved:   make(map[build.Pkg]*resolvedPlan),
+		resolving:  make(map[build.Pkg]bool),
 	}
+}
+
+func (r *resolver) saveHashCache() error {
+	if r.fileHashes == nil {
+		return nil
+	}
+	return r.fileHashes.save()
 }
 
 func (r *resolver) resolve(pkg build.Pkg) (*resolvedPlan, error) {
@@ -81,7 +90,7 @@ func (r *resolver) resolve(pkg build.Pkg) (*resolvedPlan, error) {
 	r.resolving[pkg] = true
 	defer delete(r.resolving, pkg)
 
-	pc := newPlanContext(r.targetDir)
+	pc := newPlanContext(r.targetDir, r.fileHashes)
 	if err := pkg.Evaluate(pc); err != nil {
 		return nil, fmt.Errorf("evaluate %s-%s: %w", pkg.Name(), pkg.Version(), err)
 	}
@@ -173,18 +182,36 @@ func (b *BubbleWrapExecutor) getResolver() *resolver {
 
 // OutputPath returns the host output directory of pkg.
 func (b *BubbleWrapExecutor) OutputPath(pkg build.Pkg) (string, error) {
-	rp, err := b.getResolver().resolve(pkg)
+	r := b.getResolver()
+	rp, err := r.resolve(pkg)
 	if err != nil {
 		return "", err
+	}
+	if err := r.saveHashCache(); err != nil {
+		b.logger.Warn("Failed to save file hash cache", "err", err)
 	}
 	return filepath.Join(b.targetDir, filepath.FromSlash(rp.outputPath)), nil
 }
 
 func (b *BubbleWrapExecutor) Build(ctx context.Context, target build.Pkg) error {
+	lock, err := lockTargetDir(b.targetDir)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := lock.Unlock(); err != nil {
+			b.logger.Warn("Failed to unlock target directory", "err", err)
+		}
+	}()
+
 	r := b.getResolver()
 	target = normalizePkg(target)
-	if _, err := r.resolve(target); err != nil {
-		return err
+	_, resolveErr := r.resolve(target)
+	if err := r.saveHashCache(); err != nil {
+		b.logger.Warn("Failed to save file hash cache", "err", err)
+	}
+	if resolveErr != nil {
+		return resolveErr
 	}
 
 	var wg sync.WaitGroup

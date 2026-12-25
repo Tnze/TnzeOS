@@ -250,7 +250,8 @@ func writeString(h hash.Hash, s string) {
 // planContext implements [build.BuildContext] by recording a plan. It never
 // executes commands or creates output files.
 type planContext struct {
-	targetDir string
+	targetDir  string
+	fileHashes *fileHashCache
 
 	usedTargets map[string]struct{}
 
@@ -266,9 +267,10 @@ type declaredDepKey struct {
 	pkg  build.Pkg
 }
 
-func newPlanContext(targetDir string) *planContext {
+func newPlanContext(targetDir string, fileHashes *fileHashCache) *planContext {
 	return &planContext{
 		targetDir:   targetDir,
+		fileHashes:  fileHashes,
 		usedTargets: make(map[string]struct{}),
 		seen:        make(map[declaredDepKey]struct{}),
 	}
@@ -442,7 +444,12 @@ func (c *planContext) inspectFile(filePath string) (string, [32]byte, error) {
 	if !info.Mode().IsRegular() {
 		return "", [32]byte{}, fmt.Errorf("input file %q is not a regular file", filePath)
 	}
-	digest, err := hashFile(hostPath)
+	var digest [32]byte
+	if c.fileHashes != nil {
+		digest, err = c.fileHashes.digest(rel, hostPath, info)
+	} else {
+		digest, err = hashFile(hostPath)
+	}
 	if err != nil {
 		return "", [32]byte{}, err
 	}
