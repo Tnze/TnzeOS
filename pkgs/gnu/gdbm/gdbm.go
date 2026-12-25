@@ -34,7 +34,8 @@ type GDBMPkg struct {
 	CC   build.Toolchain
 	Make build.Pkg
 
-	LibC build.Pkg
+	LibC     build.Pkg
+	Readline build.Pkg
 
 	PlatformTriplets gnu.PlatformTriplets
 }
@@ -65,6 +66,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.M4, hostPkgs, "m4"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
 		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
+		build.Assign(&pkg.Readline, targetPkgs, "readline"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gdbm: %w", err)
 	}
@@ -97,8 +99,10 @@ func (p *GDBMPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	ctx.InstallBuild(p.Make)
 	ctx.InstallSysroot(p.LibC)
+	ctx.InstallSysroot(p.Readline)
 	if p.PlatformTriplets.HostRunnable() {
 		ctx.InstallBuild(p.LibC)
+		ctx.InstallBuild(p.Readline)
 	}
 
 	src, err := ctx.InputPkg(p.Source, "source")
