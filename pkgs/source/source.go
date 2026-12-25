@@ -8,7 +8,7 @@ import (
 
 type SourcePkg struct {
 	Name, Version string
-	Path          string
+	Path          string `hash:"-"`
 	Hash          [32]byte
 
 	Tar  build.Pkg `dep-type:"build" dep-name:"tar"`

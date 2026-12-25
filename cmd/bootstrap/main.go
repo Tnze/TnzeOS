@@ -21,10 +21,13 @@ import (
 )
 
 var (
-	target = flag.String("target", "target", "The output path")
-	arch   = flag.String("arch", runtime.GOARCH, "The target arch")
-	jobs   = flag.Uint("j", uint(runtime.NumCPU()), "The concurrent jobs number")
-	debug  = flag.Bool("debug", false, "Enable verbose log")
+	target    = flag.String("target", "target", "The output path")
+	arch      = flag.String("arch", runtime.GOARCH, "The target arch")
+	jobs      = flag.Uint("j", uint(runtime.NumCPU()), "The concurrent jobs number")
+	indexFile = flag.String("index", filepath.Join("target", "index.json"), "Path of the index.json describing upstream packages")
+	bundleDir = flag.String("bundle", "", "Use a sources bundle directory instead of the index")
+	genBundle = flag.String("gen-bundle", "", "Generate a sources bundle into this directory (empty to skip)")
+	debug     = flag.Bool("debug", false, "Enable verbose log")
 )
 
 func main() {
@@ -49,7 +52,17 @@ func main() {
 		os.Exit(1)
 	}
 
-	sourceManager := source.NewSourceManager(*target, prebuilts)
+	opt := source.Option(source.WithIndex(*indexFile))
+	if *bundleDir != "" {
+		opt = source.WithBundle(*bundleDir)
+	}
+
+	sourceManager, err := source.NewSourceManager(*target, prebuilts, opt)
+	if err != nil {
+		slog.Error("Failed to create source manager", "err", err)
+		os.Exit(1)
+	}
+
 	targetPkg, err := bootstrap.FromSource(prebuilts, sourceManager, &bootstrap.BundleOptions{
 		Arch: *arch,
 	})
@@ -69,6 +82,18 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+
+	if *genBundle != "" {
+		if err := sourceManager.GenerateBundle(ctx, *genBundle); err != nil {
+			slog.Error("Failed to generate sources bundle", "err", err)
+			os.Exit(1)
+		}
+	}
+
+	if err := sourceManager.Download(ctx); err != nil {
+		slog.Error("Failed to download source packages", "err", err)
+		os.Exit(1)
+	}
 
 	if err := run(ctx, tarball); err != nil {
 		slog.Error("Failed to build bootstrap bundle", "err", err)

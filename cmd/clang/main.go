@@ -27,10 +27,12 @@ import (
 )
 
 var (
-	target = flag.String("target", "target", "The output path")
-	arch   = flag.String("arch", runtime.GOARCH, "The arch of the produced clang binaries")
-	jobs   = flag.Uint("j", uint(runtime.NumCPU()), "The concurrent jobs number")
-	debug  = flag.Bool("debug", false, "Enable verbose log")
+	target    = flag.String("target", "target", "The output path")
+	arch      = flag.String("arch", runtime.GOARCH, "The arch of the produced clang binaries")
+	jobs      = flag.Uint("j", uint(runtime.NumCPU()), "The concurrent jobs number")
+	indexFile = flag.String("index", filepath.Join("target", "index.json"), "Path of the index.json describing upstream packages")
+	bundleDir = flag.String("bundle", "", "Use a sources bundle directory instead of the index")
+	debug     = flag.Bool("debug", false, "Enable verbose log")
 )
 
 func main() {
@@ -55,7 +57,16 @@ func main() {
 		os.Exit(1)
 	}
 
-	sourceManager := source.NewSourceManager(*target, prebuilts)
+	opt := source.Option(source.WithIndex(*indexFile))
+	if *bundleDir != "" {
+		opt = source.WithBundle(*bundleDir)
+	}
+
+	sourceManager, err := source.NewSourceManager(*target, prebuilts, opt)
+	if err != nil {
+		slog.Error("Failed to create source manager", "err", err)
+		os.Exit(1)
+	}
 
 	// The clang binaries run on the host; -arch selects an extra backend
 	// to enable so the same clang also targets that architecture.
@@ -100,6 +111,11 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+
+	if err := sourceManager.Download(ctx); err != nil {
+		slog.Error("Failed to download source packages", "err", err)
+		os.Exit(1)
+	}
 
 	if err := run(ctx, clangPkg); err != nil {
 		slog.Error("Failed to build clang", "err", err)

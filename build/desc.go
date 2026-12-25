@@ -54,6 +54,9 @@ func Descriptor(name, version string, cate PkgCategory, v any) *PkgDesc {
 
 		tag, ok := field.Tag.Lookup("dep-type")
 		if !ok {
+			if v, skip := field.Tag.Lookup("hash"); skip && v == "-" {
+				continue
+			}
 			hashConfigValue(desc.ExtraConfig, value)
 			continue
 		}

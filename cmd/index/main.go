@@ -12,8 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +19,7 @@ import (
 	"github.com/lmittmann/tint"
 	"github.com/mattn/go-isatty"
 
+	"github.com/Tnze/TnzeOS/index"
 	"github.com/Tnze/TnzeOS/registries"
 )
 
@@ -35,25 +34,6 @@ var (
 	concurrency = flag.Uint("j", 8, "Max concurrent Discover calls")
 	debug       = flag.Bool("debug", false, "Enable verbose log")
 )
-
-const schemaVersion = 1
-
-type Index struct {
-	SchemaVersion int            `json:"schema_version"`
-	Generated     string         `json:"generated"`
-	Packages      []IndexPackage `json:"packages"`
-}
-
-type IndexPackage struct {
-	Name     string         `json:"name"`
-	Versions []IndexVersion `json:"versions"`
-}
-
-type IndexVersion struct {
-	Version string `json:"version"`
-	URL     string `json:"url"`
-	Hash    string `json:"hash,omitempty"`
-}
 
 func main() {
 	flag.Parse()
@@ -74,20 +54,20 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	index, err := buildIndex(ctx)
+	idx, err := buildIndex(ctx)
 	if err != nil {
 		slog.Error("Failed to build index", "err", err)
 		os.Exit(1)
 	}
 
-	if err := writeIndex(*out, index); err != nil {
+	if err := idx.Save(*out); err != nil {
 		slog.Error("Failed to write index", "err", err)
 		os.Exit(1)
 	}
-	slog.Info("Index written", "path", filepath.Join(*out, "index.json"), "packages", len(index.Packages))
+	slog.Info("Index written", "path", filepath.Join(*out, index.FileName), "packages", len(idx.Packages))
 }
 
-func buildIndex(ctx context.Context) (*Index, error) {
+func buildIndex(ctx context.Context) (*index.Index, error) {
 	sharedClient := registries.NewHTTPClient(*timeout)
 
 	gnu := registries.NewGNUFromClient(*gnuMirror, sharedClient)
@@ -157,27 +137,27 @@ func buildIndex(ctx context.Context) (*Index, error) {
 
 	sort.Slice(results, func(i, j int) bool { return results[i].name < results[j].name })
 
-	merged := make(map[string]*IndexPackage)
+	merged := make(map[string]*index.IndexPackage)
 	for _, res := range results {
 		for _, pkg := range res.pkgs {
 			if _, ok := merged[pkg.Name]; ok {
 				return nil, fmt.Errorf("duplicate package name %q across registries", pkg.Name)
 			}
-			merged[pkg.Name] = &IndexPackage{
+			merged[pkg.Name] = &index.IndexPackage{
 				Name:     pkg.Name,
 				Versions: sortVersions(toIndexVersions(pkg.Versions)),
 			}
 		}
 	}
 
-	packages := make([]IndexPackage, 0, len(merged))
+	packages := make([]index.IndexPackage, 0, len(merged))
 	for _, pkg := range merged {
 		packages = append(packages, *pkg)
 	}
 	sort.Slice(packages, func(i, j int) bool { return packages[i].Name < packages[j].Name })
 
-	return &Index{
-		SchemaVersion: schemaVersion,
+	return &index.Index{
+		SchemaVersion: index.SchemaVersion,
 		Generated:     time.Now().UTC().Format(time.RFC3339),
 		Packages:      packages,
 	}, nil
@@ -198,34 +178,10 @@ func loadLocal() (*registries.Local, error) {
 	return local, nil
 }
 
-func sortVersions(versions []IndexVersion) []IndexVersion {
-	slices.SortStableFunc(versions, func(a, b IndexVersion) int { return compareVersions(a.Version, b.Version) })
+func sortVersions(versions []index.IndexVersion) []index.IndexVersion {
+	slices.SortStableFunc(versions, func(a, b index.IndexVersion) int { return index.CompareVersions(a.Version, b.Version) })
 	slices.Reverse(versions)
 	return versions
-}
-
-func compareVersions(a, b string) int {
-	as, bs := strings.Split(a, "."), strings.Split(b, ".")
-	for i := 0; i < len(as) && i < len(bs); i++ {
-		an, aerr := strconv.Atoi(as[i])
-		bn, berr := strconv.Atoi(bs[i])
-		if aerr == nil && berr == nil {
-			if an != bn {
-				return an - bn
-			}
-			continue
-		}
-		if aerr == nil {
-			return 1
-		}
-		if berr == nil {
-			return -1
-		}
-		if c := strings.Compare(as[i], bs[i]); c != 0 {
-			return c
-		}
-	}
-	return len(as) - len(bs)
 }
 
 func pickSrcTarball(name string) registries.AssetPicker {
@@ -257,10 +213,10 @@ func pickExact(name string, exts ...string) registries.AssetPicker {
 	}
 }
 
-func toIndexVersions(versions []registries.Version) []IndexVersion {
-	out := make([]IndexVersion, 0, len(versions))
+func toIndexVersions(versions []registries.Version) []index.IndexVersion {
+	out := make([]index.IndexVersion, 0, len(versions))
 	for _, v := range versions {
-		out = append(out, IndexVersion{
+		out = append(out, index.IndexVersion{
 			Version: v.Version,
 			URL:     v.URL,
 			Hash:    v.Hash,
@@ -272,22 +228,4 @@ func toIndexVersions(versions []registries.Version) []IndexVersion {
 type discoverResult struct {
 	name string
 	pkgs []registries.Package
-}
-
-func writeIndex(dir string, index *Index) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("create output dir: %w", err)
-	}
-
-	data, err := json.MarshalIndent(index, "", "\t")
-	if err != nil {
-		return fmt.Errorf("marshal index: %w", err)
-	}
-	data = append(data, '\n')
-
-	path := filepath.Join(dir, "index.json")
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
-	}
-	return nil
 }
