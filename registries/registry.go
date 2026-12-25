@@ -9,13 +9,13 @@ type Registry interface {
 }
 
 type Package struct {
-	Name     string
-	Versions []Version
+	Name     string    `json:"name"`
+	Versions []Version `json:"versions"`
 }
 
 type Version struct {
-	Version string
-	URL     string
-	Hash    string
-	Sig     string
+	Version string `json:"version"`
+	URL     string `json:"url"`
+	Hash    string `json:"hash,omitempty"`
+	Sig     string `json:"sig,omitempty"`
 }

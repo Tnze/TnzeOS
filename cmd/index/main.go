@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -22,6 +23,9 @@ import (
 
 	"github.com/Tnze/TnzeOS/registries"
 )
+
+//go:embed local.json
+var localData []byte
 
 var (
 	out         = flag.String("out", "target", "Output directory for index.json")
@@ -100,11 +104,17 @@ func buildIndex(ctx context.Context) (*Index, error) {
 	gh.AddWithPrefixAndPicker("openssl", "openssl/openssl", "openssl-", pickExact("openssl"))
 	gh.AddWithPrefixAndPicker("pkgconf", "pkgconf/pkgconf", "pkgconf-", pickExact("pkgconf"))
 	gh.AddWithPicker("rsync", "RsyncProject/rsync", pickExact("rsync"))
+	gh.AddWithArchive("systemd", "systemd/systemd")
 	gh.AddWithPicker("xz", "tukaani-project/xz", pickExact("xz", ".tar.xz"))
 	gh.AddWithPicker("zlib", "madler/zlib", pickExact("zlib"))
 	gh.AddWithPicker("zstd", "facebook/zstd", pickExact("zstd"))
 
-	registryList := []registries.Registry{gnu, gh}
+	local, err := loadLocal()
+	if err != nil {
+		return nil, err
+	}
+
+	registryList := []registries.Registry{gnu, gh, local}
 
 	sem := make(chan struct{}, int(*concurrency))
 	var (
@@ -171,6 +181,21 @@ func buildIndex(ctx context.Context) (*Index, error) {
 		Generated:     time.Now().UTC().Format(time.RFC3339),
 		Packages:      packages,
 	}, nil
+}
+
+func loadLocal() (*registries.Local, error) {
+	var data struct {
+		Packages []registries.Package `json:"packages"`
+	}
+	if err := json.Unmarshal(localData, &data); err != nil {
+		return nil, fmt.Errorf("parse local.json: %w", err)
+	}
+
+	local := registries.NewLocal()
+	for _, pkg := range data.Packages {
+		local.Add(pkg)
+	}
+	return local, nil
 }
 
 func sortVersions(versions []IndexVersion) []IndexVersion {

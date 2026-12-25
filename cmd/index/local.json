@@ -1,0 +1,144 @@
+{
+    "packages": [
+        {
+            "name": "bzip2",
+            "versions": [
+                {
+                    "version": "1.0.8",
+                    "url": "https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz"
+                }
+            ]
+        },
+        {
+            "name": "clzip",
+            "versions": [
+                {
+                    "version": "1.16",
+                    "url": "https://download.savannah.nongnu.org/releases/lzip/clzip/clzip-1.16.tar.gz",
+                    "sig": "https://download.savannah.nongnu.org/releases/lzip/clzip/clzip-1.16.tar.gz.sig"
+                }
+            ]
+        },
+        {
+            "name": "erofs-utils",
+            "versions": [
+                {
+                    "version": "1.9.4",
+                    "url": "https://git.kernel.org/pub/scm/linux/kernel/git/xiang/erofs-utils.git/snapshot/erofs-utils-1.9.4.tar.gz"
+                }
+            ]
+        },
+        {
+            "name": "execline",
+            "versions": [
+                {
+                    "version": "2.10.0.0",
+                    "url": "https://skarnet.org/software/execline/execline-2.10.0.0.tar.gz"
+                }
+            ]
+        },
+        {
+            "name": "linux",
+            "versions": [
+                {
+                    "version": "7.3.1",
+                    "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.1.tar.xz"
+                }
+            ]
+        },
+        {
+            "name": "musl",
+            "versions": [
+                {
+                    "version": "1.2.6",
+                    "url": "https://musl.libc.org/releases/musl-1.2.6.tar.gz"
+                }
+            ]
+        },
+        {
+            "name": "perl",
+            "versions": [
+                {
+                    "version": "5.44.0",
+                    "url": "https://www.cpan.org/src/5.0/perl-5.44.0.tar.gz"
+                }
+            ]
+        },
+        {
+            "name": "Python",
+            "versions": [
+                {
+                    "version": "3.15.2",
+                    "url": "https://www.python.org/ftp/python/3.15.2/Python-3.15.2.tar.xz"
+                }
+            ]
+        },
+        {
+            "name": "s6",
+            "versions": [
+                {
+                    "version": "2.15.1.1",
+                    "url": "https://skarnet.org/software/s6/s6-2.15.1.1.tar.gz"
+                }
+            ]
+        },
+        {
+            "name": "s6-linux-init",
+            "versions": [
+                {
+                    "version": "1.2.0.2",
+                    "url": "https://skarnet.org/software/s6-linux-init/s6-linux-init-1.2.0.2.tar.gz"
+                }
+            ]
+        },
+        {
+            "name": "skalibs",
+            "versions": [
+                {
+                    "version": "2.16.0.0",
+                    "url": "https://skarnet.org/software/skalibs/skalibs-2.16.0.0.tar.gz"
+                }
+            ]
+        },
+        {
+            "name": "sqlite",
+            "versions": [
+                {
+                    "version": "3.54.1",
+                    "url": "https://www.sqlite.org/2026/sqlite-autoconf-3540100.tar.gz"
+                }
+            ]
+        },
+        {
+            "name": "tcl",
+            "versions": [
+                {
+                    "version": "8.6.16",
+                    "url": "https://prdownloads.sourceforge.net/tcl/tcl8.6.16-src.tar.gz"
+                },
+                {
+                    "version": "9.1.0",
+                    "url": "https://prdownloads.sourceforge.net/tcl/tcl9.1.0-src.tar.gz"
+                }
+            ]
+        },
+        {
+            "name": "tk",
+            "versions": [
+                {
+                    "version": "9.1.0",
+                    "url": "https://prdownloads.sourceforge.net/tcl/tk9.1.0-src.tar.gz"
+                }
+            ]
+        },
+        {
+            "name": "util-linux",
+            "versions": [
+                {
+                    "version": "2.42.4",
+                    "url": "https://mirrors.edge.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-2.42.4.tar.xz"
+                }
+            ]
+        }
+    ]
+}
