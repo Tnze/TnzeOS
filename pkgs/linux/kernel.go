@@ -17,20 +17,20 @@ import (
 // build set Target to the GNU triplet and fill CrossCC and CrossBinUtils with
 // the target compiler and binutils.
 type KernelPkg struct {
-	Source build.Pkg `dep-type:"input"`
-	Base   build.Pkg `dep-type:"build" dep-name:"base"`
+	Source build.Pkg
+	Base   build.Pkg
 
 	// Flex and BC generate the Kconfig parser and the time conversion
 	// constants. The released source tarball already ships the generated
 	// kconfig parser, but timeconst.h is produced at build time from
 	// kernel/time/timeconst.bc by bc.
-	Flex build.Pkg `dep-type:"build" dep-name:"flex"`
-	BC   build.Pkg `dep-type:"build" dep-name:"bc"`
+	Flex build.Pkg
+	BC   build.Pkg
 
 	// CrossCC and CrossBinUtils are the target compiler and binutils used when
 	// Target is set. The host tools come from the common base bundle.
-	CrossCC       build.Pkg `dep-type:"build"`
-	CrossBinUtils build.Pkg `dep-type:"build"`
+	CrossCC       build.Pkg
+	CrossBinUtils build.Pkg
 
 	// Arch is the kernel architecture name, for example "x86", "arm64" or
 	// "riscv". It defaults to the host architecture.

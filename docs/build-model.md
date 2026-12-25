@@ -40,8 +40,10 @@ type Pkg interface {
   目录存在即视为可用。
 - 现在很多包结构体有 `Name`/`Version` 字段，会与接口方法冲突；可嵌入类似
   `build.PkgBase` 的基础类型（保存名字、版本、category 并提供方法），或重命名字段。
-- `build.FillDeps` 可保留为构造期填字段的辅助函数（从 provider 查包并填入字段），
-  但它填完的字段只是普通 Go 字段；依赖角色必须由 `Evaluate` 中的 Context 调用来声明。
+- 构造期字段解析使用 `build.Assign` / `build.AssignOptional`
+  （以及 `build.Require` / `build.Optional`）显式完成；不再使用结构体 tag 或反射填充。
+  多个解析错误用标准库 `errors.Join` 汇总。
+  依赖角色仍然只由 `Evaluate` 中的 Context 调用决定。
 
 ### Evaluate 的约束
 
@@ -297,7 +299,8 @@ root 合并、sysroot 合并、JobServer、日志与 bwrap 参数拼装等实现
 - `cmd/bootstrap/tarball.go`：bundle 成员使用 `InputPkg` 声明并挂载。
 - `cmd/bootstrap/main.go`、`cmd/clang/main.go`、`pkgs/prebuilt`：最终输出路径改从 Executor 获取或按
   prebuilt 规则计算。
-- `build/fill.go`：保留为构造期辅助或后续简化；依赖角色不再从 tag 推导。
+- `build/deps.go`：提供 `PkgProvider`、`Assign` / `AssignOptional`、
+  `Require` / `Optional`；结构体不再使用 `dep-type` / `dep-name` 标签。
 - 文档：同步更新 `DESIGN.md`、`docs/building-enviroment.md`。
 
 ## 已确定的设计选择

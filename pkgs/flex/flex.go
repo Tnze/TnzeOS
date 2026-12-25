@@ -12,8 +12,8 @@ var configureArgs = []string{"--prefix=/usr"}
 
 // FlexPkg builds flex for the host platform.
 type FlexPkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+	Source *source.SourcePkg
+	Base   build.Pkg
 }
 
 // Name implements [build.Pkg].

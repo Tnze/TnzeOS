@@ -2,6 +2,7 @@
 package bootstrap
 
 import (
+	"errors"
 	"fmt"
 	"iter"
 	"log/slog"
@@ -51,47 +52,47 @@ import (
 )
 
 type Bundle struct {
-	LinuxHeaders build.Pkg `dep-type:"sysroot" dep-name:"linux-headers"`
-	LibC         build.Pkg `dep-type:"build" dep-name:"glibc|musl"`
+	LinuxHeaders build.Pkg
+	LibC         build.Pkg
 
-	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
+	BinUtils  build.Pkg
+	CoreUtils build.Pkg
+	DiffUtils build.Pkg
+	FindUtils build.Pkg
+	UtilLinux build.Pkg
 
-	GMP  build.Pkg `dep-type:"build" dep-name:"gmp"`
-	MPFR build.Pkg `dep-type:"build" dep-name:"mpfr"`
-	MPC  build.Pkg `dep-type:"build" dep-name:"mpc"`
+	GMP  build.Pkg
+	MPFR build.Pkg
+	MPC  build.Pkg
 
-	Bash build.Pkg `dep-type:"build" dep-name:"bash"`
-	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
-	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
-	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+	Bash build.Pkg
+	GAwk build.Pkg
+	Grep build.Pkg
+	Sed  build.Pkg
 
-	Bison build.Pkg `dep-type:"build" dep-name:"bison"`
+	Bison build.Pkg
 
-	Tar   build.Pkg `dep-type:"build" dep-name:"tar"`
-	GZip  build.Pkg `dep-type:"build" dep-name:"gzip"`
-	CLZip build.Pkg `dep-type:"build" dep-name:"clzip|lzip"`
-	Zstd  build.Pkg `dep-type:"build" dep-name:"zstd"`
-	XZ    build.Pkg `dep-type:"build" dep-name:"xz"`
+	Tar   build.Pkg
+	GZip  build.Pkg
+	CLZip build.Pkg
+	Zstd  build.Pkg
+	XZ    build.Pkg
 
-	GCC  build.Pkg `dep-type:"build" dep-name:"gcc"`
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
-	M4   build.Pkg `dep-type:"build" dep-name:"m4"`
-	// Perl   build.Pkg `dep-type:"build" dep-name:"perl"` // Perl could not be cross compiled
-	Python build.Pkg `dep-type:"build" dep-name:"python"`
+	GCC  build.Pkg
+	Make build.Pkg
+	M4   build.Pkg
+	// Perl   build.Pkg // Perl could not be cross compiled
+	Python build.Pkg
 
 	// Libraries used by Python's optional extension modules.
-	ZLib     build.Pkg `dep-type:"build" dep-name:"zlib"`
-	LibFFI   build.Pkg `dep-type:"build" dep-name:"libffi"`
-	NCurses  build.Pkg `dep-type:"build" dep-name:"ncurses"`
-	Readline build.Pkg `dep-type:"build" dep-name:"readline"`
-	SQLite   build.Pkg `dep-type:"build" dep-name:"sqlite"`
-	BZip2    build.Pkg `dep-type:"build" dep-name:"bzip2"`
-	GDBM     build.Pkg `dep-type:"build" dep-name:"gdbm"`
-	OpenSSL  build.Pkg `dep-type:"build" dep-name:"openssl"`
+	ZLib     build.Pkg
+	LibFFI   build.Pkg
+	NCurses  build.Pkg
+	Readline build.Pkg
+	SQLite   build.Pkg
+	BZip2    build.Pkg
+	GDBM     build.Pkg
+	OpenSSL  build.Pkg
 }
 
 // AllPkgs implements [build.PkgProvider].
@@ -459,35 +460,64 @@ func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
 		})
 	}
 
-	// Fill bundle with prebuilt package
+	// Fill bundle with prebuilt packages.
 	var bundle Bundle
-	v := reflect.ValueOf(&bundle).Elem()
-FillPkgs:
-	for field, pkg := range v.Fields() {
-		if !reflect.TypeFor[*prebuilt.PrebuiltPkg]().AssignableTo(field.Type) {
-			continue
-		}
-		name, ok := field.Tag.Lookup("dep-name")
-		if !ok {
-			continue
-		}
-
-		r, err := regexp.Compile(`\A(?:` + name + `)\z`)
+	findPrebuilt := func(pattern string) (*prebuilt.PrebuiltPkg, error) {
+		r, err := regexp.Compile(`\A(?:` + pattern + `)\z`)
 		if err != nil {
-			return nil, fmt.Errorf("invalid dep-name cannot run as regexp: %w", err)
+			return nil, fmt.Errorf("invalid package pattern %q: %w", pattern, err)
 		}
-
-		for _, v := range prebuilts {
-			if r.MatchString(v.name) {
-				slog.Debug("Found package for prebuilt bundle", "name", v.name, "version", v.version)
-				pkg.Set(reflect.ValueOf(&prebuilt.PrebuiltPkg{
-					PkgName:    v.name,
-					PkgVersion: v.version,
-				}))
-				continue FillPkgs
+		for _, p := range prebuilts {
+			if r.MatchString(p.name) {
+				slog.Debug("Found package for prebuilt bundle", "name", p.name, "version", p.version)
+				return &prebuilt.PrebuiltPkg{PkgName: p.name, PkgVersion: p.version}, nil
 			}
 		}
-		return nil, fmt.Errorf("package %s not found", name)
+		return nil, fmt.Errorf("package %s not found", pattern)
+	}
+	assign := func(dst *build.Pkg, pattern string) error {
+		p, err := findPrebuilt(pattern)
+		if err != nil {
+			return err
+		}
+		*dst = p
+		return nil
+	}
+	if err := errors.Join(
+		assign(&bundle.LinuxHeaders, "linux-headers"),
+		assign(&bundle.LibC, "glibc|musl"),
+		assign(&bundle.BinUtils, "binutils"),
+		assign(&bundle.CoreUtils, "coreutils"),
+		assign(&bundle.DiffUtils, "diffutils"),
+		assign(&bundle.FindUtils, "findutils"),
+		assign(&bundle.UtilLinux, "util-linux"),
+		assign(&bundle.GMP, "gmp"),
+		assign(&bundle.MPFR, "mpfr"),
+		assign(&bundle.MPC, "mpc"),
+		assign(&bundle.Bash, "bash"),
+		assign(&bundle.GAwk, "gawk"),
+		assign(&bundle.Grep, "grep"),
+		assign(&bundle.Sed, "sed"),
+		assign(&bundle.Bison, "bison"),
+		assign(&bundle.Tar, "tar"),
+		assign(&bundle.GZip, "gzip"),
+		assign(&bundle.CLZip, "clzip|lzip"),
+		assign(&bundle.Zstd, "zstd"),
+		assign(&bundle.XZ, "xz"),
+		assign(&bundle.GCC, "gcc"),
+		assign(&bundle.Make, "make"),
+		assign(&bundle.M4, "m4"),
+		assign(&bundle.Python, "python"),
+		assign(&bundle.ZLib, "zlib"),
+		assign(&bundle.LibFFI, "libffi"),
+		assign(&bundle.NCurses, "ncurses"),
+		assign(&bundle.Readline, "readline"),
+		assign(&bundle.SQLite, "sqlite"),
+		assign(&bundle.BZip2, "bzip2"),
+		assign(&bundle.GDBM, "gdbm"),
+		assign(&bundle.OpenSSL, "openssl"),
+	); err != nil {
+		return nil, err
 	}
 
 	// Fix dependency relations

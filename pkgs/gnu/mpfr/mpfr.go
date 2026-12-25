@@ -1,6 +1,7 @@
 package mpfr
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -15,25 +16,25 @@ import (
 
 // MPFRPkg builds GNU MPFR.
 type MPFRPkg struct {
-	Source build.Pkg `dep-type:"input"`
+	Source build.Pkg
 
-	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
-	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
+	Bash      build.Pkg
+	BinUtils  build.Pkg
+	CoreUtils build.Pkg
+	DiffUtils build.Pkg
+	FindUtils build.Pkg
+	UtilLinux build.Pkg
 
-	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
-	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
-	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+	GAwk build.Pkg
+	Grep build.Pkg
+	Sed  build.Pkg
 
 	// GMP is mounted in the sysroot so the target compiler can find it in a
 	// cross build. Native builds read it from the same place.
-	GMP build.Pkg `dep-type:"sysroot" dep-name:"gmp"`
+	GMP build.Pkg
 
-	CC   build.Toolchain `dep-type:"build"`
-	Make build.Pkg       `dep-type:"build" dep-name:"make"`
+	CC   build.Toolchain
+	Make build.Pkg
 
 	PlatformTriplets   gnu.PlatformTriplets
 	ExtraConfigureArgs []string
@@ -52,7 +53,19 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
 		return nil, fmt.Errorf("failed to select C toolchain for mpfr: %w", err)
 	}
-	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
+	if err := errors.Join(
+		build.Assign(&pkg.Bash, hostPkgs, "bash"),
+		build.Assign(&pkg.BinUtils, hostPkgs, "binutils"),
+		build.Assign(&pkg.CoreUtils, hostPkgs, "coreutils"),
+		build.Assign(&pkg.DiffUtils, hostPkgs, "diffutils"),
+		build.Assign(&pkg.FindUtils, hostPkgs, "findutils"),
+		build.Assign(&pkg.UtilLinux, hostPkgs, "util-linux"),
+		build.Assign(&pkg.GAwk, hostPkgs, "gawk"),
+		build.Assign(&pkg.Grep, hostPkgs, "grep"),
+		build.Assign(&pkg.Sed, hostPkgs, "sed"),
+		build.Assign(&pkg.GMP, targetPkgs, "gmp"),
+		build.Assign(&pkg.Make, hostPkgs, "make"),
+	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for mpfr: %w", err)
 	}
 	return &pkg, nil

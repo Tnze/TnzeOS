@@ -12,13 +12,13 @@ type TarballPkg struct {
 	filename string // *.tar .tar.gz .tar.xz .tar.lz .tar.zst
 	bundle   *bootstrap.Bundle
 
-	Tar  build.Pkg `dep-type:"build" dep-name:"tar"`
-	Bash build.Pkg `dep-type:"build" dep-name:"bash"`
+	Tar  build.Pkg
+	Bash build.Pkg
 
-	GZip build.Pkg `dep-type:"build" dep-name:"gzip"`
-	XZ   build.Pkg `dep-type:"build" dep-name:"xz"`
-	LZip build.Pkg `dep-type:"build" dep-name:"clzip|lzip"`
-	ZSTD build.Pkg `dep-type:"build" dep-name:"zstd"`
+	GZip build.Pkg
+	XZ   build.Pkg
+	LZip build.Pkg
+	ZSTD build.Pkg
 }
 
 // Name implements [build.Pkg].

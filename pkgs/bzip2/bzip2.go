@@ -1,6 +1,7 @@
 package bzip2
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -16,23 +17,23 @@ import (
 // bzip2 does not use autotools: it has plain Makefiles, and its install target
 // only understands PREFIX (no DESTDIR).
 type Bzip2Pkg struct {
-	Source build.Pkg `dep-type:"input"`
+	Source build.Pkg
 
-	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
+	Bash      build.Pkg
+	CoreUtils build.Pkg
+	DiffUtils build.Pkg
+	FindUtils build.Pkg
+	UtilLinux build.Pkg
 
-	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
-	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
-	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+	GAwk build.Pkg
+	Grep build.Pkg
+	Sed  build.Pkg
 
-	CC       build.Toolchain   `dep-type:"build"`
-	BinUtils build.BinUtilsPkg `dep-type:"build" dep-name:"binutils"`
-	Make     build.Pkg         `dep-type:"build" dep-name:"make"`
+	CC       build.Toolchain
+	BinUtils build.BinUtilsPkg
+	Make     build.Pkg
 
-	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+	LibC build.Pkg
 
 	PlatformTriplets gnu.PlatformTriplets
 }
@@ -51,7 +52,19 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		return nil, fmt.Errorf("failed to select C toolchain for bzip2: %w", err)
 	}
 
-	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
+	if err := errors.Join(
+		build.Assign(&pkg.Bash, hostPkgs, "bash"),
+		build.Assign(&pkg.CoreUtils, hostPkgs, "coreutils"),
+		build.Assign(&pkg.DiffUtils, hostPkgs, "diffutils"),
+		build.Assign(&pkg.FindUtils, hostPkgs, "findutils"),
+		build.Assign(&pkg.UtilLinux, hostPkgs, "util-linux"),
+		build.Assign(&pkg.GAwk, hostPkgs, "gawk"),
+		build.Assign(&pkg.Grep, hostPkgs, "grep"),
+		build.Assign(&pkg.Sed, hostPkgs, "sed"),
+		build.Assign(&pkg.BinUtils, hostPkgs, "binutils"),
+		build.Assign(&pkg.Make, hostPkgs, "make"),
+		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
+	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for bzip2: %w", err)
 	}
 	return &pkg, nil

@@ -1,6 +1,7 @@
 package erofsutils
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -12,19 +13,19 @@ import (
 // https://git.kernel.org/pub/scm/linux/kernel/git/xiang/erofs-utils.git/snapshot/erofs-utils-1.9.4.tar.gz
 
 type EroFSUtilsPkg struct {
-	Source build.Pkg `dep-type:"input"`
+	Source build.Pkg
 
-	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
-	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
+	Bash      build.Pkg
+	BinUtils  build.Pkg
+	CoreUtils build.Pkg
+	DiffUtils build.Pkg
+	FindUtils build.Pkg
+	UtilLinux build.Pkg
 
-	CC   build.Toolchain `dep-type:"build"`
-	Make build.Pkg       `dep-type:"build" dep-name:"make"`
+	CC   build.Toolchain
+	Make build.Pkg
 
-	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+	LibC build.Pkg
 
 	PlatformTriplets gnu.PlatformTriplets
 }
@@ -42,7 +43,16 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
 		return nil, fmt.Errorf("failed to select C toolchain for util-linux: %w", err)
 	}
-	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
+	if err := errors.Join(
+		build.Assign(&pkg.Bash, hostPkgs, "bash"),
+		build.Assign(&pkg.BinUtils, hostPkgs, "binutils"),
+		build.Assign(&pkg.CoreUtils, hostPkgs, "coreutils"),
+		build.Assign(&pkg.DiffUtils, hostPkgs, "diffutils"),
+		build.Assign(&pkg.FindUtils, hostPkgs, "findutils"),
+		build.Assign(&pkg.UtilLinux, hostPkgs, "util-linux"),
+		build.Assign(&pkg.Make, hostPkgs, "make"),
+		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
+	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for util-linux: %w", err)
 	}
 

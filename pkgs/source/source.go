@@ -8,14 +8,14 @@ import (
 
 type SourcePkg struct {
 	PkgName, PkgVersion string
-	Path                string `hash:"-"`
+	Path                string
 	Hash                [32]byte
 
-	Tar  build.Pkg `dep-type:"build" dep-name:"tar"`
-	GZip build.Pkg `dep-type:"build" dep-name:"gzip"`
-	XZ   build.Pkg `dep-type:"build" dep-name:"xz"`
-	LZip build.Pkg `dep-type:"build" dep-name:"clzip|lzip"`
-	ZSTD build.Pkg `dep-type:"build" dep-name:"zstd"`
+	Tar  build.Pkg
+	GZip build.Pkg
+	XZ   build.Pkg
+	LZip build.Pkg
+	ZSTD build.Pkg
 }
 
 // Name implements [build.Pkg].

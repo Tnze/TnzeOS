@@ -153,7 +153,13 @@ func (s *SourceManager) fetchLocked(name, version string) (*source.SourcePkg, er
 		PkgVersion: version,
 		Path:       filepath.Join(dlDirName, Filename(name, version, u)),
 	}
-	if err := build.FillDeps(s.hostPkgs, nil, pkg); err != nil {
+	if err := errors.Join(
+		build.Assign(&pkg.Tar, s.hostPkgs, "tar"),
+		build.Assign(&pkg.GZip, s.hostPkgs, "gzip"),
+		build.Assign(&pkg.XZ, s.hostPkgs, "xz"),
+		build.Assign(&pkg.LZip, s.hostPkgs, "clzip|lzip"),
+		build.Assign(&pkg.ZSTD, s.hostPkgs, "zstd"),
+	); err != nil {
 		return nil, fmt.Errorf("failed to fill build deps for %s: %w", name, err)
 	}
 

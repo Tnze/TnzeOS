@@ -1,6 +1,7 @@
 package gcc
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -30,44 +31,44 @@ const (
 // target triplets actually differ.
 type GCCPkg struct {
 	PkgName string
-	Source  build.Pkg `dep-type:"input"`
+	Source  build.Pkg
 
-	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
+	Bash      build.Pkg
+	CoreUtils build.Pkg
+	DiffUtils build.Pkg
+	FindUtils build.Pkg
+	UtilLinux build.Pkg
 
-	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
-	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
-	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+	GAwk build.Pkg
+	Grep build.Pkg
+	Sed  build.Pkg
 
-	M4   build.Pkg `dep-type:"build" dep-name:"m4"`
-	Make build.Pkg `dep-type:"build" dep-name:"make"`
-	Tar  build.Pkg `dep-type:"build" dep-name:"tar"`
+	M4   build.Pkg
+	Make build.Pkg
+	Tar  build.Pkg
 
-	BuildCC  build.Toolchain `dep-type:"build"`
-	CC       build.Toolchain `dep-type:"build"`
-	TargetCC build.Toolchain `dep-type:"build,optional"` // for target libs
+	BuildCC  build.Toolchain
+	CC       build.Toolchain
+	TargetCC build.Toolchain // for target libs
 
 	// Host sysroot members: the libraries the compiler itself links against.
-	HostGMP  build.Pkg `dep-type:"sysroot" dep-name:"gmp"`
-	HostMPFR build.Pkg `dep-type:"sysroot" dep-name:"mpfr"`
-	HostMPC  build.Pkg `dep-type:"sysroot" dep-name:"mpc"`
+	HostGMP  build.Pkg
+	HostMPFR build.Pkg
+	HostMPC  build.Pkg
 
 	// Runtime deps are mounted at /sysroot. When another package declares this
 	// compiler as a build dependency, its runtime closure is merged into that
 	// package's build container root, so the compiler and its shared libraries
 	// can run.
-	HostLibC        build.Pkg         `dep-type:"runtime" dep-name:"glibc|musl"`
-	RuntimeGMP      build.Pkg         `dep-type:"runtime" dep-name:"gmp"`
-	RuntimeMPFR     build.Pkg         `dep-type:"runtime" dep-name:"mpfr"`
-	RuntimeMPC      build.Pkg         `dep-type:"runtime" dep-name:"mpc"`
-	RuntimeBinUtils build.BinUtilsPkg `dep-type:"runtime" dep-name:"binutils"`
+	HostLibC        build.Pkg
+	RuntimeGMP      build.Pkg
+	RuntimeMPFR     build.Pkg
+	RuntimeMPC      build.Pkg
+	RuntimeBinUtils build.BinUtilsPkg
 
 	// HostSysroot merges the host sysroot members into a single input
 	// directory exposed with [build.BuildContext.Input].
-	HostSysroot build.Pkg `dep-type:"input"`
+	HostSysroot build.Pkg
 
 	PlatformTriplets   gnu.PlatformTriplets
 	Languages          string
@@ -104,22 +105,48 @@ func FromSource(
 	}
 	pkg.RuntimeBinUtils = binutils
 
-	// Set a placeholder so FillDeps skips the manually filled input dependency.
+	// Set the host sysroot package before filling dependencies below.
 	var sysrootPkgs sysrootPkg
 	sysrootPkgs.PkgName = "gcc-host-sysroot"
 	pkg.HostSysroot = &sysrootPkgs
 
-	if err := build.FillDeps(buildPkgs, hostPkgs, &pkg); err != nil {
+	if err := errors.Join(
+		build.Assign(&pkg.Bash, buildPkgs, "bash"),
+		build.Assign(&pkg.CoreUtils, buildPkgs, "coreutils"),
+		build.Assign(&pkg.DiffUtils, buildPkgs, "diffutils"),
+		build.Assign(&pkg.FindUtils, buildPkgs, "findutils"),
+		build.Assign(&pkg.UtilLinux, buildPkgs, "util-linux"),
+		build.Assign(&pkg.GAwk, buildPkgs, "gawk"),
+		build.Assign(&pkg.Grep, buildPkgs, "grep"),
+		build.Assign(&pkg.Sed, buildPkgs, "sed"),
+		build.Assign(&pkg.M4, buildPkgs, "m4"),
+		build.Assign(&pkg.Make, buildPkgs, "make"),
+		build.Assign(&pkg.Tar, buildPkgs, "tar"),
+		build.Assign(&pkg.HostGMP, hostPkgs, "gmp"),
+		build.Assign(&pkg.HostMPFR, hostPkgs, "mpfr"),
+		build.Assign(&pkg.HostMPC, hostPkgs, "mpc"),
+		build.Assign(&pkg.HostLibC, hostPkgs, "glibc|musl"),
+		build.Assign(&pkg.RuntimeGMP, hostPkgs, "gmp"),
+		build.Assign(&pkg.RuntimeMPFR, hostPkgs, "mpfr"),
+		build.Assign(&pkg.RuntimeMPC, hostPkgs, "mpc"),
+		build.Assign(&pkg.RuntimeBinUtils, hostPkgs, "binutils"),
+	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gcc: %w", err)
 	}
 
 	// The host sysroot reuses the target packages: in the Canadian-cross layout
 	// this GCC is configured with --target equal to the build triplet, so the
 	// target packages are the libraries the compiler links against.
-	if err := build.FillDeps(buildPkgs, targetPkgs, &sysrootPkgs.Inputs); err != nil {
+	if err := errors.Join(
+		build.AssignOptional(&sysrootPkgs.Inputs.LibC, targetPkgs, "glibc"),
+		build.Assign(&sysrootPkgs.Inputs.LinuxHeaders, targetPkgs, "linux-headers"),
+	); err != nil {
 		return nil, fmt.Errorf("failed to fill sysroot: %w", err)
 	}
-	if err := build.FillDeps(buildPkgs, hostPkgs, &sysrootPkgs); err != nil {
+	if err := errors.Join(
+		build.Assign(&sysrootPkgs.Bash, buildPkgs, "bash"),
+		build.Assign(&sysrootPkgs.CoreUtils, buildPkgs, "coreutils"),
+	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gcc host sysroot: %w", err)
 	}
 
@@ -153,22 +180,48 @@ func FromSourceInitial(
 	}
 	pkg.RuntimeBinUtils = binutils
 
-	// Set a placeholder so FillDeps skips the manually filled input dependency.
+	// Set the host sysroot package before filling dependencies below.
 	var sysrootPkgs sysrootPkg
 	sysrootPkgs.PkgName = "gcc-host-sysroot"
 	pkg.HostSysroot = &sysrootPkgs
 
-	if err := build.FillDeps(buildPkgs, hostPkgs, &pkg); err != nil {
+	if err := errors.Join(
+		build.Assign(&pkg.Bash, buildPkgs, "bash"),
+		build.Assign(&pkg.CoreUtils, buildPkgs, "coreutils"),
+		build.Assign(&pkg.DiffUtils, buildPkgs, "diffutils"),
+		build.Assign(&pkg.FindUtils, buildPkgs, "findutils"),
+		build.Assign(&pkg.UtilLinux, buildPkgs, "util-linux"),
+		build.Assign(&pkg.GAwk, buildPkgs, "gawk"),
+		build.Assign(&pkg.Grep, buildPkgs, "grep"),
+		build.Assign(&pkg.Sed, buildPkgs, "sed"),
+		build.Assign(&pkg.M4, buildPkgs, "m4"),
+		build.Assign(&pkg.Make, buildPkgs, "make"),
+		build.Assign(&pkg.Tar, buildPkgs, "tar"),
+		build.Assign(&pkg.HostGMP, hostPkgs, "gmp"),
+		build.Assign(&pkg.HostMPFR, hostPkgs, "mpfr"),
+		build.Assign(&pkg.HostMPC, hostPkgs, "mpc"),
+		build.Assign(&pkg.HostLibC, hostPkgs, "glibc|musl"),
+		build.Assign(&pkg.RuntimeGMP, hostPkgs, "gmp"),
+		build.Assign(&pkg.RuntimeMPFR, hostPkgs, "mpfr"),
+		build.Assign(&pkg.RuntimeMPC, hostPkgs, "mpc"),
+		build.Assign(&pkg.RuntimeBinUtils, hostPkgs, "binutils"),
+	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gcc: %w", err)
 	}
 
 	// The host sysroot reuses the target packages: in the Canadian-cross layout
 	// this GCC is configured with --target equal to the build triplet, so the
 	// target packages are the libraries the compiler links against.
-	if err := build.FillDeps(buildPkgs, targetPkgs, &sysrootPkgs.Inputs); err != nil {
+	if err := errors.Join(
+		build.AssignOptional(&sysrootPkgs.Inputs.LibC, targetPkgs, "glibc"),
+		build.Assign(&sysrootPkgs.Inputs.LinuxHeaders, targetPkgs, "linux-headers"),
+	); err != nil {
 		return nil, fmt.Errorf("failed to fill sysroot: %w", err)
 	}
-	if err := build.FillDeps(buildPkgs, hostPkgs, &sysrootPkgs); err != nil {
+	if err := errors.Join(
+		build.Assign(&sysrootPkgs.Bash, buildPkgs, "bash"),
+		build.Assign(&sysrootPkgs.CoreUtils, buildPkgs, "coreutils"),
+	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gcc host sysroot: %w", err)
 	}
 

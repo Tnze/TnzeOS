@@ -19,19 +19,18 @@ var configureArgs = []string{
 
 // ExeclinePkg builds execline, the scripting language used by s6.
 type ExeclinePkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+	Source *source.SourcePkg
+	Base   build.Pkg
 
-	Skalibs build.Pkg `dep-type:"sysroot,runtime" dep-name:"skalibs"`
+	Skalibs build.Pkg
 
-	// CC and TargetBinUtils are the compiler and binutils used to build. They
-	// have no dep-name tag, so [build.FillDeps] cannot fill them and rejects
-	// nil fields: set them before calling it, also for a native build.
-	CC             build.Pkg `dep-type:"build"`
-	TargetBinUtils build.Pkg `dep-type:"build"`
+	// CC and TargetBinUtils are the compiler and binutils used to build. Set
+	// them explicitly, also for a native build.
+	CC             build.Pkg
+	TargetBinUtils build.Pkg
 	// LibC and KernelHeaders provide the target sysroot for cross builds.
-	LibC          build.Pkg `dep-type:"sysroot,runtime"`
-	KernelHeaders build.Pkg `dep-type:"sysroot"`
+	LibC          build.Pkg
+	KernelHeaders build.Pkg
 
 	// Target is the GNU triplet of the target for cross builds. Empty means a
 	// native build.

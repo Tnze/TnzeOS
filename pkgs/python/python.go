@@ -2,6 +2,7 @@ package python
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -23,40 +24,40 @@ import (
 // ensurepip is disabled during the build (see configureArgs); pip is
 // bootstrapped on the target system later.
 type PythonPkg struct {
-	Source build.Pkg `dep-type:"input"`
+	Source build.Pkg
 
-	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
-	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
+	Bash      build.Pkg
+	BinUtils  build.Pkg
+	CoreUtils build.Pkg
+	DiffUtils build.Pkg
+	FindUtils build.Pkg
+	UtilLinux build.Pkg
 
-	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
-	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
-	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+	GAwk build.Pkg
+	Grep build.Pkg
+	Sed  build.Pkg
 
-	LibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
+	LibC build.Pkg
 
 	// Optional extension modules and the libraries they need.
-	ZLib     build.Pkg `dep-type:"runtime" dep-name:"zlib"`
-	XZ       build.Pkg `dep-type:"runtime" dep-name:"xz"`
-	LibFFI   build.Pkg `dep-type:"runtime" dep-name:"libffi"`
-	NCurses  build.Pkg `dep-type:"runtime" dep-name:"ncurses"`
-	Readline build.Pkg `dep-type:"runtime" dep-name:"readline"`
-	SQLite   build.Pkg `dep-type:"runtime" dep-name:"sqlite"`
-	BZip2    build.Pkg `dep-type:"runtime" dep-name:"bzip2"`
-	Zstd     build.Pkg `dep-type:"runtime" dep-name:"zstd"`
-	GDBM     build.Pkg `dep-type:"runtime" dep-name:"gdbm"`
-	OpenSSL  build.Pkg `dep-type:"runtime" dep-name:"openssl"`
+	ZLib     build.Pkg
+	XZ       build.Pkg
+	LibFFI   build.Pkg
+	NCurses  build.Pkg
+	Readline build.Pkg
+	SQLite   build.Pkg
+	BZip2    build.Pkg
+	Zstd     build.Pkg
+	GDBM     build.Pkg
+	OpenSSL  build.Pkg
 
-	CC       build.Toolchain `dep-type:"build"`
-	HostCC   build.Toolchain `dep-type:"build"`
-	Make     build.Pkg       `dep-type:"build" dep-name:"make"`
-	HostZLib build.Pkg       `dep-type:"build" dep-name:"zlib"`
+	CC       build.Toolchain
+	HostCC   build.Toolchain
+	Make     build.Pkg
+	HostZLib build.Pkg
 
 	// Only required when cross build
-	HostPython build.Pkg `dep-type:"build,optional" dep-name:"python"`
+	HostPython build.Pkg
 
 	PlatformTriplets   gnu.PlatformTriplets
 	ExtraConfigureArgs []string
@@ -80,7 +81,31 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		return nil, fmt.Errorf("failed to select build toolchain for python: %w", err)
 	}
 
-	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
+	if err := errors.Join(
+		build.Assign(&pkg.Bash, hostPkgs, "bash"),
+		build.Assign(&pkg.BinUtils, hostPkgs, "binutils"),
+		build.Assign(&pkg.CoreUtils, hostPkgs, "coreutils"),
+		build.Assign(&pkg.DiffUtils, hostPkgs, "diffutils"),
+		build.Assign(&pkg.FindUtils, hostPkgs, "findutils"),
+		build.Assign(&pkg.UtilLinux, hostPkgs, "util-linux"),
+		build.Assign(&pkg.GAwk, hostPkgs, "gawk"),
+		build.Assign(&pkg.Grep, hostPkgs, "grep"),
+		build.Assign(&pkg.Sed, hostPkgs, "sed"),
+		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
+		build.Assign(&pkg.ZLib, targetPkgs, "zlib"),
+		build.Assign(&pkg.XZ, targetPkgs, "xz"),
+		build.Assign(&pkg.LibFFI, targetPkgs, "libffi"),
+		build.Assign(&pkg.NCurses, targetPkgs, "ncurses"),
+		build.Assign(&pkg.Readline, targetPkgs, "readline"),
+		build.Assign(&pkg.SQLite, targetPkgs, "sqlite"),
+		build.Assign(&pkg.BZip2, targetPkgs, "bzip2"),
+		build.Assign(&pkg.Zstd, targetPkgs, "zstd"),
+		build.Assign(&pkg.GDBM, targetPkgs, "gdbm"),
+		build.Assign(&pkg.OpenSSL, targetPkgs, "openssl"),
+		build.Assign(&pkg.Make, hostPkgs, "make"),
+		build.Assign(&pkg.HostZLib, hostPkgs, "zlib"),
+		build.AssignOptional(&pkg.HostPython, hostPkgs, "python"),
+	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for python: %w", err)
 	}
 	return &pkg, nil

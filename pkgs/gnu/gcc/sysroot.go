@@ -16,12 +16,12 @@ type sysrootPkg struct {
 	PkgName string
 	Inputs  struct {
 		// When building with --without-headers, allowed to without this dep
-		LibC         build.Pkg `dep-type:"runtime,optional" dep-name:"glibc"`
-		LinuxHeaders build.Pkg `dep-type:"runtime" dep-name:"linux-headers"`
+		LibC         build.Pkg
+		LinuxHeaders build.Pkg
 	}
 
-	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
+	Bash      build.Pkg
+	CoreUtils build.Pkg
 }
 
 func (s *sysrootPkg) Packages() []build.Pkg {

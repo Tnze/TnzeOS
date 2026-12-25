@@ -1,6 +1,7 @@
 package llvm
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -28,29 +29,29 @@ import (
 type ClangPkg struct {
 	PkgName string
 
-	LLVMSource build.Pkg `dep-type:"input"`
+	LLVMSource build.Pkg
 
-	Bash      build.Pkg `dep-type:"build" dep-name:"bash"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	UtilLinux build.Pkg `dep-type:"build" dep-name:"util-linux"`
+	Bash      build.Pkg
+	CoreUtils build.Pkg
+	DiffUtils build.Pkg
+	FindUtils build.Pkg
+	UtilLinux build.Pkg
 
-	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
-	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
-	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+	GAwk build.Pkg
+	Grep build.Pkg
+	Sed  build.Pkg
 
-	Python build.Pkg `dep-type:"build" dep-name:"python"`
-	CMake  build.Pkg `dep-type:"build" dep-name:"cmake"`
-	Ninja  build.Pkg `dep-type:"build" dep-name:"ninja"`
+	Python build.Pkg
+	CMake  build.Pkg
+	Ninja  build.Pkg
 
 	// BuildCC compiles this package's own host binaries.
-	BuildCC build.Toolchain `dep-type:"build"`
+	BuildCC build.Toolchain
 
 	// HostLibC keeps the compiler running in consumers' build roots.
-	HostLibC build.Pkg `dep-type:"runtime" dep-name:"glibc|musl"`
-	Zstd     build.Pkg `dep-type:"runtime" dep-name:"zstd"`
-	NCurses  build.Pkg `dep-type:"runtime" dep-name:"ncurses"`
+	HostLibC build.Pkg
+	Zstd     build.Pkg
+	NCurses  build.Pkg
 
 	PlatformTriplets gnu.PlatformTriplets
 
@@ -80,7 +81,22 @@ func FromSource(buildPkgs, hostPkgs build.PkgProvider, sourceManager *source.Sou
 		return nil, fmt.Errorf("failed to select build toolchain for clang: %w", err)
 	}
 
-	if err := build.FillDeps(buildPkgs, hostPkgs, &pkg); err != nil {
+	if err := errors.Join(
+		build.Assign(&pkg.Bash, buildPkgs, "bash"),
+		build.Assign(&pkg.CoreUtils, buildPkgs, "coreutils"),
+		build.Assign(&pkg.DiffUtils, buildPkgs, "diffutils"),
+		build.Assign(&pkg.FindUtils, buildPkgs, "findutils"),
+		build.Assign(&pkg.UtilLinux, buildPkgs, "util-linux"),
+		build.Assign(&pkg.GAwk, buildPkgs, "gawk"),
+		build.Assign(&pkg.Grep, buildPkgs, "grep"),
+		build.Assign(&pkg.Sed, buildPkgs, "sed"),
+		build.Assign(&pkg.Python, buildPkgs, "python"),
+		build.Assign(&pkg.CMake, buildPkgs, "cmake"),
+		build.Assign(&pkg.Ninja, buildPkgs, "ninja"),
+		build.Assign(&pkg.HostLibC, hostPkgs, "glibc|musl"),
+		build.Assign(&pkg.Zstd, hostPkgs, "zstd"),
+		build.Assign(&pkg.NCurses, hostPkgs, "ncurses"),
+	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for clang: %w", err)
 	}
 	return &pkg, nil

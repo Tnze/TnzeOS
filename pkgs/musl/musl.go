@@ -15,14 +15,14 @@ import (
 // musl builds in the source tree, so the read-only source is copied to a
 // writable directory before running configure and make.
 type MuslPkg struct {
-	Source *source.SourcePkg `dep-type:"input"`
-	Base   build.Pkg         `dep-type:"build" dep-name:"base"`
+	Source *source.SourcePkg
+	Base   build.Pkg
 
-	// CC and TargetBinUtils are the compiler and binutils used to build. They
-	// have no dep-name tag, so [build.FillDeps] cannot fill them and rejects
-	// nil fields: set them before calling it, also for a native build.
-	CC             build.Pkg `dep-type:"build"`
-	TargetBinUtils build.Pkg `dep-type:"build"`
+	// CC and TargetBinUtils are the compiler and binutils used to build.
+	// They are not filled by dependency resolution, so set them before
+	// building, also for a native build.
+	CC             build.Pkg
+	TargetBinUtils build.Pkg
 
 	// Target is the target triplet for cross builds, e.g.
 	// "aarch64-linux-gnu". Empty means a native build.

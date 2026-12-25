@@ -1,6 +1,7 @@
 package glibc
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -12,32 +13,32 @@ import (
 
 type GLibCPkg struct {
 	PkgName string
-	Source  build.Pkg `dep-type:"input"`
+	Source  build.Pkg
 
 	// Bash provides /bin/sh for the configure script and its helpers.
-	Bash build.Pkg `dep-type:"build" dep-name:"bash"`
-	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
-	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
-	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+	Bash build.Pkg
+	GAwk build.Pkg
+	Grep build.Pkg
+	Sed  build.Pkg
 
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	Make      build.Pkg `dep-type:"build" dep-name:"make"`
-	Bison     build.Pkg `dep-type:"build" dep-name:"bison"`
-	M4        build.Pkg `dep-type:"build" dep-name:"m4"`
+	CoreUtils build.Pkg
+	DiffUtils build.Pkg
+	FindUtils build.Pkg
+	Make      build.Pkg
+	Bison     build.Pkg
+	M4        build.Pkg
 	// GZip compresses the locale charmaps during install.
-	GZip build.Pkg `dep-type:"build" dep-name:"gzip"`
+	GZip build.Pkg
 
 	// Python is used by glibc's build scripts.
-	Python build.Pkg `dep-type:"build" dep-name:"python"`
+	Python build.Pkg
 
 	// CC is the (cross) toolchain that produces the target libc.
-	CC build.Toolchain `dep-type:"build"`
+	CC build.Toolchain
 	// TargetBinUtils provides the target assembler/linker.
-	BinUtils build.Pkg `dep-type:"build" dep-name:"binutils"`
+	BinUtils build.Pkg
 	// KernelHeaders provides the target kernel headers, mounted in sysroot.
-	KernelHeaders build.Pkg `dep-type:"sysroot" dep-name:"linux-headers"`
+	KernelHeaders build.Pkg
 
 	PlatformTriplets   gnu.PlatformTriplets
 	ExtraConfigureArgs []string
@@ -58,7 +59,22 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		return nil, fmt.Errorf("failed to select C toolchain for glibc: %w", err)
 	}
 
-	if err := build.FillDeps(hostPkgs, targetPkgs, &pkg); err != nil {
+	if err := errors.Join(
+		build.Assign(&pkg.Bash, hostPkgs, "bash"),
+		build.Assign(&pkg.GAwk, hostPkgs, "gawk"),
+		build.Assign(&pkg.Grep, hostPkgs, "grep"),
+		build.Assign(&pkg.Sed, hostPkgs, "sed"),
+		build.Assign(&pkg.CoreUtils, hostPkgs, "coreutils"),
+		build.Assign(&pkg.DiffUtils, hostPkgs, "diffutils"),
+		build.Assign(&pkg.FindUtils, hostPkgs, "findutils"),
+		build.Assign(&pkg.Make, hostPkgs, "make"),
+		build.Assign(&pkg.Bison, hostPkgs, "bison"),
+		build.Assign(&pkg.M4, hostPkgs, "m4"),
+		build.Assign(&pkg.GZip, hostPkgs, "gzip"),
+		build.Assign(&pkg.Python, hostPkgs, "python"),
+		build.Assign(&pkg.BinUtils, hostPkgs, "binutils"),
+		build.Assign(&pkg.KernelHeaders, targetPkgs, "linux-headers"),
+	); err != nil {
 		return nil, err
 	}
 	return &pkg, nil

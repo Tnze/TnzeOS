@@ -2,7 +2,6 @@ package build
 
 import (
 	"io/fs"
-	"strings"
 )
 
 // Pkg is a package that the executor can build and that can appear in the
@@ -116,36 +115,4 @@ func (p PkgCategory) Name() string {
 	default:
 		return "out"
 	}
-}
-
-// depType is a bitmask of dependency roles, as declared by a `dep-type` tag.
-// A field may have several roles at once, e.g. `dep-type:"sysroot,runtime"`.
-type depType uint8
-
-const (
-	depBuild depType = 1 << iota
-	depRuntime
-	depSysroot
-	depInput
-	depOptional
-)
-
-func (t depType) has(other depType) bool { return t&other != 0 }
-
-func parseDepType(tag string) (deps depType) {
-	for typ := range strings.SplitSeq(tag, ",") {
-		switch strings.TrimSpace(typ) {
-		case "build":
-			deps |= depBuild
-		case "runtime":
-			deps |= depRuntime
-		case "sysroot":
-			deps |= depSysroot
-		case "input":
-			deps |= depInput
-		case "optional":
-			deps |= depOptional
-		}
-	}
-	return
 }

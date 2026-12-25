@@ -1,6 +1,7 @@
 package linux
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -12,21 +13,21 @@ import (
 
 // HeaderPkg installs the userspace view of the kernel headers, e.g. for glibc.
 type HeaderPkg struct {
-	Source build.Pkg `dep-type:"input"`
+	Source build.Pkg
 
-	Bash build.Pkg `dep-type:"build" dep-name:"bash"`
-	GAwk build.Pkg `dep-type:"build" dep-name:"gawk"`
-	Grep build.Pkg `dep-type:"build" dep-name:"grep"`
-	Sed  build.Pkg `dep-type:"build" dep-name:"sed"`
+	Bash build.Pkg
+	GAwk build.Pkg
+	Grep build.Pkg
+	Sed  build.Pkg
 
-	BinUtils  build.Pkg `dep-type:"build" dep-name:"binutils"`
-	CoreUtils build.Pkg `dep-type:"build" dep-name:"coreutils"`
-	DiffUtils build.Pkg `dep-type:"build" dep-name:"diffutils"`
-	FindUtils build.Pkg `dep-type:"build" dep-name:"findutils"`
-	Rsync     build.Pkg `dep-type:"build" dep-name:"rsync"`
-	Make      build.Pkg `dep-type:"build" dep-name:"make"`
+	BinUtils  build.Pkg
+	CoreUtils build.Pkg
+	DiffUtils build.Pkg
+	FindUtils build.Pkg
+	Rsync     build.Pkg
+	Make      build.Pkg
 
-	HostCC build.Toolchain `dep-type:"build"`
+	HostCC build.Toolchain
 
 	Arch string
 }
@@ -43,7 +44,18 @@ func FromSource(hostPkgs build.PkgProvider, sourceManager *source.SourceManager)
 		return nil, fmt.Errorf("failed to select host toolchain for linux-headers: %w", err)
 	}
 
-	if err := build.FillDeps(hostPkgs, nil, &pkg); err != nil {
+	if err := errors.Join(
+		build.Assign(&pkg.Bash, hostPkgs, "bash"),
+		build.Assign(&pkg.GAwk, hostPkgs, "gawk"),
+		build.Assign(&pkg.Grep, hostPkgs, "grep"),
+		build.Assign(&pkg.Sed, hostPkgs, "sed"),
+		build.Assign(&pkg.BinUtils, hostPkgs, "binutils"),
+		build.Assign(&pkg.CoreUtils, hostPkgs, "coreutils"),
+		build.Assign(&pkg.DiffUtils, hostPkgs, "diffutils"),
+		build.Assign(&pkg.FindUtils, hostPkgs, "findutils"),
+		build.Assign(&pkg.Rsync, hostPkgs, "rsync"),
+		build.Assign(&pkg.Make, hostPkgs, "make"),
+	); err != nil {
 		return nil, err
 	}
 	return &pkg, nil
