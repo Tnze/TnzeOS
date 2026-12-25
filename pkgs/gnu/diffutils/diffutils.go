@@ -112,6 +112,7 @@ func (p *DiffutilsPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	ctx.SetEnv("CONFIG_SITE", config)
 
+	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	ctx.SetEnv("CC", p.CC.CC)
