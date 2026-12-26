@@ -89,8 +89,9 @@ func (s inputStep) hash(h hash.Hash) {
 }
 
 type runStep struct {
-	desc string
-	argv []string
+	desc    string
+	workDir string
+	argv    []string
 }
 
 func (s runStep) hash(h hash.Hash) {
@@ -98,6 +99,9 @@ func (s runStep) hash(h hash.Hash) {
 	writeLen(h, uint64(len(s.argv)))
 	for _, arg := range s.argv {
 		writeString(h, arg)
+	}
+	if s.workDir != "" {
+		writeString(h, s.workDir)
 	}
 }
 
@@ -477,13 +481,28 @@ func (c *planContext) JobServer() string {
 }
 
 func (c *planContext) Run(desc string, command ...string) error {
+	return c.recordRun(desc, "", command...)
+}
+
+func (c *planContext) RunAt(desc string, workingDir string, command ...string) error {
+	if workingDir != "" {
+		if path.IsAbs(workingDir) {
+			workingDir = path.Clean(workingDir)
+		} else {
+			workingDir = path.Join(containerWorkDir, workingDir)
+		}
+	}
+	return c.recordRun(desc, workingDir, command...)
+}
+
+func (c *planContext) recordRun(desc string, workingDir string, command ...string) error {
 	if len(command) == 0 {
 		err := errors.New("invalid command")
 		c.setErr(err)
 		return err
 	}
 	argv := slices.Clone(command)
-	c.steps = append(c.steps, runStep{desc: desc, argv: argv})
+	c.steps = append(c.steps, runStep{desc: desc, workDir: workingDir, argv: argv})
 	return nil
 }
 

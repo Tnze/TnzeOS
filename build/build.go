@@ -92,6 +92,7 @@ type BuildContext interface {
 	// human-readable description of the step (for example "configure", "make"
 	// or "make-install") used as a hint for log file naming.
 	Run(desc string, command ...string) error
+	RunAt(desc string, workingDir string, command ...string) error
 
 	// SetRootWritable keeps the container root (/) writable for all later Run
 	// calls; by default it is remounted read-only after the child mounts.

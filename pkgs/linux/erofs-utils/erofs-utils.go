@@ -22,8 +22,10 @@ type EroFSUtilsPkg struct {
 	FindUtils build.Pkg
 	UtilLinux build.Pkg
 
-	CC   build.Toolchain
-	Make build.Pkg
+	CC       build.Toolchain
+	Make     build.Pkg
+	Autoconf build.Pkg
+	Automake build.Pkg
 
 	LibC build.Pkg
 
@@ -51,6 +53,8 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.FindUtils, hostPkgs, "findutils"),
 		build.Assign(&pkg.UtilLinux, hostPkgs, "util-linux"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
+		build.Assign(&pkg.Autoconf, hostPkgs, "autoconf"),
+		build.Assign(&pkg.Automake, hostPkgs, "automake"),
 		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for util-linux: %w", err)
@@ -78,6 +82,8 @@ func (e *EroFSUtilsPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(e.UtilLinux)
 	ctx.InstallBuild(e.CC)
 	ctx.InstallBuild(e.Make)
+	ctx.InstallBuild(e.Autoconf)
+	ctx.InstallBuild(e.Automake)
 	ctx.InstallSysroot(e.LibC)
 
 	src, err := ctx.WritableInputPkg(e.Source, "source")
@@ -88,7 +94,7 @@ func (e *EroFSUtilsPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	if err := ctx.Run("autogen", filepath.Join(src, "autogen.sh")); err != nil {
+	if err := ctx.RunAt("autogen", src, "./autogen.sh"); err != nil {
 		return err
 	}
 

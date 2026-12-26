@@ -775,6 +775,10 @@ func (e *planExecutor) execRun(s runStep) error {
 		args = append(args, "--remount-ro", "/")
 	}
 
+	chdir := e.workdir
+	if s.workDir != "" {
+		chdir = s.workDir
+	}
 	args = append(args,
 		"--unshare-all",
 		"--clearenv",
@@ -782,7 +786,7 @@ func (e *planExecutor) execRun(s runStep) error {
 		"--new-session",
 		"--cap-drop", "ALL",
 		"--hostname", "build-host",
-		"--chdir", e.workdir,
+		"--chdir", chdir,
 	)
 
 	for name, value := range e.envs.AscendAll() {
