@@ -20,7 +20,7 @@ type SourcePkg struct {
 }
 
 // Name implements [build.Pkg].
-func (s *SourcePkg) Name() string { return s.PkgName }
+func (s *SourcePkg) Name() string { return s.PkgName + "-src" }
 
 // Version implements [build.Pkg].
 func (s *SourcePkg) Version() string { return s.PkgVersion }

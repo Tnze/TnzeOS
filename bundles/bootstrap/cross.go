@@ -56,6 +56,11 @@ func crossGCC(
 		return nil, fmt.Errorf("failed to create final cross gcc pkg: %w", err)
 	}
 	crossGCCPkg.TargetCC = asOnlyToolchain
+	crossGCCPkg.ExtraConfigureArgs = []string{
+		// A cross gcc needs a "--with-sysroot" configure argument.
+		// Otherwise it will not able to found header files in some case.
+		"--with-sysroot=/sysroot",
+	}
 
 	gccInitialPkg.PkgName = "gcc-init"
 	glibcInitial.PkgName = "glibc-init"

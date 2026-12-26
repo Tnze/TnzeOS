@@ -55,11 +55,8 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	pkg.PkgName = "glibc"
 	pkg.PlatformTriplets = triplets
 
-	if err := build.SelectToolchain(&pkg.CC, hostPkgs, triplets.Host); err != nil {
-		return nil, fmt.Errorf("failed to select C toolchain for glibc: %w", err)
-	}
-
 	if err := errors.Join(
+		build.SelectToolchain(&pkg.CC, hostPkgs, triplets.Host),
 		build.Assign(&pkg.Bash, hostPkgs, "bash"),
 		build.Assign(&pkg.GAwk, hostPkgs, "gawk"),
 		build.Assign(&pkg.Grep, hostPkgs, "grep"),
@@ -129,6 +126,7 @@ func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	args = append(args, g.ExtraConfigureArgs...)
 	args = append(args, "CC="+g.CC.CC)
+	args = append(args, "CPP="+g.CC.CPP)
 
 	ctx.SetEnv("CPPFLAGS", "--sysroot=/sysroot")
 	if s := strings.Join(g.CC.CFLAGS, " "); s != "" {

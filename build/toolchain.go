@@ -39,6 +39,7 @@ type Toolchain struct {
 
 	CC  string
 	CXX string
+	CPP string
 	AR  string
 	AS  string
 

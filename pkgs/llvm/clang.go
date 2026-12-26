@@ -130,6 +130,7 @@ func (p *ClangPkg) LookupToolchain(triple string) (build.Toolchain, bool) {
 		Triple:          triple,
 		CC:              "clang",
 		CXX:             "clang++",
+		CPP:             "clang-cpp",
 		AR:              "llvm-ar",
 		CFLAGS:          []string{target},
 		CXXFLAGS:        []string{target},
@@ -271,8 +272,8 @@ func defaultTargetsToBuild(triplets gnu.PlatformTriplets) string {
 // or "" when unknown.
 func backendForTriplet(triplet string) string {
 	arch := triplet
-	if i := strings.Index(triplet, "-"); i >= 0 {
-		arch = triplet[:i]
+	if before, _, ok := strings.Cut(triplet, "-"); ok {
+		arch = before
 	}
 	switch strings.ToLower(arch) {
 	case "x86_64", "i386", "i486", "i586", "i686":

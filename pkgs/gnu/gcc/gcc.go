@@ -280,10 +280,12 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 	args = append(args,
 		"CC_FOR_BUILD="+g.BuildCC.CC,
 		"CXX_FOR_BUILD="+g.BuildCC.CXX,
+		"CPP_FOR_BUILD="+g.BuildCC.CPP,
 		"AR_FOR_BUILD="+g.BuildCC.AR,
 		"AS_FOR_BUILD="+g.BuildCC.AS,
 		"CC="+g.CC.CC,
 		"CXX="+g.CC.CXX,
+		"CPP="+g.CC.CPP,
 		"AR="+g.CC.AR,
 		"AS="+g.CC.AS,
 	)
@@ -292,6 +294,7 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 		args = append(args,
 			"CC_FOR_TARGET="+g.TargetCC.CC,
 			"CXX_FOR_TARGET="+g.TargetCC.CXX,
+			"CPP_FOR_TARGET="+g.TargetCC.CPP,
 			"AR_FOR_TARGET="+g.TargetCC.AR,
 			"AS_FOR_TARGET="+g.TargetCC.AS,
 		)
@@ -306,6 +309,8 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 	if len(g.BuildCC.LDFLAGS) > 0 {
 		args = append(args, "LDFLAGS="+strings.Join(g.BuildCC.LDFLAGS, " "))
 	}
+
+	ctx.Symlink("/usr/bin/cpp", "/lib/cpp")
 
 	if err := ctx.Run("configure", args...); err != nil {
 		return err
@@ -323,11 +328,18 @@ func (g *GCCPkg) LookupToolchain(triple string) (build.Toolchain, bool) {
 		return build.Toolchain{}, false
 	}
 	prefix := g.PlatformTriplets.Target + "-"
+
+	var cppPrefix string
+	if g.PlatformTriplets.Host != g.PlatformTriplets.Target {
+		// Only cross-toolchains has prefixed cpp executable
+		cppPrefix = prefix
+	}
 	return build.Toolchain{
 		ToolchainBundle: g,
 		Triple:          triple,
 		CC:              prefix + "gcc",
 		CXX:             prefix + "g++",
+		CPP:             cppPrefix + "cpp",
 		AR:              prefix + "gcc-ar",
 		AS:              g.HostCrossBinUtils.ToolPrefix() + "as", // Provided by runtime dependency: binutils
 	}, true

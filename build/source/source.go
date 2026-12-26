@@ -263,7 +263,7 @@ func (s *SourceManager) downloadOne(ctx context.Context, pkg *source.SourcePkg) 
 		return err
 	}
 
-	u, upstreamHash, err := s.lookup(pkg.Name(), pkg.Version())
+	u, upstreamHash, err := s.lookup(pkg.PkgName, pkg.PkgVersion)
 	if err != nil {
 		return err
 	}

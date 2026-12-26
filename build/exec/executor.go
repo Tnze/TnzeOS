@@ -338,8 +338,10 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			onerror(err)
 			return
 		}
+
+		fullTmpDir := filepath.Join(b.targetDir, tmpDir)
 		for _, subdir := range []string{"overlay-upper", "overlay-work"} {
-			if err := os.Mkdir(filepath.Join(fullWorkDir, subdir), 0755); err != nil {
+			if err := os.Mkdir(filepath.Join(fullTmpDir, subdir), 0755); err != nil {
 				onerror(fmt.Errorf("failed to create work dir %q: %w", subdir, err))
 				return
 			}
@@ -725,8 +727,8 @@ func (e *planExecutor) execRun(s runStep) error {
 		args = append(args, "--overlay-src", e.buildrootHost)
 		args = append(args,
 			"--overlay",
-			filepath.Join(e.workingDirHost, "overlay-upper"),
-			filepath.Join(e.workingDirHost, "overlay-work"),
+			filepath.Join(e.tmpDirHost, "overlay-upper"),
+			filepath.Join(e.tmpDirHost, "overlay-work"),
 			"/",
 		)
 	}
