@@ -129,6 +129,8 @@ func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	args = append(args, g.ExtraConfigureArgs...)
 	args = append(args, "CC="+g.CC.CC)
+
+	ctx.SetEnv("CPPFLAGS", "--sysroot=/sysroot")
 	if s := strings.Join(g.CC.CFLAGS, " "); s != "" {
 		ctx.SetEnv("CFLAGS", s)
 	}
@@ -144,11 +146,8 @@ func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
 	}
 
 	libDir := "/usr/lib"
-	configparms := fmt.Sprintf(
-		`printf 'slibdir=%s\nrtlddir=%s\nrootsbindir=/usr/bin\n' > configparms`,
-		libDir, libDir,
-	)
-	if err := ctx.Run("glibc-configparms", "bash", "-c", configparms); err != nil {
+	configparms := fmt.Sprintf("slibdir=%s\nrtlddir=%s\nrootsbindir=/usr/bin\n", libDir, libDir)
+	if _, err := ctx.InputString(configparms, "configparms"); err != nil {
 		return err
 	}
 
