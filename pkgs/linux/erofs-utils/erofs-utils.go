@@ -3,7 +3,6 @@ package erofsutils
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
@@ -26,7 +25,11 @@ type EroFSUtilsPkg struct {
 	Make     build.Pkg
 	Autoconf build.Pkg
 	Automake build.Pkg
+	Libtool  build.Pkg
+	Pkgconf  build.Pkg
 
+	XZ   build.Pkg
+	Zstd build.Pkg
 	LibC build.Pkg
 
 	PlatformTriplets gnu.PlatformTriplets
@@ -55,6 +58,10 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.Make, hostPkgs, "make"),
 		build.Assign(&pkg.Autoconf, hostPkgs, "autoconf"),
 		build.Assign(&pkg.Automake, hostPkgs, "automake"),
+		build.Assign(&pkg.Libtool, hostPkgs, "libtool"),
+		build.Assign(&pkg.Pkgconf, hostPkgs, "pkgconf"),
+		build.Assign(&pkg.XZ, hostPkgs, "xz"),
+		build.Assign(&pkg.Zstd, hostPkgs, "zstd"),
 		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for util-linux: %w", err)
@@ -84,6 +91,10 @@ func (e *EroFSUtilsPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(e.Make)
 	ctx.InstallBuild(e.Autoconf)
 	ctx.InstallBuild(e.Automake)
+	ctx.InstallBuild(e.Libtool)
+	ctx.InstallBuild(e.Pkgconf)
+	ctx.InstallBuild(e.XZ)
+	ctx.InstallBuild(e.Zstd)
 	ctx.InstallSysroot(e.LibC)
 
 	src, err := ctx.WritableInputPkg(e.Source, "source")
@@ -98,18 +109,25 @@ func (e *EroFSUtilsPkg) Evaluate(ctx build.BuildContext) error {
 		return err
 	}
 
-	if err := ctx.Run(
+	// liblz4 and libfuse are not part of the available build dependencies
+	// yet; liblzma comes from xz and libzstd from zstd.
+	if err := ctx.RunAt(
 		"configure",
-		filepath.Join(src, "configure"),
-		"--enable-lz4",
+		src,
+		"./configure",
+		"--disable-lz4",
 		"--enable-lzma",
-		"--enable-fuse",
+		"--disable-fuse",
 		"--with-libzstd",
 	); err != nil {
 		return err
 	}
 
-	if err := ctx.Run("make", "make"); err != nil {
+	if err := ctx.RunAt("make", src, "make"); err != nil {
+		return err
+	}
+
+	if err := ctx.RunAt("make", src, "make", "install", "DESTDIR="+ctx.Output()); err != nil {
 		return err
 	}
 
