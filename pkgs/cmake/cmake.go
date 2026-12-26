@@ -57,11 +57,8 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	pkg.Source = source
 	pkg.PlatformTriplets = triplets
 
-	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
-		return nil, fmt.Errorf("failed to select C toolchain for cmake: %w", err)
-	}
-
 	if err := errors.Join(
+		build.SelectToolchain(&pkg.CC, hostPkgs, triplets.Host),
 		build.Assign(&pkg.Bash, hostPkgs, "bash"),
 		build.Assign(&pkg.CoreUtils, hostPkgs, "coreutils"),
 		build.Assign(&pkg.DiffUtils, hostPkgs, "diffutils"),

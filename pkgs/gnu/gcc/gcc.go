@@ -11,64 +11,43 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
-const (
-	// languages are the front ends enabled in the compiler. C++ is required by
-	// build systems such as binutils' gprofng.
-	defaultLanguages = "c,c++"
-)
-
-// https://gcc.gnu.org/pub/gcc/releases/gcc-16.2.0/gcc-16.2.0.tar.xz
-
-// GCCPkg builds a compiler using the same Canadian-cross layout for every
-// target, including a native one. Three directory trees are involved:
-//
-//   - the build tools, mounted at / from the package's build dependencies;
-//   - the target sysroot, mounted at /sysroot from LibC and LinuxHeaders;
-//   - the host sysroot, merged by [sysrootPkg] and exposed with ctx.Input.
-//
-// The host sysroot is what the compiler binary itself links against. Keeping it
-// separate from the target sysroot makes the recipe identical when the host and
-// target triplets actually differ.
 type GCCPkg struct {
 	PkgName string
 	Source  build.Pkg
+
+	// Packages runs on build
 
 	Bash      build.Pkg
 	CoreUtils build.Pkg
 	DiffUtils build.Pkg
 	FindUtils build.Pkg
 	UtilLinux build.Pkg
+	GAwk      build.Pkg
+	Grep      build.Pkg
+	Sed       build.Pkg
+	M4        build.Pkg
+	Make      build.Pkg
+	Tar       build.Pkg
 
-	GAwk build.Pkg
-	Grep build.Pkg
-	Sed  build.Pkg
+	BuildCC build.Toolchain
+	CC      build.Toolchain
+	// TargetCC is used to compile libc++ for target platform. This is required
+	// in case of Build != Host, the generated compiler could not run on build machine.
+	TargetCC build.Toolchain
 
-	M4   build.Pkg
-	Make build.Pkg
-	Tar  build.Pkg
+	// Packages runs on host
 
-	BuildCC  build.Toolchain
-	CC       build.Toolchain
-	TargetCC build.Toolchain // for target libs
+	HostLibC          build.Pkg
+	HostGMP           build.Pkg
+	HostMPFR          build.Pkg
+	HostMPC           build.Pkg
+	HostCrossBinUtils build.BinUtilsPkg
 
-	// Host sysroot members: the libraries the compiler itself links against.
-	HostGMP  build.Pkg
-	HostMPFR build.Pkg
-	HostMPC  build.Pkg
+	// Packages runs on target
 
-	// Runtime deps are mounted at /sysroot. When another package declares this
-	// compiler as a build dependency, its runtime closure is merged into that
-	// package's build container root, so the compiler and its shared libraries
-	// can run.
-	HostLibC        build.Pkg
-	RuntimeGMP      build.Pkg
-	RuntimeMPFR     build.Pkg
-	RuntimeMPC      build.Pkg
-	RuntimeBinUtils build.BinUtilsPkg
+	TargetSysroot build.Pkg
 
-	// HostSysroot merges the host sysroot members into a single input
-	// directory exposed with [build.BuildContext.Input].
-	HostSysroot build.Pkg
+	// Additional options
 
 	PlatformTriplets   gnu.PlatformTriplets
 	Languages          string
@@ -79,7 +58,6 @@ func FromSource(
 	buildPkgs, hostPkgs, targetPkgs build.PkgProvider,
 	sourceManager *source.SourceManager,
 	triplets gnu.PlatformTriplets,
-	binutils build.BinUtilsPkg,
 ) (*GCCPkg, error) {
 	source, err := sourceManager.Fetch("gcc")
 	if err != nil {
@@ -90,27 +68,18 @@ func FromSource(
 	pkg.PkgName = "gcc"
 	pkg.Source = source
 	pkg.PlatformTriplets = triplets
-	pkg.Languages = defaultLanguages
+	pkg.Languages = "c,c++"
 
-	if pkg.BuildCC, err = build.SelectToolchain(buildPkgs, triplets.Build); err != nil {
-		return nil, fmt.Errorf("failed to select build toolchain for gcc: %w", err)
-	}
-	if pkg.CC, err = build.SelectToolchain(buildPkgs, triplets.Host); err != nil {
-		return nil, fmt.Errorf("failed to select host toolchain for gcc: %w", err)
-	}
 	if triplets.Build != triplets.Host {
-		if pkg.TargetCC, err = build.SelectToolchain(buildPkgs, triplets.Target); err != nil {
-			return nil, fmt.Errorf("failed to select target toolchain for gcc: %w", err)
+		if err := build.SelectToolchain(&pkg.TargetCC, buildPkgs, triplets.Target); err != nil {
+			return nil, fmt.Errorf("failed to select target toolchain: %w", err)
 		}
 	}
-	pkg.RuntimeBinUtils = binutils
-
-	// Set the host sysroot package before filling dependencies below.
-	var sysrootPkgs sysrootPkg
-	sysrootPkgs.PkgName = "gcc-host-sysroot"
-	pkg.HostSysroot = &sysrootPkgs
 
 	if err := errors.Join(
+		build.SelectToolchain(&pkg.BuildCC, buildPkgs, triplets.Build),
+		build.SelectToolchain(&pkg.CC, buildPkgs, triplets.Host),
+
 		build.Assign(&pkg.Bash, buildPkgs, "bash"),
 		build.Assign(&pkg.CoreUtils, buildPkgs, "coreutils"),
 		build.Assign(&pkg.DiffUtils, buildPkgs, "diffutils"),
@@ -122,32 +91,33 @@ func FromSource(
 		build.Assign(&pkg.M4, buildPkgs, "m4"),
 		build.Assign(&pkg.Make, buildPkgs, "make"),
 		build.Assign(&pkg.Tar, buildPkgs, "tar"),
+
 		build.Assign(&pkg.HostGMP, hostPkgs, "gmp"),
 		build.Assign(&pkg.HostMPFR, hostPkgs, "mpfr"),
 		build.Assign(&pkg.HostMPC, hostPkgs, "mpc"),
 		build.Assign(&pkg.HostLibC, hostPkgs, "glibc|musl"),
-		build.Assign(&pkg.RuntimeGMP, hostPkgs, "gmp"),
-		build.Assign(&pkg.RuntimeMPFR, hostPkgs, "mpfr"),
-		build.Assign(&pkg.RuntimeMPC, hostPkgs, "mpc"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gcc: %w", err)
 	}
 
-	// The host sysroot reuses the target packages: in the Canadian-cross layout
-	// this GCC is configured with --target equal to the build triplet, so the
-	// target packages are the libraries the compiler links against.
-	if err := errors.Join(
-		build.AssignOptional(&sysrootPkgs.Inputs.LibC, targetPkgs, "glibc"),
-		build.Assign(&sysrootPkgs.Inputs.LinuxHeaders, targetPkgs, "linux-headers"),
-	); err != nil {
-		return nil, fmt.Errorf("failed to fill sysroot: %w", err)
+	if err = build.SelectBinUtils(&pkg.HostCrossBinUtils, hostPkgs, triplets.Target); err != nil {
+		return nil, fmt.Errorf("could not found a binutils targeting %s in provided hostPkgs", triplets.Target)
 	}
+
+	// Set the target sysroot package before filling dependencies below.
+	var sysrootPkgs sysrootPkg
+	sysrootPkgs.PkgName = "gcc-target-sysroot"
+
 	if err := errors.Join(
 		build.Assign(&sysrootPkgs.Bash, buildPkgs, "bash"),
 		build.Assign(&sysrootPkgs.CoreUtils, buildPkgs, "coreutils"),
+		build.Assign(&sysrootPkgs.Inputs.LibC, targetPkgs, "glibc"),
+		build.Assign(&sysrootPkgs.Inputs.LinuxHeaders, targetPkgs, "linux-headers"),
 	); err != nil {
-		return nil, fmt.Errorf("failed to fill dependencies for gcc host sysroot: %w", err)
+		return nil, fmt.Errorf("failed to fill target-sysroot: %w", err)
 	}
+
+	pkg.TargetSysroot = &sysrootPkgs
 
 	return &pkg, nil
 }
@@ -158,7 +128,6 @@ func FromSourceInitial(
 	buildPkgs, hostPkgs, targetPkgs build.PkgProvider,
 	sourceManager *source.SourceManager,
 	triplets gnu.PlatformTriplets,
-	binutils build.BinUtilsPkg,
 ) (*GCCPkg, error) {
 	source, err := sourceManager.Fetch("gcc")
 	if err != nil {
@@ -171,20 +140,10 @@ func FromSourceInitial(
 	pkg.PlatformTriplets = triplets
 	pkg.Languages = "c"
 
-	if pkg.BuildCC, err = build.SelectToolchain(buildPkgs, triplets.Build); err != nil {
-		return nil, fmt.Errorf("failed to select build toolchain for gcc: %w", err)
-	}
-	if pkg.CC, err = build.SelectToolchain(buildPkgs, triplets.Host); err != nil {
-		return nil, fmt.Errorf("failed to select host toolchain for gcc: %w", err)
-	}
-	pkg.RuntimeBinUtils = binutils
-
-	// Set the host sysroot package before filling dependencies below.
-	var sysrootPkgs sysrootPkg
-	sysrootPkgs.PkgName = "gcc-host-sysroot"
-	pkg.HostSysroot = &sysrootPkgs
-
 	if err := errors.Join(
+		build.SelectToolchain(&pkg.BuildCC, buildPkgs, triplets.Build),
+		build.SelectToolchain(&pkg.CC, buildPkgs, triplets.Host),
+
 		build.Assign(&pkg.Bash, buildPkgs, "bash"),
 		build.Assign(&pkg.CoreUtils, buildPkgs, "coreutils"),
 		build.Assign(&pkg.DiffUtils, buildPkgs, "diffutils"),
@@ -200,28 +159,27 @@ func FromSourceInitial(
 		build.Assign(&pkg.HostMPFR, hostPkgs, "mpfr"),
 		build.Assign(&pkg.HostMPC, hostPkgs, "mpc"),
 		build.Assign(&pkg.HostLibC, hostPkgs, "glibc|musl"),
-		build.Assign(&pkg.RuntimeGMP, hostPkgs, "gmp"),
-		build.Assign(&pkg.RuntimeMPFR, hostPkgs, "mpfr"),
-		build.Assign(&pkg.RuntimeMPC, hostPkgs, "mpc"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gcc: %w", err)
 	}
 
-	// The host sysroot reuses the target packages: in the Canadian-cross layout
-	// this GCC is configured with --target equal to the build triplet, so the
-	// target packages are the libraries the compiler links against.
-	if err := errors.Join(
-		build.AssignOptional(&sysrootPkgs.Inputs.LibC, targetPkgs, "glibc"),
-		build.Assign(&sysrootPkgs.Inputs.LinuxHeaders, targetPkgs, "linux-headers"),
-	); err != nil {
-		return nil, fmt.Errorf("failed to fill sysroot: %w", err)
+	if err = build.SelectBinUtils(&pkg.HostCrossBinUtils, hostPkgs, triplets.Target); err != nil {
+		return nil, fmt.Errorf("could not found a binutils targeting %s in provided hostPkgs", triplets.Target)
 	}
+
+	var sysrootPkgs sysrootPkg
+	sysrootPkgs.PkgName = "gcc-target-sysroot"
+
 	if err := errors.Join(
 		build.Assign(&sysrootPkgs.Bash, buildPkgs, "bash"),
 		build.Assign(&sysrootPkgs.CoreUtils, buildPkgs, "coreutils"),
+		build.AssignOptional(&sysrootPkgs.Inputs.LibC, targetPkgs, "glibc"),
+		build.Assign(&sysrootPkgs.Inputs.LinuxHeaders, targetPkgs, "linux-headers"),
 	); err != nil {
-		return nil, fmt.Errorf("failed to fill dependencies for gcc host sysroot: %w", err)
+		return nil, fmt.Errorf("failed to fill target-sysroot: %w", err)
 	}
+
+	pkg.TargetSysroot = &sysrootPkgs
 
 	pkg.ExtraConfigureArgs = []string{
 		"--without-headers",
@@ -283,26 +241,15 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallSysroot(g.HostGMP)
 	ctx.InstallSysroot(g.HostMPFR)
 	ctx.InstallSysroot(g.HostMPC)
-
 	ctx.InstallSysroot(g.HostLibC)
-	ctx.InstallSysroot(g.RuntimeGMP)
-	ctx.InstallSysroot(g.RuntimeMPFR)
-	ctx.InstallSysroot(g.RuntimeMPC)
-	ctx.InstallSysroot(g.RuntimeBinUtils)
-	if g.PlatformTriplets.HostRunnable() {
-		ctx.InstallBuild(g.HostLibC)
-		ctx.InstallBuild(g.RuntimeGMP)
-		ctx.InstallBuild(g.RuntimeMPFR)
-		ctx.InstallBuild(g.RuntimeMPC)
-		ctx.InstallBuild(g.RuntimeBinUtils)
-	}
+	ctx.InstallSysroot(g.HostCrossBinUtils)
 
-	src, err := ctx.InputPkg(g.Source, "source")
+	src, err := ctx.InputPkg(g.Source, "/source")
 	if err != nil {
 		return err
 	}
 
-	hostSysroot, err := ctx.InputPkg(g.HostSysroot, "host-sysroot")
+	targetSysroot, err := ctx.InputPkg(g.TargetSysroot, "/target-sysroot")
 	if err != nil {
 		return err
 	}
@@ -310,15 +257,14 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	if err := ctx.Run("configure", filepath.Join(src, "configure"), "--help"); err != nil {
+	if err := ctx.Run("configure-help", filepath.Join(src, "configure"), "--help"); err != nil {
 		return err
 	}
 
 	args := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
-		"--with-sysroot=/sysroot",
-		"--with-build-sysroot=" + hostSysroot,
+		"--with-build-sysroot=" + targetSysroot,
 		"--with-gmp=/sysroot/usr",
 		"--with-mpfr=/sysroot/usr",
 		"--with-mpc=/sysroot/usr",
@@ -383,7 +329,7 @@ func (g *GCCPkg) LookupToolchain(triple string) (build.Toolchain, bool) {
 		CC:              prefix + "gcc",
 		CXX:             prefix + "g++",
 		AR:              prefix + "gcc-ar",
-		AS:              g.RuntimeBinUtils.ToolPrefix() + "as", // Provided by runtime dependency: binutils
+		AS:              g.HostCrossBinUtils.ToolPrefix() + "as", // Provided by runtime dependency: binutils
 	}, true
 }
 

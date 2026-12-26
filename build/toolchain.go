@@ -49,9 +49,9 @@ type Toolchain struct {
 
 // SelectToolchain picks the first bundle in provider that can compile for
 // triple. Provider order is the preference policy.
-func SelectToolchain(provider PkgProvider, triple string) (Toolchain, error) {
+func SelectToolchain(out *Toolchain, provider PkgProvider, triple string) error {
 	if provider == nil {
-		return Toolchain{}, fmt.Errorf("no provider for toolchain targeting %s", triple)
+		return fmt.Errorf("no provider for toolchain targeting %s", triple)
 	}
 
 	var candidates []string
@@ -62,13 +62,29 @@ func SelectToolchain(provider PkgProvider, triple string) (Toolchain, error) {
 		}
 		candidates = append(candidates, fmt.Sprintf("%s-%s", tb.Name(), tb.Version()))
 		if tc, ok := tb.LookupToolchain(triple); ok {
-			return tc, nil
+			*out = tc
+			return nil
 		}
 	}
 
 	if len(candidates) == 0 {
-		return Toolchain{}, fmt.Errorf("no toolchain package providing target %s", triple)
+		return fmt.Errorf("no toolchain package providing target %s", triple)
 	}
-	return Toolchain{}, fmt.Errorf(
-		"none of the toolchain candidates %v provides target %s", candidates, triple)
+	return fmt.Errorf("none of the toolchain candidates %v provides target %s", candidates, triple)
+}
+
+func SelectBinUtils(out *BinUtilsPkg, provider PkgProvider, triple string) error {
+	if provider == nil {
+		return fmt.Errorf("no provider for binutil targeting %s", triple)
+	}
+
+	for pkg := range provider.AllPkgs() {
+		if binutils, ok := pkg.(BinUtilsPkg); ok {
+			if binutils.Target() == triple {
+				*out = binutils
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("binutils for target %s is not found", triple)
 }

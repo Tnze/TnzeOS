@@ -126,8 +126,8 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failed to create rsync pkg: %w", err)
 	}
 
-	hostCC, err := build.SelectToolchain(prebuilts, hostTriplet)
-	if err != nil {
+	var hostCC build.Toolchain
+	if err := build.SelectToolchain(&hostCC, prebuilts, hostTriplet); err != nil {
 		return nil, fmt.Errorf("failed to select host toolchain: %w", err)
 	}
 
@@ -190,7 +190,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create binutils pkg: %w", err)
 	}
-	binutilsPkg.HostCC = hostCC
+	binutilsPkg.BuildCC = hostCC
 	bundle.BinUtils = binutilsPkg
 
 	// coreutils
@@ -226,7 +226,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create bash pkg: %w", err)
 	}
-	bashPkg.HostCC = hostCC
+	bashPkg.BuildCC = hostCC
 	bundle.Bash = bashPkg
 
 	// gawk
@@ -259,7 +259,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	bundle.MPC = mpcPkg
 
 	// gcc
-	gccPkg, err := gcc.FromSource(hostPkgs, &bundle, &bundle, sourceManager, triplets, binutilsPkg)
+	gccPkg, err := gcc.FromSource(hostPkgs, &bundle, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failedto create gcc pkg: %w", err)
 	}

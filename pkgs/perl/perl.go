@@ -47,7 +47,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	// Perl runs on the build machine to configure OpenSSL, so use the build
 	// toolchain.
-	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Build); err != nil {
+	if err := build.SelectToolchain(&pkg.CC, hostPkgs, triplets.Build); err != nil {
 		return nil, fmt.Errorf("failed to select build toolchain for perl: %w", err)
 	}
 

@@ -77,7 +77,7 @@ func FromSource(buildPkgs, hostPkgs build.PkgProvider, sourceManager *source.Sou
 	pkg.TargetsToBuild = defaultTargetsToBuild(triplets)
 	pkg.BuildTargets = []string{"clang", "lld", "llvm-ar"}
 
-	if pkg.BuildCC, err = build.SelectToolchain(buildPkgs, triplets.Host); err != nil {
+	if err := build.SelectToolchain(&pkg.BuildCC, buildPkgs, triplets.Host); err != nil {
 		return nil, fmt.Errorf("failed to select build toolchain for clang: %w", err)
 	}
 

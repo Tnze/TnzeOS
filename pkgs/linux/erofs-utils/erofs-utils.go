@@ -40,7 +40,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	pkg.Source = source
 	pkg.PlatformTriplets = triplets
 
-	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
+	if err := build.SelectToolchain(&pkg.CC, hostPkgs, triplets.Host); err != nil {
 		return nil, fmt.Errorf("failed to select C toolchain for util-linux: %w", err)
 	}
 	if err := errors.Join(
@@ -79,9 +79,6 @@ func (e *EroFSUtilsPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(e.CC)
 	ctx.InstallBuild(e.Make)
 	ctx.InstallSysroot(e.LibC)
-	if e.PlatformTriplets.HostRunnable() {
-		ctx.InstallBuild(e.LibC)
-	}
 
 	src, err := ctx.WritableInputPkg(e.Source, "source")
 	if err != nil {

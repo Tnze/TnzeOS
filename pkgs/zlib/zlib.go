@@ -50,7 +50,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	pkg.Source = source
 	pkg.PlatformTriplets = triplets
 
-	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
+	if err := build.SelectToolchain(&pkg.CC, hostPkgs, triplets.Host); err != nil {
 		return nil, fmt.Errorf("failed to select C toolchain for zlib: %w", err)
 	}
 
@@ -95,9 +95,6 @@ func (z *ZlibPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	ctx.InstallBuild(z.Make)
 	ctx.InstallSysroot(z.LibC)
-	if z.PlatformTriplets.HostRunnable() {
-		ctx.InstallBuild(z.LibC)
-	}
 
 	src, err := ctx.InputPkg(z.Source, "source")
 	if err != nil {

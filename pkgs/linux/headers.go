@@ -40,7 +40,7 @@ func FromSource(hostPkgs build.PkgProvider, sourceManager *source.SourceManager)
 	}
 	pkg.Source = source
 
-	if pkg.HostCC, err = build.SelectToolchain(hostPkgs, gnu.TargetTriplet(runtime.GOARCH)); err != nil {
+	if err := build.SelectToolchain(&pkg.HostCC, hostPkgs, gnu.TargetTriplet(runtime.GOARCH)); err != nil {
 		return nil, fmt.Errorf("failed to select host toolchain for linux-headers: %w", err)
 	}
 

@@ -47,7 +47,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	pkg.Source = source
 	pkg.PlatformTriplets = triplets
 
-	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
+	if err := build.SelectToolchain(&pkg.CC, hostPkgs, triplets.Host); err != nil {
 		return nil, fmt.Errorf("failed to select C toolchain for coreutils: %w", err)
 	}
 	if err := errors.Join(
@@ -94,9 +94,6 @@ func (c *CoreutilsPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	ctx.InstallBuild(c.Make)
 	ctx.InstallSysroot(c.LibC)
-	if c.PlatformTriplets.HostRunnable() {
-		ctx.InstallBuild(c.LibC)
-	}
 
 	src, err := ctx.InputPkg(c.Source, "source")
 	if err != nil {

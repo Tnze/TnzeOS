@@ -48,10 +48,10 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	var pkg GMPPkg
 	pkg.Source = source
 	pkg.PlatformTriplets = triplets
-	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
+	if err := build.SelectToolchain(&pkg.CC, hostPkgs, triplets.Host); err != nil {
 		return nil, fmt.Errorf("failed to select C toolchain for gmp: %w", err)
 	}
-	if pkg.HostCC, err = build.SelectToolchain(hostPkgs, triplets.Build); err != nil {
+	if err := build.SelectToolchain(&pkg.HostCC, hostPkgs, triplets.Build); err != nil {
 		return nil, fmt.Errorf("failed to select build toolchain for gmp: %w", err)
 	}
 
@@ -103,9 +103,6 @@ func (g *GMPPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	ctx.InstallBuild(g.Make)
 	ctx.InstallSysroot(g.LibC)
-	if g.PlatformTriplets.HostRunnable() {
-		ctx.InstallBuild(g.LibC)
-	}
 
 	src, err := ctx.InputPkg(g.Source, "source")
 	if err != nil {

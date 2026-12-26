@@ -20,11 +20,10 @@ func crossGCC(
 	// cross-gcc-initial
 	gccInitialPkg, err := gcc.FromSourceInitial(
 		prebuilts,
-		prebuilts,
+		build.MultiProvider{build.SimpleProvider{crossBinUtilsPkg}, prebuilts},
 		build.SimpleProvider{linuxHeadersPkg},
 		sourceManager,
 		crossTriplets,
-		crossBinUtilsPkg,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gcc-initial pkg: %w", err)
@@ -48,11 +47,10 @@ func crossGCC(
 	// cross-gcc
 	crossGCCPkg, err := gcc.FromSource(
 		prebuilts,
-		prebuilts,
+		build.MultiProvider{build.SimpleProvider{crossBinUtilsPkg}, prebuilts},
 		build.SimpleProvider{linuxHeadersPkg, glibcInitial},
 		sourceManager,
 		crossTriplets,
-		crossBinUtilsPkg,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create final cross gcc pkg: %w", err)

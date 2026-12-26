@@ -45,10 +45,9 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	var pkg ClzipPkg
 	pkg.Source = source
 	pkg.PlatformTriplets = triplets
-	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
-		return nil, fmt.Errorf("failed to select C toolchain for clzip: %w", err)
-	}
+
 	if err := errors.Join(
+		build.SelectToolchain(&pkg.CC, hostPkgs, triplets.Host),
 		build.Assign(&pkg.Bash, hostPkgs, "bash"),
 		build.Assign(&pkg.BinUtils, hostPkgs, "binutils"),
 		build.Assign(&pkg.CoreUtils, hostPkgs, "coreutils"),
@@ -91,9 +90,6 @@ func (p *ClzipPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	ctx.InstallBuild(p.Make)
 	ctx.InstallSysroot(p.LibC)
-	if p.PlatformTriplets.HostRunnable() {
-		ctx.InstallBuild(p.LibC)
-	}
 
 	src, err := ctx.InputPkg(p.Source, "source")
 	if err != nil {

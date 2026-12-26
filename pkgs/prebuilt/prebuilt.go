@@ -4,14 +4,6 @@ import (
 	"github.com/Tnze/TnzeOS/build"
 )
 
-type ErrNotBuilt struct {
-	Pkg *PrebuiltPkg
-}
-
-func (e ErrNotBuilt) Error() string {
-	return "prebuilt package not prebuilt: " + e.Pkg.PkgName + "-" + e.Pkg.PkgVersion
-}
-
 type PrebuiltPkg struct {
 	PkgName, PkgVersion string
 	RuntimeDeps         []build.Pkg

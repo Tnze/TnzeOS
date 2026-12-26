@@ -49,7 +49,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	var pkg ReadlinePkg
 	pkg.Source = source
 	pkg.PlatformTriplets = triplets
-	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
+	if err := build.SelectToolchain(&pkg.CC, hostPkgs, triplets.Host); err != nil {
 		return nil, fmt.Errorf("failed to select C toolchain for readline: %w", err)
 	}
 
@@ -98,10 +98,6 @@ func (r *ReadlinePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(r.Make)
 	ctx.InstallSysroot(r.LibC)
 	ctx.InstallSysroot(r.NCurses)
-	if r.PlatformTriplets.HostRunnable() {
-		ctx.InstallBuild(r.LibC)
-		ctx.InstallBuild(r.NCurses)
-	}
 
 	src, err := ctx.InputPkg(r.Source, "source")
 	if err != nil {

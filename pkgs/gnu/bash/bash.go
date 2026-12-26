@@ -29,9 +29,9 @@ type BashPkg struct {
 	Grep build.Pkg
 	Sed  build.Pkg
 
-	CC     build.Toolchain
-	HostCC build.Toolchain
-	Make   build.Pkg
+	CC      build.Toolchain
+	BuildCC build.Toolchain
+	Make    build.Pkg
 
 	LibC build.Pkg
 
@@ -49,14 +49,9 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	pkg.Source = source
 	pkg.PlatformTriplets = triplets
 
-	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
-		return nil, fmt.Errorf("failed to select C toolchain for bash: %w", err)
-	}
-	if pkg.HostCC, err = build.SelectToolchain(hostPkgs, triplets.Build); err != nil {
-		return nil, fmt.Errorf("failed to select build toolchain for bash: %w", err)
-	}
-
 	if err := errors.Join(
+		build.SelectToolchain(&pkg.CC, hostPkgs, triplets.Host),
+		build.SelectToolchain(&pkg.BuildCC, hostPkgs, triplets.Build),
 		build.Assign(&pkg.Bash, hostPkgs, "bash"),
 		build.Assign(&pkg.BinUtils, hostPkgs, "binutils"),
 		build.Assign(&pkg.CoreUtils, hostPkgs, "coreutils"),
@@ -95,12 +90,9 @@ func (b *BashPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(b.Grep)
 	ctx.InstallBuild(b.Sed)
 	ctx.InstallBuild(b.CC)
-	ctx.InstallBuild(b.HostCC)
+	ctx.InstallBuild(b.BuildCC)
 	ctx.InstallBuild(b.Make)
 	ctx.InstallSysroot(b.LibC)
-	if b.PlatformTriplets.HostRunnable() {
-		ctx.InstallBuild(b.LibC)
-	}
 
 	src, err := ctx.InputPkg(b.Source, "source")
 	if err != nil {
@@ -113,10 +105,10 @@ func (b *BashPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("CFLAGS", strings.Join(slices.Concat(b.CC.CFLAGS, []string{"--sysroot=/sysroot"}), " "))
 	ctx.SetEnv("CXXFLAGS", strings.Join(slices.Concat(b.CC.CXXFLAGS, []string{"--sysroot=/sysroot"}), " "))
 	ctx.SetEnv("LDFLAGS", strings.Join(slices.Concat(b.CC.LDFLAGS, []string{"--sysroot=/sysroot"}), " "))
-	if s := strings.Join(b.HostCC.CFLAGS, " "); s != "" {
+	if s := strings.Join(b.BuildCC.CFLAGS, " "); s != "" {
 		ctx.SetEnv("CFLAGS_FOR_BUILD", s)
 	}
-	if s := strings.Join(b.HostCC.LDFLAGS, " "); s != "" {
+	if s := strings.Join(b.BuildCC.LDFLAGS, " "); s != "" {
 		ctx.SetEnv("LDFLAGS_FOR_BUILD", s)
 	}
 
@@ -130,7 +122,7 @@ func (b *BashPkg) Evaluate(ctx build.BuildContext) error {
 	}
 
 	cmdline = append(cmdline, "CC="+b.CC.CC)
-	cmdline = append(cmdline, "CC_FOR_BUILD="+b.HostCC.CC)
+	cmdline = append(cmdline, "CC_FOR_BUILD="+b.BuildCC.CC)
 
 	cmdline = append(cmdline, b.ExtraConfigureArgs...)
 

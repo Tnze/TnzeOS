@@ -46,10 +46,10 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	pkg.Source = source
 	pkg.PlatformTriplets = triplets
 
-	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Host); err != nil {
+	if err := build.SelectToolchain(&pkg.CC, hostPkgs, triplets.Host); err != nil {
 		return nil, fmt.Errorf("failed to select C toolchain for sqlite: %w", err)
 	}
-	if pkg.HostCC, err = build.SelectToolchain(hostPkgs, triplets.Build); err != nil {
+	if err := build.SelectToolchain(&pkg.HostCC, hostPkgs, triplets.Build); err != nil {
 		return nil, fmt.Errorf("failed to select build toolchain for sqlite: %w", err)
 	}
 
@@ -99,9 +99,6 @@ func (s *SQLitePkg) Evaluate(ctx build.BuildContext) error {
 	}
 	ctx.InstallBuild(s.Make)
 	ctx.InstallSysroot(s.LibC)
-	if s.PlatformTriplets.HostRunnable() {
-		ctx.InstallBuild(s.LibC)
-	}
 
 	src, err := ctx.InputPkg(s.Source, "source")
 	if err != nil {
@@ -110,16 +107,18 @@ func (s *SQLitePkg) Evaluate(ctx build.BuildContext) error {
 
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+
 	ctx.SetEnv("CFLAGS", strings.Join(slices.Concat(s.CC.CFLAGS, []string{"--sysroot=/sysroot"}), " "))
 	ctx.SetEnv("CXXFLAGS", strings.Join(slices.Concat(s.CC.CXXFLAGS, []string{"--sysroot=/sysroot"}), " "))
 	ctx.SetEnv("LDFLAGS", strings.Join(slices.Concat(s.CC.LDFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("CC", s.CC.CC)
+
 	if fb := strings.Join(s.HostCC.CFLAGS, " "); fb != "" {
 		ctx.SetEnv("CFLAGS_FOR_BUILD", fb)
 	}
 	if fb := strings.Join(s.HostCC.LDFLAGS, " "); fb != "" {
 		ctx.SetEnv("LDFLAGS_FOR_BUILD", fb)
 	}
-
 	ctx.SetEnv("HOSTCC", s.HostCC.CC)
 
 	cmdline := []string{
@@ -127,7 +126,6 @@ func (s *SQLitePkg) Evaluate(ctx build.BuildContext) error {
 		"--prefix=/usr",
 		s.PlatformTriplets.BuildArg(),
 		s.PlatformTriplets.HostArg(),
-		"CC=" + s.CC.CC,
 	}
 
 	if err := ctx.Run("configure", cmdline...); err != nil {

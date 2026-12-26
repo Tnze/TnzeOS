@@ -44,7 +44,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 
 	// rsync is a host tool used while building linux-headers, so select the
 	// toolchain that runs on the build machine.
-	if pkg.CC, err = build.SelectToolchain(hostPkgs, triplets.Build); err != nil {
+	if err := build.SelectToolchain(&pkg.CC, hostPkgs, triplets.Build); err != nil {
 		return nil, fmt.Errorf("failed to select build toolchain for rsync: %w", err)
 	}
 
