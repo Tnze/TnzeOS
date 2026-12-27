@@ -22,7 +22,6 @@ import (
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/index"
 	"github.com/Tnze/TnzeOS/pkgs/source"
-	"golang.org/x/net/proxy"
 )
 
 const dlDirName = "dl"
@@ -98,13 +97,15 @@ func WithBundle(dir string) Option {
 }
 
 func newHTTPClient() *http.Client {
-	dialer := proxy.FromEnvironment()
-
 	transport := &http.Transport{
+		// Let net/http handle HTTP(S) and SOCKS5 proxies from the environment.
+		// Do not also dial through proxy.FromEnvironment here, or a SOCKS proxy
+		// would be used twice.
 		Proxy: http.ProxyFromEnvironment,
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			return dialer.Dial(network, addr)
-		},
+		DialContext: (&net.Dialer{
+			Timeout:   30 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: 30 * time.Second,
 	}

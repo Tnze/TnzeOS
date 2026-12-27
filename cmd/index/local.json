@@ -20,6 +20,16 @@
             ]
         },
         {
+            "name": "elfutils",
+            "versions": [
+                {
+                    "version": "0.197",
+                    "url": "https://sourceware.org/ftp/elfutils/0.197/elfutils-0.197.tar.bz2",
+                    "hash": "sha512:66287a189cf939216e87781e3376908f5ac7ae0c1ba9f20424bbcf1696257475de736b01727ca3d1eba5c57197e141c6e46633546dd3aac30b7faed9b40f0782"
+                }
+            ]
+        },
+        {
             "name": "execline",
             "versions": [
                 {
