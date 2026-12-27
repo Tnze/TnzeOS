@@ -394,6 +394,51 @@ func TestKernelImagePkg(t *testing.T) {
 	}
 }
 
+func TestKernelDTBsPkg(t *testing.T) {
+	k := newTestKernel()
+	k.LLVM = true
+	m := k.DTBs()
+
+	if got, want := m.Name(), "linux-dtbs"; got != want {
+		t.Errorf("Name() = %q, want %q", got, want)
+	}
+	if got, want := m.Version(), k.Version(); got != want {
+		t.Errorf("Version() = %q, want %q", got, want)
+	}
+
+	ctx := newFakeContext()
+	if err := m.Evaluate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(ctx.inputPkgs) != 2 {
+		t.Fatalf("inputPkgs = %+v, want source and kernel inputs", ctx.inputPkgs)
+	}
+	if ctx.inputPkgs[0].pkg != k.Source || ctx.inputPkgs[0].target != "source" || ctx.inputPkgs[0].writable {
+		t.Errorf("source input = %+v", ctx.inputPkgs[0])
+	}
+	if ctx.inputPkgs[1].pkg != k || ctx.inputPkgs[1].target != "linux" || !ctx.inputPkgs[1].writable {
+		t.Errorf("kernel input = %+v", ctx.inputPkgs[1])
+	}
+
+	dtbs := ctx.run("make-dtbs")
+	wantDTBs := []string{
+		"make", "-C", "/build/source", "O=/build/linux", "ARCH=x86",
+		"LLVM=1", "LLVM_IAS=1", "dtbs",
+	}
+	if dtbs == nil || !slices.Equal(dtbs.argv, wantDTBs) {
+		t.Fatalf("make-dtbs argv = %+v", dtbs)
+	}
+	install := ctx.run("install-dtbs")
+	wantInstall := []string{
+		"make", "-C", "/build/source", "O=/build/linux", "ARCH=x86",
+		"LLVM=1", "LLVM_IAS=1", "INSTALL_DTBS_PATH=/output/dtbs", "dtbs_install",
+	}
+	if install == nil || !slices.Equal(install.argv, wantInstall) {
+		t.Fatalf("install-dtbs argv = %+v", install)
+	}
+}
+
 func TestKernelModulesPkg(t *testing.T) {
 	k := newTestKernel()
 	k.LLVM = true

@@ -1,0 +1,104 @@
+# Raspberry Pi Zero W 系统构建计划
+
+目标是构建一套能在 Raspberry Pi Zero W（BCM2835、ARM1176JZF-S、ARMv6、
+512 MiB RAM）上启动的 TnzeOS 系统。先按底向上的顺序补齐基础模块，最后再在
+设备上联调和查漏补缺。
+
+## 启动链与产物
+
+Raspberry Pi 的 GPU 固件流程为：
+
+1. GPU 从 SD 卡第一分区读取 `bootcode.bin`；
+2. `bootcode.bin` 加载 `start.elf`（及 `fixup.dat`）；
+3. `start.elf` 读取 `config.txt`、`cmdline.txt`、设备树、内核和 initramfs；
+4. 内核运行 initramfs 的 `/init`，挂载第二分区上的 EROFS rootfs 并切换根；
+5. 进入 `s6-linux-init` / `s6` 管理用户态服务。
+
+因此需要两个镜像：
+
+- **启动分区（FAT）**：`bootcode.bin`、`start.elf`、`fixup.dat`、
+  `config.txt`、`cmdline.txt`、内核镜像、`bcm2835-rpi-zero-w.dtb`、
+  `initramfs.cpio.gz`。
+- **rootfs（EROFS）**：glibc 或 musl、s6 全家桶（`skalibs`、`execline`、
+  `s6`、`s6-linux-init`）、基础命令行工具和 `/etc` 下的系统配置。
+
+后续如需直接烧录 SD 卡，可以在两个镜像之上再加一个带分区表的整盘镜像；
+当前先分别产出两个独立镜像。
+
+## 分层计划
+
+### 1. 主机工具与镜像基础
+
+- [x] `pkgs/gnu/cpio`：GNU cpio，用于生成 cpio 格式 initramfs。
+- [x] `pkgs/gnu/mtools`：提供 `mcopy` 等工具，直接写 FAT 镜像，无需挂载。
+- [x] `pkgs/dosfstools`：提供 `mkfs.fat`。
+- [x] `fs.FATImagePkg`：把一组包的内容打成 FAT32 镜像。
+- [x] `fs.InitramfsPkg`：把一组包的内容打成 `initramfs.cpio*`，支持
+  gzip、bzip2、xz、lzma、zstd、lzip 和不压缩，默认 gzip。
+- [x] `pkgs/linux.KernelDTBsPkg`（`KernelPkg.DTBs()`）：构建并安装内核设备树。
+
+### 2. 板级启动文件
+
+- [x] `bundles/rpi.FirmwarePkg`：安装 `raspberrypi/firmware` 发布归档中的
+  `boot/` 固件文件。
+- [x] `bundles/rpi.BootFilesPkg`：组合固件、内核镜像、DTB、initramfs 和
+  `config.txt` / `cmdline.txt`，产出启动分区目录树。
+- [ ] 用 `fs.NewFATImage` 把 `BootFilesPkg` 包装成最终的 FAT 启动分区。
+
+### 3. ARMv6 目标工具链与内核
+
+- [ ] 为 Raspberry Pi Zero W 构建 ARMv6 hard-float 交叉工具链：
+  GCC 需要 `--with-arch=armv6 --with-fpu=vfp --with-float=hard`，目标包也要
+  使用对应的 `-march=armv6 -mfpu=vfp -mfloat-abi=hard`。当前
+  `bundles/bootstrap` 的交叉 GCC 还没有暴露这些配置。
+- [ ] 构建 `bcm2835_defconfig` 内核，建议开启：
+  - `CONFIG_EROFS_FS=y`（`bcm2835_defconfig` 默认关闭 `MISC_FILESYSTEMS`）
+  - 必要的 MMC/SDHCI、USB、串口控制台选项
+  - 首轮可以先将根文件系统所需驱动编进内核，减少 initramfs 依赖
+- [ ] 构建并安装内核模块（`KernelPkg.Modules()`）。
+- [ ] 生成设备树（`KernelPkg.DTBs()`）并确认包含
+  `dtbs/broadcom/bcm2835-rpi-zero-w.dtb`。
+
+### 4. initramfs 与根文件系统
+
+- [ ] 编写最小 initramfs `/init`：挂载 `/proc`、`/sys`、`/dev`，等待
+  root 分区，挂载 EROFS，`switch_root` 到 rootfs 的 `/sbin/init`。
+- [ ] 用 `fs.NewInitramfs` 打包 initramfs（可先用静态链接的 BusyBox 或一个
+  极小的静态 C 程序作为 `/init`）。
+- [ ] 组装 rootfs：glibc/musl + `s6`、`s6-linux-init`、`execline`、
+  `skalibs`，以及基础工具（coreutils、bash 等）。
+- [ ] 使用 `s6-linux-init-maker` 生成 `/etc/s6-linux-init/current` 和
+  `/sbin/init`，并准备首批服务（getty、mount、日志等）。
+- [ ] 用 `fs.NewEroFSImage` 把 rootfs 打成 EROFS 镜像。
+
+### 5. 板级装配与验证
+
+- [ ] `bundles/rpi` 提供完整的 Zero W 包集合，组装启动分区与 rootfs。
+- [ ] `cmd/rpizero` 作为构建入口，输出 FAT 和 EROFS 两个镜像。
+- [ ] 在设备上验证启动，记录串口日志并补齐缺失驱动、配置和服务。
+
+## 当前已落地的基础模块说明
+
+- `fs.NewFATImage(hostPkgs, pkgs...)`：把 `pkgs` 挂载/合并到 `/sysroot`，
+  创建 `output.vfat.img`（默认 64M FAT32，卷标 `BOOT`），再用 `mcopy` 把
+  `/sysroot` 下的文件复制到镜像根目录。
+- `fs.NewInitramfs(hostPkgs, compression, pkgs...)`：把 `pkgs` 合并到
+  `/sysroot`，通过 `find | cpio --format=newc` 生成压缩或未压缩的
+  initramfs，输出文件名根据压缩格式为 `initramfs.cpio.gz`、`.bz2`、
+  `.xz`、`.lzma`、`.zst`、`.lz` 或 `.cpio`。Linux 内核 initramfs
+  支持 gzip、bzip2、lzma、xz、zstd；lzip 仅保留输出能力，不用于内核引导。
+- `KernelPkg.DTBs()`：在 kernel objtree 上执行 `dtbs` 和 `dtbs_install`，
+  输出到 `dtbs/` 子目录。
+- `rpi.FirmwarePkg`：把 `raspi-firmware` 源码包的 `boot/` 目录
+  安装到输出目录。
+- `rpi.NewZeroWBootFiles(...)`：固定 Zero W 的启动文件布局，将内核
+  `zImage` 安装为 `kernel.img`，并生成 `config.txt` / `cmdline.txt`。
+
+## 已知待确认项
+
+1. ARMv6 工具链参数需要同时作用于 GCC 配置和目标用户态包的 CFLAGS。
+2. `config.txt` 中的 `device_tree` / `initramfs` 指令与固件版本相关，上机
+   验证时确认。
+3. initramfs `/init` 的实现方式（静态 BusyBox 或独立静态程序）待定。
+4. rootfs 是否需要只读根上的可写 overlay/tmpfs，以及持久化数据放哪里。
+5. WiFi 固件和无线网络工具暂不纳入第一版最小系统。

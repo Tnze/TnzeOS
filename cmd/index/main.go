@@ -76,6 +76,7 @@ func buildIndex(ctx context.Context) (*index.Index, error) {
 
 	gh := registries.NewGitHubFromClient("", *githubToken, sharedClient)
 	gh.AddWithPicker("cmake", "Kitware/CMake", pickExact("cmake"))
+	gh.AddWithPicker("dosfstools", "dosfstools/dosfstools", pickExact("dosfstools"))
 	gh.AddWithPicker("flex", "westes/flex", pickExact("flex"))
 	gh.AddWithPicker("jinja2", "pallets/jinja", pickExact("jinja2"))
 	gh.AddWithPicker("libffi", "libffi/libffi", pickExact("libffi"))
@@ -85,6 +86,7 @@ func buildIndex(ctx context.Context) (*index.Index, error) {
 	gh.AddWithArchive("ninja", "ninja-build/ninja")
 	gh.AddWithPrefixAndPicker("openssl", "openssl/openssl", "openssl-", pickExact("openssl"))
 	gh.AddWithPrefixAndPicker("pkgconf", "pkgconf/pkgconf", "pkgconf-", pickExact("pkgconf"))
+	gh.AddWithPicker("raspi-firmware", "raspberrypi/firmware", pickOrigTarball("raspi-firmware"))
 	gh.AddWithPicker("rsync", "RsyncProject/rsync", pickExact("rsync"))
 	gh.AddWithArchive("systemd", "systemd/systemd")
 	gh.AddWithPicker("xz", "tukaani-project/xz", pickExact("xz", ".tar.xz"))
@@ -216,6 +218,18 @@ func sortVersions(versions []index.IndexVersion) []index.IndexVersion {
 func pickSrcTarball(name string) registries.AssetPicker {
 	return func(version string, assets []*github.ReleaseAsset) (*github.ReleaseAsset, bool) {
 		want := fmt.Sprintf("%s-%s.src.tar.xz", name, version)
+		for _, a := range assets {
+			if a.GetName() == want && a.GetBrowserDownloadURL() != "" {
+				return a, true
+			}
+		}
+		return nil, false
+	}
+}
+
+func pickOrigTarball(name string) registries.AssetPicker {
+	return func(version string, assets []*github.ReleaseAsset) (*github.ReleaseAsset, bool) {
+		want := fmt.Sprintf("%s_%s.orig.tar.xz", name, version)
 		for _, a := range assets {
 			if a.GetName() == want && a.GetBrowserDownloadURL() != "" {
 				return a, true

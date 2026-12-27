@@ -1,0 +1,159 @@
+// Package rpi contains package definitions for Raspberry Pi boards.
+package rpi
+
+import (
+	"fmt"
+	"path/filepath"
+
+	"github.com/Tnze/TnzeOS/build"
+)
+
+// Raspberry Pi Zero W board constants.
+const (
+	// ZeroWArch is the kernel architecture name.
+	ZeroWArch = "arm"
+	// ZeroWTarget is the GNU triplet of the target toolchain.
+	ZeroWTarget = "arm-linux-gnueabihf"
+	// ZeroWDefconfig is the kernel defconfig for BCM2835 boards.
+	ZeroWDefconfig = "bcm2835_defconfig"
+	// ZeroWDTB is the device tree path inside the KernelDTBsPkg output.
+	ZeroWDTB = "broadcom/bcm2835-rpi-zero-w.dtb"
+)
+
+const (
+	zeroWConfigTxt = `device_tree=bcm2835-rpi-zero-w.dtb
+initramfs initramfs.cpio.gz followkernel
+enable_uart=1
+`
+	zeroWCmdline = `console=ttyAMA0,115200 console=tty1 root=/dev/mmcblk0p2 rootfstype=erofs rootwait`
+)
+
+// BootFilesPkg assembles the contents of a Raspberry Pi FAT boot partition.
+// Firmware, kernel image, device tree and initramfs are taken from their
+// packages; config.txt and cmdline.txt are generated from text fields.
+type BootFilesPkg struct {
+	Firmware    build.Pkg
+	KernelImage build.Pkg
+	DTBs        build.Pkg
+	Initramfs   build.Pkg
+	Base        build.Pkg
+
+	PkgName    string
+	PkgVersion string
+	// DTB is the device tree path relative to the KernelDTBsPkg dtbs/
+	// directory. Its base name is also the name in the boot partition.
+	DTB           string
+	InitramfsFile string
+	ConfigTxt     string
+	Cmdline       string
+}
+
+// NewZeroWBootFiles returns a BootFilesPkg configured for Raspberry Pi Zero W.
+func NewZeroWBootFiles(firmware, kernelImage, dtbs, initramfs, base build.Pkg) *BootFilesPkg {
+	return &BootFilesPkg{
+		Firmware:      firmware,
+		KernelImage:   kernelImage,
+		DTBs:          dtbs,
+		Initramfs:     initramfs,
+		Base:          base,
+		PkgName:       "rpi-zero-w-boot-files",
+		PkgVersion:    "1",
+		DTB:           ZeroWDTB,
+		InitramfsFile: "initramfs.cpio.gz",
+		ConfigTxt:     zeroWConfigTxt,
+		Cmdline:       zeroWCmdline,
+	}
+}
+
+// Name implements [build.Pkg].
+func (p *BootFilesPkg) Name() string {
+	if p.PkgName != "" {
+		return p.PkgName
+	}
+	return "boot-files"
+}
+
+// Version implements [build.Pkg].
+func (p *BootFilesPkg) Version() string {
+	if p.PkgVersion != "" {
+		return p.PkgVersion
+	}
+	return "1"
+}
+
+// Category implements [build.Pkg].
+func (p *BootFilesPkg) Category() build.PkgCategory { return build.CategoryDefault }
+
+// Evaluate implements [build.Pkg].
+func (p *BootFilesPkg) Evaluate(ctx build.BuildContext) error {
+	if p.Firmware == nil || p.KernelImage == nil || p.DTBs == nil || p.Initramfs == nil {
+		return fmt.Errorf("rpi: BootFilesPkg requires Firmware, KernelImage, DTBs and Initramfs")
+	}
+	ctx.InstallBuild(p.Base)
+
+	firmware, err := ctx.InputPkg(p.Firmware, "firmware")
+	if err != nil {
+		return err
+	}
+	kernelImage, err := ctx.InputPkg(p.KernelImage, "kernel-image")
+	if err != nil {
+		return err
+	}
+	dtbs, err := ctx.InputPkg(p.DTBs, "dtbs")
+	if err != nil {
+		return err
+	}
+	initramfs, err := ctx.InputPkg(p.Initramfs, "initramfs")
+	if err != nil {
+		return err
+	}
+	configTxt, err := ctx.InputString(p.ConfigTxt, "config.txt")
+	if err != nil {
+		return err
+	}
+	cmdline, err := ctx.InputString(p.Cmdline, "cmdline.txt")
+	if err != nil {
+		return err
+	}
+
+	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+
+	out := ctx.Output()
+	for _, name := range []string{"bootcode.bin", "start.elf", "fixup.dat", "LICENCE.broadcom"} {
+		if err := ctx.Run("install-"+name, "cp", filepath.Join(firmware, "boot", name), out); err != nil {
+			return err
+		}
+	}
+	if err := ctx.Run("install-kernel", "cp",
+		filepath.Join(kernelImage, "boot", "zImage"),
+		filepath.Join(out, "kernel.img"),
+	); err != nil {
+		return err
+	}
+	dtb := p.DTB
+	if dtb == "" {
+		dtb = ZeroWDTB
+	}
+	if err := ctx.Run("install-dtb", "cp",
+		filepath.Join(dtbs, "dtbs", dtb),
+		filepath.Join(out, filepath.Base(dtb)),
+	); err != nil {
+		return err
+	}
+	initramfsFile := p.InitramfsFile
+	if initramfsFile == "" {
+		initramfsFile = "initramfs.cpio.gz"
+	}
+	if err := ctx.Run("install-initramfs", "cp",
+		filepath.Join(initramfs, initramfsFile),
+		filepath.Join(out, initramfsFile),
+	); err != nil {
+		return err
+	}
+	if err := ctx.Run("install-config", "cp", configTxt, filepath.Join(out, "config.txt")); err != nil {
+		return err
+	}
+	return ctx.Run("install-cmdline", "cp", cmdline, filepath.Join(out, "cmdline.txt"))
+}
+
+var _ build.Pkg = (*BootFilesPkg)(nil)

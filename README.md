@@ -25,7 +25,8 @@ go run ./cmd/bootstrap -arch aarch64 -target target-aarch64
 更多设计细节见 [DESIGN.md](DESIGN.md)，bootstrap 流程见
 [docs/bootstrap.md](docs/bootstrap.md)，构建沙箱见
 [docs/building-enviroment.md](docs/building-enviroment.md)，构建模型见
-[docs/build-model.md](docs/build-model.md)。
+[docs/build-model.md](docs/build-model.md)，Raspberry Pi Zero W 系统构建计划见
+[docs/rpi-zero-w.md](docs/rpi-zero-w.md)。
 
 ## 系统组成部分
 
