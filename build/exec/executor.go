@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/ds"
@@ -612,8 +613,8 @@ func (e *planExecutor) applyInput(in inputStep) error {
 	e.inputCount++
 	idx := strconv.Itoa(e.inputCount)
 	if isDir {
-		upper := filepath.Join(e.workingDirHost, "input-upper-"+idx)
-		work := filepath.Join(e.workingDirHost, "input-work-"+idx)
+		upper := filepath.Join(e.tmpDirHost, "input-upper-"+idx)
+		work := filepath.Join(e.tmpDirHost, "input-work-"+idx)
 		if err := os.MkdirAll(filepath.Join(e.executor.targetDir, upper), 0755); err != nil {
 			return fmt.Errorf("failed to create input upper dir %q: %w", upper, err)
 		}
@@ -624,7 +625,7 @@ func (e *planExecutor) applyInput(in inputStep) error {
 		return nil
 	}
 
-	privateRel := filepath.Join(e.workingDirHost, "input-file-"+idx)
+	privateRel := filepath.Join(e.tmpDirHost, "input-file-"+idx)
 	src := filepath.Join(e.executor.targetDir, hostRel)
 	dst := filepath.Join(e.executor.targetDir, privateRel)
 	if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
@@ -796,41 +797,72 @@ func (e *planExecutor) execRun(s runStep) error {
 	args = append(args, "--")
 	args = append(args, s.argv...)
 
-	// Create logging file
+	// Create logging file path. Each attempt recreates it: retries only happen
+	// when bwrap failed during mount setup, so no command output is lost.
 	e.cmdCount++
 	logFilePath := filepath.Join(
 		e.executor.targetDir,
 		e.loggingDirHost,
 		fmt.Sprintf("%02d-%s.log", e.cmdCount, logFileHint(s.desc, s.argv)),
 	)
+
+	e.logger.Info("Run command", "description", s.desc, "command", s.argv)
+
+	var retryDeadline time.Time
+	for attempt := 1; ; attempt++ {
+		retryable, err := e.runBwrapAttempt(args, s.argv, logFilePath)
+		if err == nil {
+			return nil
+		}
+		if !retryable || attempt >= overlayRetryMaxAttempts {
+			e.logger.Error("Failed to execute command", "err", err, "log", logFilePath)
+			return fmt.Errorf("failed to execute command %v: %w", s.argv, err)
+		}
+		if retryDeadline.IsZero() {
+			retryDeadline = time.Now().Add(overlayRetryMaxElapsed)
+		}
+		delay := overlayRetryDelay(attempt)
+		if time.Now().Add(delay).After(retryDeadline) {
+			e.logger.Error("Failed to execute command", "err", err, "log", logFilePath)
+			return fmt.Errorf("failed to execute command %v: %w", s.argv, err)
+		}
+		e.logger.Warn("Retrying bwrap after overlay mount became busy",
+			"attempt", attempt, "delay", delay, "err", err)
+		if !waitForRetry(e.ctx, delay) {
+			e.logger.Error("Failed to execute command", "err", err, "log", logFilePath)
+			return fmt.Errorf("failed to execute command %v: %w", s.argv, err)
+		}
+	}
+}
+
+func (e *planExecutor) runBwrapAttempt(args, argv []string, logFilePath string) (retryable bool, err error) {
 	f, err := os.Create(logFilePath)
 	if err != nil {
-		return fmt.Errorf("failed to create log file %q: %w", logFilePath, err)
+		return false, fmt.Errorf("failed to create log file %q: %w", logFilePath, err)
 	}
-	defer f.Close()
-
-	if _, err := fmt.Fprintln(f, s.argv); err != nil {
-		return fmt.Errorf("failed to write command line to log file: %w", err)
+	headerLen, err := fmt.Fprintln(f, argv)
+	if err != nil {
+		f.Close()
+		return false, fmt.Errorf("failed to write command line to log file: %w", err)
 	}
 
-	logWriter := limitedLogWriter{
+	logWriter := &limitedLogWriter{
 		inner:     f,
 		remaining: 1 * 1024 * 1024 * 1024, // 1 GiB
 	}
 
 	cmd := exec.CommandContext(e.ctx, "bwrap", args...)
 	cmd.Dir = e.executor.targetDir
-	cmd.Stdout = &logWriter
-	cmd.Stderr = &logWriter
+	cmd.Stdout = logWriter
+	cmd.Stderr = logWriter
 	e.logger.Debug("Prepared bwrap command-line", "command", cmd)
 
-	e.logger.Info("Run command", "description", s.desc, "command", s.argv)
-	if err := cmd.Run(); err != nil {
-		e.logger.Error("Failed to execute command", "err", err, "log", logFilePath)
-		return fmt.Errorf("failed to execute command %v: %w", s.argv, err)
+	runErr := cmd.Run()
+	f.Close()
+	if runErr == nil {
+		return false, nil
 	}
-
-	return nil
+	return isOverlayMountBusy(runErr, logFilePath, int64(headerLen)), runErr
 }
 
 func logFileHint(desc string, argv []string) string {

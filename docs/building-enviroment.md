@@ -27,6 +27,9 @@
 同一文件系统），写入只落在 upper 层，对同一次包构建的后续命令可见，且不会
 修改底层依赖；构建结束后自动清理。
 
+连续命令复用同一组 overlay upper/work 时可能触发 `Device or resource busy`，
+原因和重试处理见 [overlay-upperdir-busy.md](overlay-upperdir-busy.md)。
+
 每次 `Run` 在子挂载就位后会把根目录重新挂载为**只读**（`--remount-ro`）：
 构建过程不允许往 build 环境的根目录安装任何东西，所有输出只能通过 `/output`
 落盘。确实需要写根目录的包（例如必须在容器内运行 `ldconfig` 重建

@@ -41,6 +41,10 @@
             "name": "linux",
             "versions": [
                 {
+                    "version": "7.3.11",
+                    "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.11.tar.xz"
+                },
+                {
                     "version": "7.3.1",
                     "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.1.tar.xz"
                 }
