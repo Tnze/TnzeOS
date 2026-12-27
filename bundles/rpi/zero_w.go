@@ -20,6 +20,16 @@ const (
 	ZeroWDTB = "broadcom/bcm2835-rpi-zero-w.dtb"
 )
 
+// ZeroWConfigOptions returns the extra Kconfig lines needed by the Zero W
+// rootfs. bcm2835_defconfig disables MISC_FILESYSTEMS by default, so enabling
+// EROFS alone has no effect.
+func ZeroWConfigOptions() []string {
+	return []string{
+		"CONFIG_MISC_FILESYSTEMS=y",
+		"CONFIG_EROFS_FS=y",
+	}
+}
+
 const (
 	zeroWConfigTxt = `device_tree=bcm2835-rpi-zero-w.dtb
 initramfs initramfs.cpio.gz followkernel

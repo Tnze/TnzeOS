@@ -47,17 +47,29 @@ Raspberry Pi 的 GPU 固件流程为：
 
 ### 3. ARMv6 目标工具链与内核
 
-- [ ] 为 Raspberry Pi Zero W 构建 ARMv6 hard-float 交叉工具链：
-  GCC 需要 `--with-arch=armv6 --with-fpu=vfp --with-float=hard`，目标包也要
-  使用对应的 `-march=armv6 -mfpu=vfp -mfloat-abi=hard`。当前
-  `bundles/bootstrap` 的交叉 GCC 还没有暴露这些配置。
-- [ ] 构建 `bcm2835_defconfig` 内核，建议开启：
-  - `CONFIG_EROFS_FS=y`（`bcm2835_defconfig` 默认关闭 `MISC_FILESYSTEMS`）
-  - 必要的 MMC/SDHCI、USB、串口控制台选项
-  - 首轮可以先将根文件系统所需驱动编进内核，减少 initramfs 依赖
+- [ ] 为 Raspberry Pi Zero W 准备 ARMv6 工具链。不需要使用
+  `bundles/bootstrap` 的交叉 GCC（那套只服务于 bootstrap 自身），而是两条路：
+  - 用 `pkgs/llvm.ClangPkg` 构建带 ARM backend 的 clang，目标包通过
+    `--target=arm-linux-gnueabihf` 以及 `-march=armv6 -mfpu=vfp -mfloat-abi=hard`
+    编译；
+  - 或者为 RPi 单独构建一套 ARMv6 hard-float 交叉 GCC。
+  内核目前可以直接走 clang 路径：`KernelPkg{Arch: "arm", LLVM: true}`，
+  Kbuild 在 `LLVM=1 ARCH=arm` 下会自动加上 `--target=arm-linux-gnueabi`，
+  并按 `bcm2835_defconfig` 的 `CONFIG_CPU_ARM1176` 使用 `-march=armv6k -msoft-float`，
+  不需要 `CROSS_COMPILE`。
+- [ ] 用 `bcm2835_defconfig` 构建内核。主线内核已经支持 BCM2835 / ARM1176
+  以及 `bcm2835-rpi-zero-w.dtb`，已启用 MMC_BCM2835、PL011 串口等基础驱动，
+  不需要移植驱动。
+- [ ] 补充根文件系统所需的内核配置：
+  - `CONFIG_MISC_FILESYSTEMS=y`
+  - `CONFIG_EROFS_FS=y`
+  （`bcm2835_defconfig` 默认关闭了 `MISC_FILESYSTEMS`，只开 `EROFS_FS` 不会生效。）
 - [ ] 构建并安装内核模块（`KernelPkg.Modules()`）。
 - [ ] 生成设备树（`KernelPkg.DTBs()`）并确认包含
   `dtbs/broadcom/bcm2835-rpi-zero-w.dtb`。
+- [ ] Clang backend 需要包含 ARM：使用 `cmd/linuxkernel -arch arm` 时
+  `pkgs/llvm` 会自动把 `LLVM_TARGETS_TO_BUILD` 设为 `X86;ARM`，因此首次
+  需要重新编译 clang。
 
 ### 4. initramfs 与根文件系统
 
@@ -96,7 +108,9 @@ Raspberry Pi 的 GPU 固件流程为：
 
 ## 已知待确认项
 
-1. ARMv6 工具链参数需要同时作用于 GCC 配置和目标用户态包的 CFLAGS。
+1. 内核 clang 路径需要实际跑一次 `-arch arm -defconfig bcm2835_defconfig`
+   验证 ARM backend、`zImage` 和 DTB 产物；用户态（s6/glibc）使用 clang 还是
+   单独交叉 GCC 还未确定。
 2. `config.txt` 中的 `device_tree` / `initramfs` 指令与固件版本相关，上机
    验证时确认。
 3. initramfs `/init` 的实现方式（静态 BusyBox 或独立静态程序）待定。
