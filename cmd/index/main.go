@@ -27,12 +27,14 @@ import (
 var localData []byte
 
 var (
-	out         = flag.String("out", "target", "Output directory for index.json")
-	gnuMirror   = flag.String("gnu-mirror", "", "Override the GNU upstream mirror (default https://ftp.gnu.org/)")
-	githubToken = flag.String("github-token", os.Getenv("GITHUB_TOKEN"), "GitHub API token (raises rate limit); defaults to $GITHUB_TOKEN")
-	timeout     = flag.Duration("timeout", 5*time.Minute, "Per-registry Discover timeout")
-	concurrency = flag.Uint("j", 8, "Max concurrent Discover calls")
-	debug       = flag.Bool("debug", false, "Enable verbose log")
+	out          = flag.String("out", "target", "Output directory for index.json")
+	gnuMirror    = flag.String("gnu-mirror", "", "Override the GNU upstream mirror (default https://ftp.gnu.org/)")
+	kernelMirror = flag.String("kernel-mirror", "", "Override the kernel.org mirror (default https://mirrors.edge.kernel.org/)")
+	gitKernel    = flag.String("git-kernel", "", "Override the git.kernel.org base URL (default https://git.kernel.org/)")
+	githubToken  = flag.String("github-token", os.Getenv("GITHUB_TOKEN"), "GitHub API token (raises rate limit); defaults to $GITHUB_TOKEN")
+	timeout      = flag.Duration("timeout", 5*time.Minute, "Per-registry Discover timeout")
+	concurrency  = flag.Uint("j", 8, "Max concurrent Discover calls")
+	debug        = flag.Bool("debug", false, "Enable verbose log")
 )
 
 func main() {
@@ -89,12 +91,39 @@ func buildIndex(ctx context.Context) (*index.Index, error) {
 	gh.AddWithPicker("zlib", "madler/zlib", pickExact("zlib"))
 	gh.AddWithPicker("zstd", "facebook/zstd", pickExact("zstd"))
 
+	korg := registries.NewKernelOrgFromClient(*kernelMirror, *gitKernel, sharedClient)
+	korg.AddDir(registries.KernelOrgDir{
+		Name:   "btrfs-utils",
+		Path:   "pub/linux/kernel/people/kdave/btrfs-progs",
+		Prefix: "btrfs-progs-v",
+	})
+	korg.AddDir(registries.KernelOrgDir{
+		Name:    "e2fsprogs",
+		Path:    "pub/linux/kernel/people/tytso/e2fsprogs",
+		Prefix:  "e2fsprogs-",
+		Subdirs: `^v[0-9]`,
+	})
+	korg.AddDir(registries.KernelOrgDir{
+		Name:    "util-linux",
+		Path:    "pub/linux/utils/util-linux",
+		Prefix:  "util-linux-",
+		Subdirs: `^v[0-9]`,
+	})
+	korg.AddDir(registries.KernelOrgDir{
+		Name:    "linux",
+		Path:    "pub/linux/kernel",
+		Prefix:  "linux-",
+		Subdirs: `^v[0-9]+\.x$`,
+	})
+	korg.AddGit("erofs-utils", "pub/scm/linux/kernel/git/xiang/erofs-utils.git")
+	korg.AddGit("f2fs-tools", "pub/scm/linux/kernel/git/jaegeuk/f2fs-tools.git")
+
 	local, err := loadLocal()
 	if err != nil {
 		return nil, err
 	}
 
-	registryList := []registries.Registry{gnu, gh, local}
+	registryList := []registries.Registry{gnu, gh, korg, local}
 
 	sem := make(chan struct{}, int(*concurrency))
 	var (

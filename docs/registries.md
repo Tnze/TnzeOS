@@ -75,6 +75,7 @@ registries/
   registry.go        // Registry 接口、规范化类型（纯库，无全局实例）
   gnu.go             // GNU 实现：NewGNU(...) + Discover（自动枚举目录）
   github.go          // GitHub Releases 实现：NewGitHub(...) + Add(...) + Discover
+  kernelorg.go       // kernel.org 实现：镜像目录 + git.kernel.org cgit snapshot
 cmd/index/main.go    // index 生成工具：构造实例、Add 仓库、装配网络参数、合并 → index.json
 ```
 
@@ -105,6 +106,7 @@ type Registry interface {
 |------|------------|
 | GNU | `Discover` 直接抓 `https://ftp.gnu.org/gnu/` 目录枚举所有包，**无需任何声明** |
 | GitHub | 实例创建后通过 `Add(name, owner/repo)` 手动添加（GitHub 没有"列出所有 releases"的统一端点） |
+| kernel.org | 镜像目录通过 `AddDir` 声明路径/文件名前缀，版本目录可配置子目录正则；`git.kernel.org` 仓库通过 `AddGit` 声明仓库路径，从 `refs/tags` 页面自动提取 snapshot 链接 |
 | 后续 | 按上游能力选择：能枚举就枚举，不能就 `Add` |
 
 各实现通过**构造函数**创建实例，网络参数（镜像地址、API 凭据、代理、
@@ -194,14 +196,16 @@ pkgs, err := gh.Discover(ctx)
 |------|------|
 | `gnu.go` | `NewGNU(opt)` 构造（选项含镜像地址，默认 `https://ftp.gnu.org/`）；`Discover` 直接抓 `/gnu/` 目录枚举所有包，每个子目录内正则匹配 `<pkg>-<version>.tar.*`，拼出下载 URL；GNU 的 `.sig` 签名文件一并记录（可选） |
 | `github.go` | `NewGitHub(opt)` 构造（选项含 API 基址，默认 `https://api.github.com/`；token 用于提高 API 限额）；实例创建后 `Add(name, ownerRepo)` 手动添加仓库；`Discover` 遍历已添加仓库，`GET /repos/<owner>/<repo>/releases`，从 assets 里挑 `.tar.gz/.tar.xz` 取 URL |
-| 后续 | 每类站点加一个文件，同样暴露 `NewXxx(opt)` 构造函数；GNU/GitHub 只是初始示例，按上游需要任意扩展（kernel.org、python.org 等） |
+| `kernelorg.go` | `NewKernelOrg(opt)` 构造（选项含镜像站与 cgit 基址，默认 `https://mirrors.edge.kernel.org/` 与 `https://git.kernel.org/`）；`AddDir(KernelOrgDir{Name, Path, Prefix, Subdirs})` 声明镜像目录包（如 `btrfs-utils`、`e2fsprogs`、`util-linux`、`linux`），`AddGit(name, repoPath)` 声明 cgit 仓库（如 `erofs-utils`、`f2fs-tools`）；`Discover` 解析目录页/cgit `refs/tags`，同版本有多个压缩格式时优先 `.tar.xz`，并关联 `.sig`/`.sign` |
+| 后续 | 每类站点加一个文件，同样暴露 `NewXxx(opt)` 构造函数；GNU/GitHub/kernel.org 只是初始示例，按上游需要任意扩展（python.org 等） |
 
 ### Index 生成与发布：`cmd/index` + GitHub Actions
 
 ```
-go run ./cmd/index                 # 抓所有 registry，合并写出 index.json
-go run ./cmd/index -out dir        # 输出目录
-go run ./cmd/index -gnu-mirror ... # 覆盖 GNU 上游地址（构造选项）
+go run ./cmd/index                  # 抓所有 registry，合并写出 index.json
+go run ./cmd/index -out dir         # 输出目录
+go run ./cmd/index -gnu-mirror ...  # 覆盖 GNU 上游地址（构造选项）
+go run ./cmd/index -kernel-mirror ... -git-kernel ... # 覆盖 kernel.org 镜像/cgit 地址
 ```
 
 流程：构造各 registry 实例（网络参数来自 flag/环境变量，如

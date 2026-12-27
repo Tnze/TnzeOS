@@ -1,15 +1,6 @@
 {
     "packages": [
         {
-            "name": "btrfs-utils",
-            "versions": [
-                {
-                    "version": "6.17",
-                    "url": "https://mirrors.edge.kernel.org/pub/linux/kernel/people/kdave/btrfs-progs/btrfs-progs-v6.17.tar.xz"
-                }
-            ]
-        },
-        {
             "name": "bzip2",
             "versions": [
                 {
@@ -29,51 +20,11 @@
             ]
         },
         {
-            "name": "e2fsprogs",
-            "versions": [
-                {
-                    "version": "1.47.4",
-                    "url": "https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.4/e2fsprogs-1.47.4.tar.gz"
-                }
-            ]
-        },
-        {
-            "name": "erofs-utils",
-            "versions": [
-                {
-                    "version": "1.9.4",
-                    "url": "https://git.kernel.org/pub/scm/linux/kernel/git/xiang/erofs-utils.git/snapshot/erofs-utils-1.9.4.tar.gz"
-                }
-            ]
-        },
-        {
             "name": "execline",
             "versions": [
                 {
                     "version": "2.10.0.0",
                     "url": "https://skarnet.org/software/execline/execline-2.10.0.0.tar.gz"
-                }
-            ]
-        },
-        {
-            "name": "f2fs-tools",
-            "versions": [
-                {
-                    "version": "1.17.0",
-                    "url": "https://git.kernel.org/pub/scm/linux/kernel/git/jaegeuk/f2fs-tools.git/snapshot/f2fs-tools-1.17.0.tar.gz"
-                }
-            ]
-        },
-        {
-            "name": "linux",
-            "versions": [
-                {
-                    "version": "7.3.11",
-                    "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.11.tar.xz"
-                },
-                {
-                    "version": "7.3.1",
-                    "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.1.tar.xz"
                 }
             ]
         },
@@ -159,15 +110,6 @@
                 {
                     "version": "9.1.0",
                     "url": "https://prdownloads.sourceforge.net/tcl/tk9.1.0-src.tar.gz"
-                }
-            ]
-        },
-        {
-            "name": "util-linux",
-            "versions": [
-                {
-                    "version": "2.42.4",
-                    "url": "https://mirrors.edge.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-2.42.4.tar.xz"
                 }
             ]
         }
