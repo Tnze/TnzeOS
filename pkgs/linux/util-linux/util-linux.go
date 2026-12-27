@@ -14,7 +14,7 @@ import (
 
 // https://mirrors.edge.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-2.42.4.tar.xz
 
-// UtilLinuxPkg builds libuuid from util-linux.
+// UtilLinuxPkg builds util-linux's default libraries and programs.
 type UtilLinuxPkg struct {
 	Source build.Pkg
 
@@ -112,8 +112,11 @@ func (p *UtilLinuxPkg) Evaluate(ctx build.BuildContext) error {
 		"--with-sysroot=/sysroot",
 		p.PlatformTriplets.BuildArg(),
 		p.PlatformTriplets.HostArg(),
-		"--disable-all-programs",
 		"--enable-libuuid",
+		"--enable-libblkid",
+		"--disable-makeinstall-chown",
+		"--disable-makeinstall-setuid",
+		"--disable-makeinstall-tty-setgid",
 	}
 
 	cmds = append(cmds, "CC="+p.CC.CC)

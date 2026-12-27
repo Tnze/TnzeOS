@@ -18,13 +18,7 @@ import (
 	"github.com/Tnze/TnzeOS/build/exec"
 	"github.com/Tnze/TnzeOS/build/source"
 	"github.com/Tnze/TnzeOS/bundles/bootstrap"
-	"github.com/Tnze/TnzeOS/pkgs/gnu"
-	"github.com/Tnze/TnzeOS/pkgs/gnu/autoconf"
-	"github.com/Tnze/TnzeOS/pkgs/gnu/automake"
-	"github.com/Tnze/TnzeOS/pkgs/gnu/libtool"
-	erofsutils "github.com/Tnze/TnzeOS/pkgs/linux/erofs-utils"
-	"github.com/Tnze/TnzeOS/pkgs/perl"
-	"github.com/Tnze/TnzeOS/pkgs/pkgconf"
+	"github.com/Tnze/TnzeOS/bundles/fspack"
 )
 
 var (
@@ -69,58 +63,9 @@ func main() {
 		os.Exit(1)
 	}
 
-	host := gnu.TargetTriplet(runtime.GOARCH)
-	targetTriplet := gnu.TargetTriplet(*arch)
-	triplets := gnu.PlatformTriplets{Build: host, Host: host, Target: targetTriplet}
-	hostTriplets := gnu.PlatformTriplets{Build: host, Host: host, Target: host}
-
-	perl, err := perl.FromSource(prebuilts, prebuilts, sourceManager, hostTriplets)
+	pkgs, err := fspack.FromSource(prebuilts, sourceManager, *arch)
 	if err != nil {
-		slog.Error("Failed to resolve perl", "err", err)
-		os.Exit(1)
-	}
-
-	autoconfPkg, err := autoconf.FromSource(
-		build.MultiProvider{prebuilts, build.SimpleProvider{perl}},
-		prebuilts, sourceManager, hostTriplets,
-	)
-	if err != nil {
-		slog.Error("Failed to resolve autoconf", "err", err)
-		os.Exit(1)
-	}
-
-	automakePkg, err := automake.FromSource(
-		build.MultiProvider{prebuilts, build.SimpleProvider{perl, autoconfPkg}},
-		prebuilts, sourceManager, hostTriplets,
-	)
-	if err != nil {
-		slog.Error("Failed to resolve automake", "err", err)
-		os.Exit(1)
-	}
-
-	libtoolPkg, err := libtool.FromSource(prebuilts, prebuilts, sourceManager, hostTriplets)
-	if err != nil {
-		slog.Error("Failed to resolve libtool", "err", err)
-		os.Exit(1)
-	}
-
-	pkgconfPkg, err := pkgconf.FromSource(prebuilts, prebuilts, sourceManager, hostTriplets)
-	if err != nil {
-		slog.Error("Failed to resolve pkgconf", "err", err)
-		os.Exit(1)
-	}
-
-	erofsUtilsPkg, err := erofsutils.FromSource(
-		build.MultiProvider{
-			prebuilts,
-			build.SimpleProvider{autoconfPkg, automakePkg, libtoolPkg, pkgconfPkg},
-		},
-		prebuilts,
-		sourceManager,
-		triplets,
-	)
-	if err != nil {
-		slog.Error("Failed to resolve erofs-utils", "err", err)
+		slog.Error("Failed to resolve packages", "err", err)
 		os.Exit(1)
 	}
 
@@ -132,11 +77,13 @@ func main() {
 		os.Exit(1)
 	}
 
-	if out, err := run(ctx, erofsUtilsPkg); err != nil {
-		slog.Error("Failed to build clang", "err", err)
-		os.Exit(1)
-	} else {
-		slog.Info("Build success", "out", out)
+	for _, pkg := range pkgs.Images() {
+		out, err := run(ctx, pkg)
+		if err != nil {
+			slog.Error("Failed to build filesystem image", "pkg", pkg.Name(), "err", err)
+			os.Exit(1)
+		}
+		slog.Info("Build success", "pkg", pkg.Name(), "out", out)
 	}
 }
 

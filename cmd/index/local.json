@@ -1,6 +1,15 @@
 {
     "packages": [
         {
+            "name": "btrfs-utils",
+            "versions": [
+                {
+                    "version": "6.17",
+                    "url": "https://mirrors.edge.kernel.org/pub/linux/kernel/people/kdave/btrfs-progs/btrfs-progs-v6.17.tar.xz"
+                }
+            ]
+        },
+        {
             "name": "bzip2",
             "versions": [
                 {
@@ -20,6 +29,15 @@
             ]
         },
         {
+            "name": "e2fsprogs",
+            "versions": [
+                {
+                    "version": "1.47.4",
+                    "url": "https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.4/e2fsprogs-1.47.4.tar.gz"
+                }
+            ]
+        },
+        {
             "name": "erofs-utils",
             "versions": [
                 {
@@ -34,6 +52,15 @@
                 {
                     "version": "2.10.0.0",
                     "url": "https://skarnet.org/software/execline/execline-2.10.0.0.tar.gz"
+                }
+            ]
+        },
+        {
+            "name": "f2fs-tools",
+            "versions": [
+                {
+                    "version": "1.17.0",
+                    "url": "https://git.kernel.org/pub/scm/linux/kernel/git/jaegeuk/f2fs-tools.git/snapshot/f2fs-tools-1.17.0.tar.gz"
                 }
             ]
         },
