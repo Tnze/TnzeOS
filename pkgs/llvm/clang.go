@@ -178,7 +178,7 @@ func (p *ClangPkg) Evaluate(ctx build.BuildContext) error {
 		ctx.InstallBuild(p.NCurses)
 	}
 
-	src, err := ctx.InputPkg(p.LLVMSource, "source")
+	src, err := ctx.WritableInputPkg(p.LLVMSource, "source")
 	if err != nil {
 		return err
 	}
@@ -199,16 +199,9 @@ func (p *ClangPkg) Evaluate(ctx build.BuildContext) error {
 		ctx.SetEnv("LDFLAGS", s)
 	}
 
-	// CMake needs a writable build tree, and LLVM's sources are read-only,
-	// so copy the monorepo into the work dir and configure from llvm/.
-	const srcDir = "llvm-project"
-	if err := ctx.Run("copy-src", "cp", "-a", src, srcDir); err != nil {
-		return err
-	}
-
 	configure := []string{
 		"cmake",
-		"-S", filepath.Join(ctx.WorkDir(), srcDir, "llvm"),
+		"-S", filepath.Join(src, "llvm"),
 		"-B", "build",
 		"-G", "Ninja",
 		"-DCMAKE_BUILD_TYPE=Release",

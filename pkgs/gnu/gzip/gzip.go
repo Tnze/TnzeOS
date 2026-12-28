@@ -102,7 +102,7 @@ func (p *GzipPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(p.Make)
 	ctx.InstallSysroot(p.LibC)
 
-	src, err := ctx.InputPkg(p.Source, "source")
+	src, err := ctx.WritableInputPkg(p.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -112,14 +112,10 @@ func (p *GzipPkg) Evaluate(ctx build.BuildContext) error {
 	// pulls in the kernel's <asm/sigcontext.h>, which declares
 	// `struct _aarch64_ctx head;` ten times: the macro expands inside those
 	// struct declarations and breaks the build. The source tree is mounted
-	// read-only, so copy it into the workdir and move the <signal.h> include
-	// ahead of "gzip.h", so the kernel headers are processed before the
-	// macro is defined.
-	workSrc := filepath.Join(ctx.WorkDir(), "gzip-src")
-	if err := ctx.Run("copy-src", "cp", "-a", src, workSrc); err != nil {
-		return err
-	}
-	gzipC := filepath.Join(workSrc, "gzip.c")
+	// writable so gzip.c can be patched to move the <signal.h> include ahead
+	// of "gzip.h", so the kernel headers are processed before the macro is
+	// defined.
+	gzipC := filepath.Join(src, "gzip.c")
 	if err := ctx.Run("patch-remove-signal", "sed", "-i", `/#include <signal\.h>/d`, gzipC); err != nil {
 		return err
 	}
@@ -140,7 +136,7 @@ func (p *GzipPkg) Evaluate(ctx build.BuildContext) error {
 	}
 
 	cmdline := []string{
-		filepath.Join(workSrc, "configure"),
+		filepath.Join(src, "configure"),
 		"--prefix=/usr",
 		p.PlatformTriplets.BuildArg(),
 		p.PlatformTriplets.HostArg(),

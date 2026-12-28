@@ -3,7 +3,7 @@ package perl
 import (
 	"errors"
 	"fmt"
-	"strings"
+	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
@@ -96,7 +96,7 @@ func (p *PerlPkg) Evaluate(ctx build.BuildContext) error {
 		ctx.InstallBuild(p.LibC)
 	}
 
-	src, err := ctx.InputPkg(p.Source, "source")
+	src, err := ctx.WritableInputPkg(p.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -105,23 +105,17 @@ func (p *PerlPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	// Invoke Configure through an absolute path: Configure locates its source
-	// tree from $0.
-	cmdline := []string{
-		"cp", "-a", src, "src", "&&",
-		"cd", "src", "&&",
-		"./Configure",
+	// tree from $0 and writes build files into the source tree, so run both
+	// steps from the writable source mount.
+	if err := ctx.RunAt("configure", src, filepath.Join(src, "Configure"),
 		"-des",
 		"-Dprefix=/usr",
 		"-Dsysroot=/sysroot",
-		"-Dcc=" + p.CC.CC,
-	}
-
-	cmdline = append(cmdline, "&&", "make", "install", "DESTDIR="+ctx.Output())
-
-	if err := ctx.Run("configure-install", "bash", "-c", strings.Join(cmdline, " ")); err != nil {
+		"-Dcc="+p.CC.CC,
+	); err != nil {
 		return err
 	}
-	return nil
+	return ctx.RunAt("make-install", src, "make", "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*PerlPkg)(nil)

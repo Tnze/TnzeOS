@@ -152,7 +152,7 @@ func (o *OpenSSLPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(o.Make)
 	ctx.InstallSysroot(o.LibC)
 
-	src, err := ctx.InputPkg(o.Source, "source")
+	src, err := ctx.WritableInputPkg(o.Source, "source")
 	if err != nil {
 		return err
 	}
@@ -161,18 +161,9 @@ func (o *OpenSSLPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 	// OpenSSL's mkerr.pl derives its state file name with s/.ec/.txt/, which
-	// matches the first ".ec" anywhere in the path. Build from a stable copy
-	// under a hash-free name so no package hash can corrupt that path, and so
-	// the copy does not collide with the read-only source mount.
-	const workSrc = "src"
-	if err := ctx.Run("copy-src", "cp", "-a", src, workSrc); err != nil {
-		return err
-	}
-
-	// Configure records SRCDIR verbatim in the generated Makefile. Use an
-	// absolute path so the relative source mount also works from recursive
-	// make invocations, and so generated files stay in the writable build dir.
-	src = filepath.Join(ctx.WorkDir(), workSrc)
+	// matches the first ".ec" anywhere in the path. The source is mounted at
+	// the hash-free /build/source path, and Configure records that absolute
+	// path verbatim in the generated Makefile.
 
 	cmdline := []string{
 		filepath.Join(src, "Configure"),

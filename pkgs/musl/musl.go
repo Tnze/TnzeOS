@@ -12,8 +12,8 @@ import (
 
 // MuslPkg builds musl libc.
 //
-// musl builds in the source tree, so the read-only source is copied to a
-// writable directory before running configure and make.
+// musl's build writes into the source tree, so the source is mounted writable
+// with WritableInputPkg.
 type MuslPkg struct {
 	Source *source.SourcePkg
 	Base   build.Pkg
@@ -71,22 +71,14 @@ func (p *MuslPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(p.CC)
 	ctx.InstallBuild(p.TargetBinUtils)
 
-	src, err := ctx.InputPkg(p.Source, "source")
+	src, err := ctx.WritableInputPkg(p.Source, "source")
 	if err != nil {
-		return err
-	}
-
-	// The source mount at /build/source is read-only; musl builds in the
-	// source tree, so work on a writable copy. The copy name must not be
-	// "source", which the mount already occupies.
-	const workSrc = "src"
-	if err := ctx.Run("copy-src", "cp", "-a", src, workSrc); err != nil {
 		return err
 	}
 
 	autoconf.Setup(ctx)
 	args := []string{
-		filepath.Join(workSrc, "configure"),
+		filepath.Join(src, "configure"),
 		"--prefix=" + p.prefix(),
 		"--syslibdir=" + p.syslibdir(),
 	}
@@ -97,7 +89,8 @@ func (p *MuslPkg) Evaluate(ctx build.BuildContext) error {
 		return err
 	}
 	// musl's configure writes config.mak in the current directory and symlinks
-	// the top-level Makefile, so the build must run from here, not from workSrc.
+	// the top-level Makefile, so the build must run from here, not from the
+	// source directory.
 	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
