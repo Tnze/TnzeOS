@@ -81,7 +81,7 @@ func TestFromSource(t *testing.T) {
 		names[pkg.Name()] = true
 	}
 	for _, want := range []string{
-		"raspi-firmware",
+		"raspi-firmware-src",
 		"linux",
 		"linux-image",
 		"linux-dtbs",

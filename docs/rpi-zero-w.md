@@ -39,10 +39,9 @@ Raspberry Pi 的 GPU 固件流程为：
 
 ### 2. 板级启动文件
 
-- [x] `bundles/rpi.FirmwarePkg`：安装 `raspberrypi/firmware` 发布归档中的
-  `boot/` 固件文件。
-- [x] `bundles/rpi.BootFilesPkg`：组合固件、内核镜像、DTB、initramfs 和
-  `config.txt` / `cmdline.txt`，产出启动分区目录树。
+- [x] `bundles/rpi.BootFilesPkg`：直接从 `raspi-firmware` 源码包拷贝 `boot/`
+  固件文件，并组合内核镜像、DTB、initramfs 和 `config.txt` / `cmdline.txt`，
+  产出启动分区目录树。
 - [ ] 用 `fs.NewFATImage` 把 `BootFilesPkg` 包装成最终的 FAT 启动分区。
 
 ### 3. ARMv6 目标工具链与内核
@@ -101,10 +100,9 @@ Raspberry Pi 的 GPU 固件流程为：
   支持 gzip、bzip2、lzma、xz、zstd；lzip 仅保留输出能力，不用于内核引导。
 - `KernelPkg.DTBs()`：在 kernel objtree 上执行 `dtbs` 和 `dtbs_install`，
   输出到 `dtbs/` 子目录。
-- `rpi.FirmwarePkg`：把 `raspi-firmware` 源码包的 `boot/` 目录
-  安装到输出目录。
-- `rpi.NewZeroWBootFiles(...)`：固定 Zero W 的启动文件布局，将内核
-  `zImage` 安装为 `kernel.img`，并生成 `config.txt` / `cmdline.txt`。
+- `rpi.NewZeroWBootFiles(...)`：固定 Zero W 的启动文件布局，从
+  `raspi-firmware` 源码包直接拷贝 `boot/` 固件文件，将内核 `zImage`
+  安装为 `kernel.img`，并安装内嵌的 `config.txt` / `cmdline.txt`。
 
 ## 已知待确认项
 

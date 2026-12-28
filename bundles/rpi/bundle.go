@@ -43,7 +43,7 @@ type Bundle struct {
 	DosFSTools build.Pkg
 	MTools     build.Pkg
 
-	Firmware    *FirmwarePkg
+	Firmware    build.Pkg
 	Kernel      *linux.KernelPkg
 	KernelImage build.Pkg
 	KernelDTBs  build.Pkg
@@ -126,7 +126,7 @@ func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager
 	if err != nil {
 		return nil, fmt.Errorf("rpi: fetch raspi-firmware source: %w", err)
 	}
-	b.Firmware = NewFirmware(raspiSrc, b.HostBase)
+	b.Firmware = raspiSrc
 
 	cpioSrc, err := sourceManager.Fetch("cpio")
 	if err != nil {

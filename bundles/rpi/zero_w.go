@@ -2,6 +2,7 @@
 package rpi
 
 import (
+	"embed"
 	"fmt"
 	"path/filepath"
 
@@ -32,17 +33,12 @@ func ZeroWConfigOptions() []string {
 	}
 }
 
-const (
-	zeroWConfigTxt = `device_tree=bcm2835-rpi-zero-w.dtb
-initramfs initramfs.cpio.gz followkernel
-enable_uart=1
-`
-	zeroWCmdline = `console=ttyAMA0,115200 console=tty1 root=/dev/mmcblk0p2 rootfstype=erofs rootwait`
-)
+//go:embed config.txt cmdline.txt
+var zeroWBootConfigFS embed.FS
 
 // BootFilesPkg assembles the contents of a Raspberry Pi FAT boot partition.
 // Firmware, kernel image, device tree and initramfs are taken from their
-// packages; config.txt and cmdline.txt are generated from text fields.
+// packages; config.txt and cmdline.txt come from embedded files.
 type BootFilesPkg struct {
 	Firmware    build.Pkg
 	KernelImage build.Pkg
@@ -56,8 +52,6 @@ type BootFilesPkg struct {
 	// directory. Its base name is also the name in the boot partition.
 	DTB           string
 	InitramfsFile string
-	ConfigTxt     string
-	Cmdline       string
 }
 
 // NewZeroWBootFiles returns a BootFilesPkg configured for Raspberry Pi Zero W.
@@ -72,8 +66,6 @@ func NewZeroWBootFiles(firmware, kernelImage, dtbs, initramfs, base build.Pkg) *
 		PkgVersion:    "1",
 		DTB:           ZeroWDTB,
 		InitramfsFile: "initramfs.cpio.gz",
-		ConfigTxt:     zeroWConfigTxt,
-		Cmdline:       zeroWCmdline,
 	}
 }
 
@@ -119,11 +111,7 @@ func (p *BootFilesPkg) Evaluate(ctx build.BuildContext) error {
 	if err != nil {
 		return err
 	}
-	configTxt, err := ctx.InputString(p.ConfigTxt, "config.txt")
-	if err != nil {
-		return err
-	}
-	cmdline, err := ctx.InputString(p.Cmdline, "cmdline.txt")
+	bootConfig, err := ctx.InputFS(zeroWBootConfigFS, "boot-config")
 	if err != nil {
 		return err
 	}
@@ -162,10 +150,16 @@ func (p *BootFilesPkg) Evaluate(ctx build.BuildContext) error {
 	); err != nil {
 		return err
 	}
-	if err := ctx.Run("install-config", "cp", configTxt, filepath.Join(out, "config.txt")); err != nil {
+	if err := ctx.Run("install-config", "cp",
+		filepath.Join(bootConfig, "config.txt"),
+		filepath.Join(out, "config.txt"),
+	); err != nil {
 		return err
 	}
-	return ctx.Run("install-cmdline", "cp", cmdline, filepath.Join(out, "cmdline.txt"))
+	return ctx.Run("install-cmdline", "cp",
+		filepath.Join(bootConfig, "cmdline.txt"),
+		filepath.Join(out, "cmdline.txt"),
+	)
 }
 
 var _ build.Pkg = (*BootFilesPkg)(nil)
