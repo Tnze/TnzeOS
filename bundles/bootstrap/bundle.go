@@ -15,6 +15,7 @@ import (
 	"github.com/Tnze/TnzeOS/build/source"
 	"github.com/Tnze/TnzeOS/pkgs/bzip2"
 	"github.com/Tnze/TnzeOS/pkgs/clzip"
+	"github.com/Tnze/TnzeOS/pkgs/cmake"
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/bash"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/binutils"
@@ -39,12 +40,15 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu/tar"
 	"github.com/Tnze/TnzeOS/pkgs/linux"
 	utillinux "github.com/Tnze/TnzeOS/pkgs/linux/util-linux"
+	"github.com/Tnze/TnzeOS/pkgs/llvm"
+	"github.com/Tnze/TnzeOS/pkgs/ninja"
 	"github.com/Tnze/TnzeOS/pkgs/openssl"
 	"github.com/Tnze/TnzeOS/pkgs/perl"
 	"github.com/Tnze/TnzeOS/pkgs/prebuilt"
 	"github.com/Tnze/TnzeOS/pkgs/python"
 	"github.com/Tnze/TnzeOS/pkgs/readline"
 	"github.com/Tnze/TnzeOS/pkgs/rsync"
+	"github.com/Tnze/TnzeOS/pkgs/rust"
 	"github.com/Tnze/TnzeOS/pkgs/sqlite"
 	"github.com/Tnze/TnzeOS/pkgs/xz"
 	"github.com/Tnze/TnzeOS/pkgs/zlib"
@@ -83,6 +87,7 @@ type Bundle struct {
 	M4   build.Pkg
 	// Perl   build.Pkg // Perl could not be cross compiled
 	Python build.Pkg
+	Rust   build.Pkg
 
 	// Libraries used by Python's optional extension modules.
 	ZLib     build.Pkg
@@ -170,6 +175,59 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		prebuilts, sourceManager, crossToolsTriplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create perl pkg: %w", err)
+	}
+
+	// Rust compiler. Stage0 is a prebuilt host toolchain, so Rust is only
+	// bootstrapped when the build and target architectures match.
+	if gnu.TargetTriplet(options.Arch) == hostTriplet {
+		rustHostTriple, ok := rust.TargetTriple(runtime.GOARCH)
+		if !ok {
+			return nil, fmt.Errorf("unsupported Rust host architecture %q", runtime.GOARCH)
+		}
+
+		// The bootstrap Rust compiler only targets the build machine. Extra
+		// LLVM backends (such as ARM for RPi) belong to the rpi bundle.
+		llvmTriplets := gnu.PlatformTriplets{
+			Build:  hostTriplet,
+			Host:   hostTriplet,
+			Target: hostTriplet,
+		}
+		llvmCMake, err := cmake.FromSource(prebuilts, prebuilts, sourceManager, llvmTriplets)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create Rust LLVM cmake pkg: %w", err)
+		}
+		llvmNinja, err := ninja.FromSource(
+			build.MultiProvider{build.SimpleProvider{llvmCMake}, prebuilts},
+			prebuilts, sourceManager, llvmTriplets,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create Rust LLVM ninja pkg: %w", err)
+		}
+		llvmToolchain, err := llvm.FromSource(
+			build.MultiProvider{build.SimpleProvider{llvmCMake, llvmNinja}, prebuilts},
+			prebuilts, sourceManager, llvmTriplets,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create Rust LLVM pkg: %w", err)
+		}
+
+		rustPkg, err := rust.FromSource(
+			build.MultiProvider{
+				prebuilts,
+				build.SimpleProvider{hostPerlPkg},
+			},
+			sourceManager,
+			rust.Options{
+				Stage0:           prebuilts.Rust,
+				LLVM:             llvmToolchain,
+				PlatformTriplets: gnu.PlatformTriplets{Build: hostTriplet, Host: hostTriplet},
+				HostTriplet:      rustHostTriple,
+			},
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create rust pkg: %w", err)
+		}
+		bundle.Rust = rustPkg
 	}
 
 	// Host packages
@@ -508,6 +566,7 @@ func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
 		assign(&bundle.Make, "make"),
 		assign(&bundle.M4, "m4"),
 		assign(&bundle.Python, "python"),
+		assign(&bundle.Rust, "rust"),
 		assign(&bundle.ZLib, "zlib"),
 		assign(&bundle.LibFFI, "libffi"),
 		assign(&bundle.NCurses, "ncurses"),
@@ -568,6 +627,10 @@ func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
 		bundle.LibC, bundle.ZLib, bundle.XZ,
 		bundle.LibFFI, bundle.NCurses, bundle.Readline, bundle.SQLite,
 		bundle.BZip2, bundle.Zstd, bundle.GDBM, bundle.UtilLinux, bundle.OpenSSL,
+	}
+
+	bundle.Rust.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{
+		bundle.LibC, bundle.GCC, bundle.ZLib, bundle.Zstd,
 	}
 
 	return &bundle, nil
