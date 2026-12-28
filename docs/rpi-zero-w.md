@@ -66,7 +66,7 @@ Raspberry Pi 的 GPU 固件流程为：
   （`bcm2835_defconfig` 默认关闭了 `MISC_FILESYSTEMS`，只开 `EROFS_FS` 不会生效。）
 - [ ] 构建并安装内核模块（`KernelPkg.Modules()`）。
 - [ ] 生成设备树（`KernelPkg.DTBs()`）并确认包含
-  `dtbs/broadcom/bcm2835-rpi-zero-w.dtb`。
+  `dtbs/bcm2835-rpi-zero-w.dtb`。
 - [ ] Clang backend 需要包含 ARM：使用 `cmd/linuxkernel -arch arm` 时
   `pkgs/llvm` 会自动把 `LLVM_TARGETS_TO_BUILD` 设为 `X86;ARM`，因此首次
   需要重新编译 clang。

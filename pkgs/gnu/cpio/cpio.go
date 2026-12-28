@@ -31,6 +31,10 @@ func (p *CpioPkg) Category() build.PkgCategory { return build.CategoryDefault }
 // Evaluate implements [build.Pkg].
 func (p *CpioPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(p.Base)
+	// cpio 2.15 still declares function pointers with empty parameter lists
+	// such as `extern int (*xstat) ();`. GCC 16 defaults to C23 where `()`
+	// means `(void)`, so build it as C17.
+	ctx.SetEnv("CFLAGS", "-std=gnu17")
 	return autoconf.Build(ctx, p.Source, configureArgs, nil)
 }
 

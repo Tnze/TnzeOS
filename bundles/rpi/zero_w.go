@@ -16,8 +16,10 @@ const (
 	ZeroWTarget = "arm-linux-gnueabihf"
 	// ZeroWDefconfig is the kernel defconfig for BCM2835 boards.
 	ZeroWDefconfig = "bcm2835_defconfig"
-	// ZeroWDTB is the device tree path inside the KernelDTBsPkg output.
-	ZeroWDTB = "broadcom/bcm2835-rpi-zero-w.dtb"
+	// ZeroWDTB is the device tree path relative to the KernelDTBsPkg dtbs/
+	// directory. ARM selects CONFIG_ARCH_WANT_FLAT_DTB_INSTALL, so dtbs_install
+	// installs the files without their vendor subdirectory.
+	ZeroWDTB = "bcm2835-rpi-zero-w.dtb"
 )
 
 // ZeroWConfigOptions returns the extra Kconfig lines needed by the Zero W
