@@ -132,15 +132,15 @@ func TestOverlayRetryDelay(t *testing.T) {
 		attempt int
 		want    time.Duration
 	}{
-		{1, 10 * time.Millisecond},
-		{2, 20 * time.Millisecond},
-		{3, 40 * time.Millisecond},
-		{4, 80 * time.Millisecond},
-		{5, 160 * time.Millisecond},
-		{6, 320 * time.Millisecond},
-		{7, 500 * time.Millisecond},
-		{10, 500 * time.Millisecond},
-		{100, 500 * time.Millisecond},
+		{1, 100 * time.Millisecond},
+		{2, 200 * time.Millisecond},
+		{3, 400 * time.Millisecond},
+		{4, 800 * time.Millisecond},
+		{5, 1600 * time.Millisecond},
+		{6, 2 * time.Second},
+		{7, 2 * time.Second},
+		{10, 2 * time.Second},
+		{100, 2 * time.Second},
 	}
 	for _, tt := range tests {
 		if got := overlayRetryDelay(tt.attempt); got != tt.want {

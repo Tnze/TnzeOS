@@ -16,10 +16,10 @@ const (
 	// tiny; larger logs cannot be a mount failure before execution.
 	maxOverlayMountErrBytes = 8 * 1024
 
-	overlayRetryInitialDelay = 10 * time.Millisecond
-	overlayRetryMaxDelay     = 500 * time.Millisecond
-	overlayRetryMaxElapsed   = 10 * time.Second
-	overlayRetryMaxAttempts  = 20
+	overlayRetryInitialDelay = 100 * time.Millisecond
+	overlayRetryMaxDelay     = 2 * time.Second
+	overlayRetryMaxElapsed   = 2 * time.Minute
+	overlayRetryMaxAttempts  = 100
 )
 
 // isOverlayMountBusy reports whether a failed bwrap invocation failed during
