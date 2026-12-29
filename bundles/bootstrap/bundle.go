@@ -87,7 +87,13 @@ type Bundle struct {
 	M4   build.Pkg
 	// Perl   build.Pkg // Perl could not be cross compiled
 	Python build.Pkg
-	Rust   build.Pkg
+
+	// Rust components are split like rustup: the host rustc package carries
+	// the compiler and host std, cargo is separate, and cross targets get a
+	// rust-std-<target> package.
+	Rustc   build.Pkg
+	Cargo   build.Pkg
+	RustStd build.Pkg
 
 	// Libraries used by Python's optional extension modules.
 	ZLib     build.Pkg
@@ -175,59 +181,6 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		prebuilts, sourceManager, crossToolsTriplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create perl pkg: %w", err)
-	}
-
-	// Rust compiler. Stage0 is a prebuilt host toolchain, so Rust is only
-	// bootstrapped when the build and target architectures match.
-	if gnu.TargetTriplet(options.Arch) == hostTriplet {
-		rustHostTriple, ok := rust.TargetTriple(runtime.GOARCH)
-		if !ok {
-			return nil, fmt.Errorf("unsupported Rust host architecture %q", runtime.GOARCH)
-		}
-
-		// The bootstrap Rust compiler only targets the build machine. Extra
-		// LLVM backends (such as ARM for RPi) belong to the rpi bundle.
-		llvmTriplets := gnu.PlatformTriplets{
-			Build:  hostTriplet,
-			Host:   hostTriplet,
-			Target: hostTriplet,
-		}
-		llvmCMake, err := cmake.FromSource(prebuilts, prebuilts, sourceManager, llvmTriplets)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create Rust LLVM cmake pkg: %w", err)
-		}
-		llvmNinja, err := ninja.FromSource(
-			build.MultiProvider{build.SimpleProvider{llvmCMake}, prebuilts},
-			prebuilts, sourceManager, llvmTriplets,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create Rust LLVM ninja pkg: %w", err)
-		}
-		llvmToolchain, err := llvm.FromSource(
-			build.MultiProvider{build.SimpleProvider{llvmCMake, llvmNinja}, prebuilts},
-			prebuilts, sourceManager, llvmTriplets,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create Rust LLVM pkg: %w", err)
-		}
-
-		rustPkg, err := rust.FromSource(
-			build.MultiProvider{
-				prebuilts,
-				build.SimpleProvider{hostPerlPkg},
-			},
-			sourceManager,
-			rust.Options{
-				Stage0:           prebuilts.Rust,
-				LLVM:             llvmToolchain,
-				PlatformTriplets: gnu.PlatformTriplets{Build: hostTriplet, Host: hostTriplet},
-				HostTriplet:      rustHostTriple,
-			},
-		)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create rust pkg: %w", err)
-		}
-		bundle.Rust = rustPkg
 	}
 
 	// Host packages
@@ -482,6 +435,59 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	}
 	bundle.CLZip = clzipPkg
 
+	// Rust toolchain. The host compiler/cargo run on the build machine; the
+	// target std package is built for target (which may differ from host).
+	// LLVM must include the target backend, which comes from llvmTriplets.
+	llvmTriplets := gnu.PlatformTriplets{
+		Build:  hostTriplet,
+		Host:   hostTriplet,
+		Target: target,
+	}
+	llvmCMake, err := cmake.FromSource(prebuilts, prebuilts, sourceManager, llvmTriplets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create Rust LLVM cmake pkg: %w", err)
+	}
+	llvmNinja, err := ninja.FromSource(
+		build.MultiProvider{build.SimpleProvider{llvmCMake}, prebuilts},
+		prebuilts, sourceManager, llvmTriplets,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create Rust LLVM ninja pkg: %w", err)
+	}
+	llvmToolchain, err := llvm.FromSource(
+		build.MultiProvider{build.SimpleProvider{llvmCMake, llvmNinja}, prebuilts},
+		prebuilts, sourceManager, llvmTriplets,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create Rust LLVM pkg: %w", err)
+	}
+
+	rustHostPkgs := build.MultiProvider{
+		build.SimpleProvider{hostPerlPkg},
+		hostPkgs,
+	}
+	rustHostTriplets := gnu.PlatformTriplets{Build: hostTriplet, Host: hostTriplet, Target: hostTriplet}
+	stage0 := rust.Stage0{Rustc: prebuilts.Rustc, Cargo: prebuilts.Cargo}
+	rustcPkg, err := rust.RustcFromSource(rustHostPkgs, sourceManager, rustHostTriplets, stage0, llvmToolchain)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create rustc pkg: %w", err)
+	}
+	bundle.Rustc = rustcPkg
+	cargoPkg, err := rust.CargoFromSource(rustHostPkgs, sourceManager, rustHostTriplets, stage0)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create cargo pkg: %w", err)
+	}
+	bundle.Cargo = cargoPkg
+
+	if target != hostTriplet {
+		rustStdTriplets := gnu.PlatformTriplets{Build: hostTriplet, Host: hostTriplet, Target: target}
+		stdPkg, err := rust.StdFromSource(rustHostPkgs, &bundle, sourceManager, rustStdTriplets, rustcPkg, cargoPkg)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create rust-std pkg: %w", err)
+		}
+		bundle.RustStd = stdPkg
+	}
+
 	return &bundle, nil
 }
 
@@ -566,7 +572,8 @@ func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
 		assign(&bundle.Make, "make"),
 		assign(&bundle.M4, "m4"),
 		assign(&bundle.Python, "python"),
-		assign(&bundle.Rust, "rust"),
+		assign(&bundle.Rustc, "rustc|rust"),
+		assign(&bundle.Cargo, "cargo|rust"),
 		assign(&bundle.ZLib, "zlib"),
 		assign(&bundle.LibFFI, "libffi"),
 		assign(&bundle.NCurses, "ncurses"),
@@ -629,8 +636,12 @@ func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
 		bundle.BZip2, bundle.Zstd, bundle.GDBM, bundle.UtilLinux, bundle.OpenSSL,
 	}
 
-	bundle.Rust.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{
-		bundle.LibC, bundle.GCC, bundle.ZLib, bundle.Zstd,
+	for _, pkg := range []build.Pkg{bundle.Rustc, bundle.Cargo} {
+		if p, ok := pkg.(*prebuilt.PrebuiltPkg); ok {
+			p.RuntimeDeps = []build.Pkg{
+				bundle.LibC, bundle.GCC, bundle.ZLib, bundle.Zstd,
+			}
+		}
 	}
 
 	return &bundle, nil

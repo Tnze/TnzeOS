@@ -1,49 +1,37 @@
+// Package rust defines the Rust toolchain packages: the host compiler, Cargo,
+// and per-target standard libraries.
 package rust
 
 import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
-	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
-// https://static.rust-lang.org/dist/rustc-1.101.0-src.tar.xz
-
-// Options configures a Rust build.
-type Options struct {
-	// Stage0 is a prebuilt Rust toolchain used to build the compiler.
-	Stage0 build.Pkg
-	// LLVM provides llvm-config and the LLVM libraries.
-	LLVM build.Pkg
-
-	// PlatformTriplets selects the build toolchain. The compiler runs on the
-	// build machine, so Build and Host must be the same.
-	PlatformTriplets gnu.PlatformTriplets
-
-	// HostTriplet is the Rust host triple, e.g. x86_64-unknown-linux-gnu.
-	HostTriplet string
-
-	// Targets are the Rust triples to build the standard library for. It
-	// defaults to HostTriplet.
-	Targets []string
+// Stage0 is a previously built Rust toolchain used to bootstrap another
+// component. Rustc and Cargo may be the same package (the old monolithic
+// "rust" prebuilt) or separate packages.
+type Stage0 struct {
+	Rustc build.Pkg
+	Cargo build.Pkg
 }
 
-// RustPkg builds the Rust compiler, Cargo and standard library from source.
-//
-// The source tarball is the pre-vendored rustc-src archive, so no network access
-// is needed. Stage0 is only used as a bootstrap compiler: it is mounted under a
-// private path so rustc's sysroot points at it rather than at the merged build
-// root.
-type RustPkg struct {
-	Source build.Pkg
-	Stage0 build.Pkg
-	LLVM   build.Pkg
+func (s Stage0) validate() error {
+	if s.Rustc == nil {
+		return errors.New("stage0 rustc is required")
+	}
+	if s.Cargo == nil {
+		return errors.New("stage0 cargo is required")
+	}
+	return nil
+}
 
+// HostTools are the host utilities required by Rust's bootstrap scripts.
+type HostTools struct {
 	Bash      build.Pkg
 	BinUtils  build.Pkg
 	CoreUtils build.Pkg
@@ -61,168 +49,103 @@ type RustPkg struct {
 	// `llvm-config --system-libs` when linking rustc_driver.
 	ZLib build.Pkg
 	Zstd build.Pkg
-
-	CC build.Toolchain
-
-	PlatformTriplets gnu.PlatformTriplets
-	HostTriplet      string
-	Targets          []string
 }
 
-// TargetTriple maps a Go/GNU architecture name to a Rust target triple.
-func TargetTriple(arch string) (string, bool) {
+func assignHostTools(t *HostTools, provider build.PkgProvider) error {
+	return errors.Join(
+		build.Assign(&t.Bash, provider, "bash"),
+		build.Assign(&t.BinUtils, provider, "binutils"),
+		build.Assign(&t.CoreUtils, provider, "coreutils"),
+		build.Assign(&t.DiffUtils, provider, "diffutils"),
+		build.Assign(&t.FindUtils, provider, "findutils"),
+		build.Assign(&t.UtilLinux, provider, "util-linux"),
+		build.Assign(&t.GAwk, provider, "gawk"),
+		build.Assign(&t.Grep, provider, "grep"),
+		build.Assign(&t.Sed, provider, "sed"),
+		build.Assign(&t.Make, provider, "make"),
+		build.Assign(&t.Perl, provider, "perl"),
+		build.Assign(&t.Python, provider, "python"),
+		build.Assign(&t.ZLib, provider, "zlib"),
+		build.Assign(&t.Zstd, provider, "zstd"),
+	)
+}
+
+func (t *HostTools) installBuild(ctx build.BuildContext) {
+	for _, pkg := range []build.Pkg{
+		t.Bash,
+		t.BinUtils,
+		t.CoreUtils,
+		t.DiffUtils,
+		t.FindUtils,
+		t.UtilLinux,
+		t.GAwk,
+		t.Grep,
+		t.Sed,
+		t.Make,
+		t.Perl,
+		t.Python,
+		t.ZLib,
+		t.Zstd,
+	} {
+		if pkg != nil {
+			ctx.InstallBuild(pkg)
+		}
+	}
+}
+
+// TripletFromGNU maps a GNU platform triplet to the corresponding Rust
+// target triple.
+func TripletFromGNU(triplet string) (string, bool) {
+	arch := triplet
+	if before, _, ok := strings.Cut(triplet, "-"); ok {
+		arch = before
+	}
 	switch strings.ToLower(arch) {
-	case "", "amd64", "x86_64", "x86-64", "x86":
+	case "x86_64":
 		return "x86_64-unknown-linux-gnu", true
-	case "arm64", "aarch64":
+	case "aarch64":
 		return "aarch64-unknown-linux-gnu", true
 	case "arm":
 		return "arm-unknown-linux-gnueabihf", true
-	case "riscv64", "riscv":
+	case "riscv64":
 		return "riscv64gc-unknown-linux-gnu", true
-	case "386", "i386", "i686":
+	case "i686", "i386":
 		return "i686-unknown-linux-gnu", true
 	default:
 		return "", false
 	}
 }
 
-// FromSource creates a Rust build package.
-func FromSource(hostPkgs build.PkgProvider, sourceManager *source.SourceManager, opts Options) (*RustPkg, error) {
-	if opts.Stage0 == nil {
-		return nil, errors.New("rust: stage0 toolchain is required")
-	}
-	if opts.LLVM == nil {
-		return nil, errors.New("rust: LLVM toolchain is required")
-	}
-	if opts.HostTriplet == "" {
-		return nil, errors.New("rust: host triplet is required")
-	}
-	if opts.PlatformTriplets.Build != opts.PlatformTriplets.Host {
-		return nil, fmt.Errorf("rust: cross-compiling the compiler is not supported (build %s, host %s)",
-			opts.PlatformTriplets.Build, opts.PlatformTriplets.Host)
-	}
-
-	targets := slices.Clone(opts.Targets)
-	if len(targets) == 0 {
-		targets = []string{opts.HostTriplet}
-	}
-	for _, target := range targets {
-		if target != opts.HostTriplet {
-			return nil, fmt.Errorf("rust: cross standard library target %s is not supported yet", target)
-		}
-	}
-
+// fetchSource fetches the rustc source tarball. rustc source tarballs use the
+// upstream rustc-<version>-src.tar.xz name instead of the
+// <name>-<version>.tar.xz name generated by SourceManager.
+func fetchSource(sourceManager *source.SourceManager) (build.Pkg, error) {
 	sourcePkg, err := sourceManager.Fetch("rustc")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for rustc: %w", err)
 	}
-	// rustc source tarballs use the upstream rustc-<version>-src.tar.xz name
-	// instead of the <name>-<version>.tar.xz name generated by SourceManager.
 	sourcePkg.Path = filepath.Join(filepath.Dir(sourcePkg.Path), "rustc-"+sourcePkg.Version()+"-src.tar.xz")
-
-	var pkg RustPkg
-	pkg.Source = sourcePkg
-	pkg.Stage0 = opts.Stage0
-	pkg.LLVM = opts.LLVM
-	pkg.PlatformTriplets = opts.PlatformTriplets
-	pkg.HostTriplet = opts.HostTriplet
-	pkg.Targets = targets
-
-	if err := errors.Join(
-		build.SelectToolchain(&pkg.CC, hostPkgs, opts.PlatformTriplets.Host),
-		build.Assign(&pkg.Bash, hostPkgs, "bash"),
-		build.Assign(&pkg.BinUtils, hostPkgs, "binutils"),
-		build.Assign(&pkg.CoreUtils, hostPkgs, "coreutils"),
-		build.Assign(&pkg.DiffUtils, hostPkgs, "diffutils"),
-		build.Assign(&pkg.FindUtils, hostPkgs, "findutils"),
-		build.Assign(&pkg.UtilLinux, hostPkgs, "util-linux"),
-		build.Assign(&pkg.GAwk, hostPkgs, "gawk"),
-		build.Assign(&pkg.Grep, hostPkgs, "grep"),
-		build.Assign(&pkg.Sed, hostPkgs, "sed"),
-		build.Assign(&pkg.Make, hostPkgs, "make"),
-		build.Assign(&pkg.Perl, hostPkgs, "perl"),
-		build.Assign(&pkg.Python, hostPkgs, "python"),
-		build.Assign(&pkg.ZLib, hostPkgs, "zlib"),
-		build.Assign(&pkg.Zstd, hostPkgs, "zstd"),
-	); err != nil {
-		return nil, fmt.Errorf("failed to fill dependencies for rust: %w", err)
-	}
-	return &pkg, nil
+	return sourcePkg, nil
 }
 
-// Name implements [build.Pkg].
-func (p *RustPkg) Name() string { return "rust" }
-
-// Version implements [build.Pkg].
-func (p *RustPkg) Version() string { return p.Source.Version() }
-
-// Category implements [build.Pkg].
-func (p *RustPkg) Category() build.PkgCategory { return build.CategoryDefault }
-
-// Evaluate implements [build.Pkg].
-func (p *RustPkg) Evaluate(ctx build.BuildContext) error {
-	for _, dep := range []build.Pkg{
-		p.Bash,
-		p.BinUtils,
-		p.CoreUtils,
-		p.DiffUtils,
-		p.FindUtils,
-		p.UtilLinux,
-		p.GAwk,
-		p.Grep,
-		p.Sed,
-		p.Make,
-		p.Perl,
-		p.Python,
-		p.ZLib,
-		p.Zstd,
-		p.Stage0,
-		p.LLVM,
-		p.CC,
-	} {
-		if dep != nil {
-			ctx.InstallBuild(dep)
-		}
-	}
-
-	// Expose stage0 at a dedicated path so `rustc --print sysroot` resolves to
-	// the small Rust prefix instead of the whole merged /usr tree.
-	stage0Dir, err := ctx.InputPkg(p.Stage0, "stage0")
-	if err != nil {
-		return err
-	}
-	src, err := ctx.WritableInputPkg(p.Source, "src")
-	if err != nil {
-		return err
-	}
-
-	rustc := filepath.Join(stage0Dir, "usr", "bin", "rustc")
-	cargo := filepath.Join(stage0Dir, "usr", "bin", "cargo")
-	config, err := ctx.InputString(p.bootstrapConfig(rustc, cargo), "bootstrap.toml")
-	if err != nil {
-		return err
-	}
-
-	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
-	ctx.SetEnv("HOME", "/build/home")
-	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
-	ctx.SetEnv("RUST_BOOTSTRAP_CONFIG", config)
-	ctx.SetEnv("DESTDIR", ctx.Output())
-
-	if err := ctx.Run("prepare", "mkdir", "-p", "/build/home", "/build/rust-build"); err != nil {
-		return err
-	}
-	return ctx.Run("build-install", "python3", filepath.Join(src, "x.py"),
-		"install", "--stage", "1",
-		"compiler/rustc", "library/std", "cargo",
-	)
+type targetConfig struct {
+	triple     string
+	cc         build.Toolchain
+	llvmConfig string
 }
 
-func (p *RustPkg) bootstrapConfig(rustc, cargo string) string {
-	targets := make([]string, len(p.Targets))
-	for i, target := range p.Targets {
-		targets[i] = fmt.Sprintf("%q", target)
+type bootstrapConfig struct {
+	hostTriple    string
+	targetTriples []string
+	rustc         string
+	cargo         string
+	targets       []targetConfig
+}
+
+func (c bootstrapConfig) String() string {
+	quoted := make([]string, len(c.targetTriples))
+	for i, t := range c.targetTriples {
+		quoted[i] = fmt.Sprintf("%q", t)
 	}
 
 	var b strings.Builder
@@ -233,37 +156,65 @@ target = [%s]
 build-dir = "/build/rust-build"
 rustc = %q
 cargo = %q
-docs = false
-compiler-docs = false
-extended = false
-tools = []
 vendor = true
 locked-deps = true
 submodules = false
 cargo-native-static = true
-optimized-compiler-builtins = false
+local-rebuild = true
 
 [rust]
 channel = "stable"
 download-rustc = false
-llvm-bitcode-linker = false
-llvm-tools = false
 
 [llvm]
 download-ci-llvm = false
 
 [install]
 prefix = "/usr"
+`, c.hostTriple, c.hostTriple, strings.Join(quoted, ", "), c.rustc, c.cargo)
 
-[target.%s]
-cc = "gcc"
-cxx = "g++"
-ar = "ar"
-ranlib = "ranlib"
-linker = "gcc"
-llvm-config = "/usr/bin/llvm-config"
-`, p.HostTriplet, p.HostTriplet, strings.Join(targets, ", "), rustc, cargo, p.HostTriplet)
+	for _, t := range c.targets {
+		fmt.Fprintf(&b, "\n[target.%s]\n", t.triple)
+		writeConfigValue(&b, "cc", t.cc.CC)
+		writeConfigValue(&b, "cxx", t.cc.CXX)
+		writeConfigValue(&b, "ar", t.cc.AR)
+		writeConfigValue(&b, "ranlib", "ranlib")
+		writeConfigValue(&b, "linker", t.cc.CC)
+		writeConfigValue(&b, "llvm-config", t.llvmConfig)
+	}
 	return b.String()
 }
 
-var _ build.Pkg = (*RustPkg)(nil)
+// writeConfigValue writes a `key = "value"` line, skipping empty values so the
+// bootstrap config falls back to its own defaults.
+func writeConfigValue(b *strings.Builder, key, value string) {
+	if value == "" {
+		return
+	}
+	fmt.Fprintf(b, "%s = %q\n", key, value)
+}
+
+func setBuildEnv(ctx build.BuildContext, config string) {
+	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	ctx.SetEnv("HOME", "/build/home")
+	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+	ctx.SetEnv("RUST_BOOTSTRAP_CONFIG", config)
+	ctx.SetEnv("DESTDIR", ctx.Output())
+}
+
+// removeInstallerMetadata deletes rust-installer's shared bookkeeping files so
+// that separate component packages can be installed into the same root without
+// overwriting each other.
+func removeInstallerMetadata(ctx build.BuildContext, manifests ...string) error {
+	rustlib := filepath.Join(ctx.Output(), "usr", "lib", "rustlib")
+	args := []string{"rm", "-f",
+		filepath.Join(rustlib, "components"),
+		filepath.Join(rustlib, "install.log"),
+		filepath.Join(rustlib, "uninstall.sh"),
+		filepath.Join(rustlib, "rust-installer-version"),
+	}
+	for _, manifest := range manifests {
+		args = append(args, filepath.Join(rustlib, "manifest-"+manifest))
+	}
+	return ctx.Run("cleanup-installer-metadata", args...)
+}
