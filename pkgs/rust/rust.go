@@ -93,6 +93,33 @@ func (t *HostTools) installBuild(ctx build.BuildContext) {
 	}
 }
 
+// RuntimeDeps are the packages needed to run a Rust toolchain binary.
+// They are declared with InstallSysroot; consumers that InstallBuild the
+// toolchain get this runtime closure mounted in the build root.
+type RuntimeDeps struct {
+	LibC build.Pkg
+	GCC  build.Pkg
+	ZLib build.Pkg
+	Zstd build.Pkg
+}
+
+func assignRuntimeDeps(r *RuntimeDeps, provider build.PkgProvider) error {
+	return errors.Join(
+		build.Assign(&r.LibC, provider, "glibc|musl"),
+		build.Assign(&r.GCC, provider, "gcc"),
+		build.Assign(&r.ZLib, provider, "zlib"),
+		build.Assign(&r.Zstd, provider, "zstd"),
+	)
+}
+
+func (r *RuntimeDeps) installSysroot(ctx build.BuildContext) {
+	for _, pkg := range []build.Pkg{r.LibC, r.GCC, r.ZLib, r.Zstd} {
+		if pkg != nil {
+			ctx.InstallSysroot(pkg)
+		}
+	}
+}
+
 // TripletFromGNU maps a GNU platform triplet to the corresponding Rust
 // target triple.
 func TripletFromGNU(triplet string) (string, bool) {

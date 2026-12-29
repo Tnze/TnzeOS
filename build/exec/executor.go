@@ -311,8 +311,8 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			return
 		}
 
-		hostPkgs := collectDepPaths(rp, depBuild)
-		targetPkgs := collectDepPaths(rp, depSysroot)
+		hostPkgs := collectBuildPaths(rp)
+		targetPkgs := collectSysrootPaths(rp)
 
 		tmpDir := filepath.Join("tmp", rp.fullName)
 		workingDir := filepath.Join("build", rp.fullName)
@@ -400,24 +400,49 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 	return ch
 }
 
-func collectDepPaths(root *resolvedPlan, role depRole) []string {
+// collectBuildPaths returns the packages mounted in a package's build root (/).
+// Only directly declared InstallBuild packages and their runtime dependency
+// closure (recursively following InstallSysroot) are included. A build tool's
+// own InstallBuild dependencies are not mounted.
+func collectBuildPaths(root *resolvedPlan) []string {
 	seen := make(map[string]struct{})
 	var out []string
-	var walk func(*resolvedPlan)
-	walk = func(p *resolvedPlan) {
-		for _, d := range p.deps {
-			if d.role != role {
-				continue
-			}
-			walk(d.dep)
-			if _, ok := seen[d.dep.outputPath]; !ok {
-				seen[d.dep.outputPath] = struct{}{}
-				out = append(out, d.dep.outputPath)
-			}
+	for _, d := range root.deps {
+		if d.role != depBuild {
+			continue
+		}
+		collectRuntimePaths(d.dep, seen, &out)
+	}
+	return out
+}
+
+// collectSysrootPaths returns the packages mounted in a package's target
+// sysroot (/sysroot). These are the directly declared InstallSysroot packages
+// and their runtime dependency closure.
+func collectSysrootPaths(root *resolvedPlan) []string {
+	seen := make(map[string]struct{})
+	var out []string
+	for _, d := range root.deps {
+		if d.role != depSysroot {
+			continue
+		}
+		collectRuntimePaths(d.dep, seen, &out)
+	}
+	return out
+}
+
+// collectRuntimePaths appends p and its recursive InstallSysroot (runtime)
+// dependencies in post-order, so dependents override their dependencies.
+func collectRuntimePaths(p *resolvedPlan, seen map[string]struct{}, out *[]string) {
+	for _, d := range p.deps {
+		if d.role == depSysroot {
+			collectRuntimePaths(d.dep, seen, out)
 		}
 	}
-	walk(root)
-	return out
+	if _, ok := seen[p.outputPath]; !ok {
+		seen[p.outputPath] = struct{}{}
+		*out = append(*out, p.outputPath)
+	}
 }
 
 func (b *BubbleWrapExecutor) mergeRoot(ctx context.Context, paths []string, runLdconfig bool) (string, error) {

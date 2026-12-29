@@ -18,6 +18,10 @@ type CargoPkg struct {
 
 	HostTools
 
+	// RuntimeDeps are installed via InstallSysroot and are what consumers
+	// receive through the runtime closure of InstallBuild(cargo).
+	RuntimeDeps
+
 	CC build.Toolchain
 
 	HostTriplet string
@@ -53,6 +57,7 @@ func CargoFromSource(hostPkgs build.PkgProvider, sourceManager *source.SourceMan
 	if err := errors.Join(
 		build.SelectToolchain(&pkg.CC, hostPkgs, triplets.Host),
 		assignHostTools(&pkg.HostTools, hostPkgs),
+		assignRuntimeDeps(&pkg.RuntimeDeps, hostPkgs),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for cargo: %w", err)
 	}
@@ -74,6 +79,7 @@ func (p *CargoPkg) Evaluate(ctx build.BuildContext) error {
 	if p.CC.ToolchainBundle != nil {
 		ctx.InstallBuild(p.CC)
 	}
+	p.RuntimeDeps.installSysroot(ctx)
 
 	stage0RustcDir, err := ctx.InputPkg(p.Stage0.Rustc, "stage0-rustc")
 	if err != nil {

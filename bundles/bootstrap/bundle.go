@@ -462,7 +462,11 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failed to create Rust LLVM pkg: %w", err)
 	}
 
+	// Prefer prebuilt host tools and the prebuilt native C toolchain when
+	// filling Rust's host build/runtime dependencies; hostPkgs still supplies
+	// the cross toolchain for StdPkg's target selection.
 	rustHostPkgs := build.MultiProvider{
+		prebuilts,
 		build.SimpleProvider{hostPerlPkg},
 		hostPkgs,
 	}

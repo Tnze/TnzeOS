@@ -24,8 +24,13 @@ type StdPkg struct {
 
 	// LibC provides the target libc headers, libraries and startup objects.
 	LibC build.Pkg
-	// LinuxHeaders is mounted in the target sysroot when available.
+	// LinuxHeaders is included in the target sysroot when available.
 	LinuxHeaders build.Pkg
+
+	// Sysroot is a staging package that merges LibC and LinuxHeaders into a
+	// target sysroot tree. It is mounted via InputPkg at /sysroot so these
+	// target packages are not declared as StdPkg's runtime dependencies.
+	Sysroot build.Pkg
 
 	HostTriplet   string
 	TargetTriplet string
@@ -82,6 +87,13 @@ func StdFromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for rust-std %s: %w", targetTriple, err)
 	}
+	pkg.Sysroot = &sysrootPkg{
+		name:         "rust-sysroot-" + targetTriple,
+		version:      src.Version(),
+		LibC:         pkg.LibC,
+		LinuxHeaders: pkg.LinuxHeaders,
+		CoreUtils:    pkg.HostTools.CoreUtils,
+	}
 	return &pkg, nil
 }
 
@@ -104,11 +116,12 @@ func (p *StdPkg) Evaluate(ctx build.BuildContext) error {
 	if p.TargetCC.ToolchainBundle != nil {
 		ctx.InstallBuild(p.TargetCC)
 	}
-	ctx.InstallSysroot(p.LibC)
-	if p.LinuxHeaders != nil {
-		ctx.InstallSysroot(p.LinuxHeaders)
+	// Mount the target sysroot privately instead of declaring LibC as a
+	// runtime dependency: StdPkg is a host-side artifact and its runtime
+	// closure must not push the target libc into a consumer's host root.
+	if _, err := ctx.InputPkg(p.Sysroot, "/sysroot"); err != nil {
+		return err
 	}
-
 	compilerDir, err := ctx.InputPkg(p.Compiler, "compiler")
 	if err != nil {
 		return err
@@ -164,3 +177,44 @@ func (p *StdPkg) Evaluate(ctx build.BuildContext) error {
 }
 
 var _ build.Pkg = (*StdPkg)(nil)
+
+// sysrootPkg merges the target libc and kernel headers into one directory tree
+// suitable for mounting at /sysroot. It is only a build-time staging package.
+type sysrootPkg struct {
+	name, version      string
+	LibC, LinuxHeaders build.Pkg
+	CoreUtils          build.Pkg
+}
+
+func (s *sysrootPkg) Name() string                { return s.name }
+func (s *sysrootPkg) Version() string             { return s.version }
+func (s *sysrootPkg) Category() build.PkgCategory { return build.CategoryDefault }
+
+func (s *sysrootPkg) Evaluate(ctx build.BuildContext) error {
+	ctx.InstallBuild(s.CoreUtils)
+	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+
+	out := ctx.Output()
+	if err := ctx.Run("prepare", "mkdir", "-p", out); err != nil {
+		return err
+	}
+	libc, err := ctx.InputPkg(s.LibC, "libc")
+	if err != nil {
+		return err
+	}
+	if err := ctx.Run("copy-libc", "cp", "-a", libc+"/.", out+"/"); err != nil {
+		return err
+	}
+	if s.LinuxHeaders != nil {
+		headers, err := ctx.InputPkg(s.LinuxHeaders, "linux-headers")
+		if err != nil {
+			return err
+		}
+		if err := ctx.Run("copy-headers", "cp", "-a", headers+"/.", out+"/"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var _ build.Pkg = (*sysrootPkg)(nil)

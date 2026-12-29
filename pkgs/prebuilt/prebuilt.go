@@ -21,11 +21,11 @@ func (p *PrebuiltPkg) Category() build.PkgCategory { return build.CategoryPrebui
 // Evaluate implements [build.Pkg].
 //
 // Prebuilt packages are external outputs: they have no build steps, but their
-// runtime dependencies still form part of the build/sysroot dependency sets of
-// packages that use them.
+// runtime dependencies are declared with InstallSysroot. When the prebuilt is
+// used as an InstallBuild tool, the executor mounts this runtime closure in the
+// build root as well.
 func (p *PrebuiltPkg) Evaluate(ctx build.BuildContext) error {
 	for _, dep := range p.RuntimeDeps {
-		ctx.InstallBuild(dep)
 		ctx.InstallSysroot(dep)
 	}
 	return nil

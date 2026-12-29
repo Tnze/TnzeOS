@@ -181,6 +181,47 @@ func TestInputFileHash(t *testing.T) {
 	}
 }
 
+func TestBuildPathsUseRuntimeClosureNotBuildClosure(t *testing.T) {
+	runtimeLeaf := &fakePkg{name: "runtime-leaf", version: "1"}
+	runtimeDep := &fakePkg{name: "runtime-dep", version: "1", eval: func(ctx build.BuildContext) error {
+		ctx.InstallSysroot(runtimeLeaf)
+		return nil
+	}}
+	toolBuildDep := &fakePkg{name: "tool-build-dep", version: "1"}
+	tool := &fakePkg{name: "tool", version: "1", eval: func(ctx build.BuildContext) error {
+		ctx.InstallBuild(toolBuildDep)
+		ctx.InstallSysroot(runtimeDep)
+		return nil
+	}}
+
+	root := resolveForTest(t, &fakePkg{name: "root", version: "1", eval: func(ctx build.BuildContext) error {
+		ctx.InstallBuild(tool)
+		return nil
+	}})
+	toolRP := resolveForTest(t, tool)
+	buildPaths := collectBuildPaths(root)
+	has := func(p string) bool {
+		for _, got := range buildPaths {
+			if got == p {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(toolRP.outputPath) {
+		t.Fatalf("build paths %v missing tool itself", buildPaths)
+	}
+	for _, p := range []*fakePkg{runtimeDep, runtimeLeaf} {
+		rp := resolveForTest(t, p)
+		if !has(rp.outputPath) {
+			t.Fatalf("build paths %v missing runtime dep %s", buildPaths, p.name)
+		}
+	}
+	if rp := resolveForTest(t, toolBuildDep); has(rp.outputPath) {
+		t.Fatalf("build paths %v must not include tool's InstallBuild dep %s", buildPaths, toolBuildDep.name)
+	}
+}
+
 func TestPrebuiltOutputPath(t *testing.T) {
 	p := &fakePkg{name: "bash", version: "5.3", category: build.CategoryPrebuilt}
 	rp := resolveForTest(t, p)

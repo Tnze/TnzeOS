@@ -76,44 +76,40 @@ InputPkg(pkg Pkg, target string) (string, error) // 先构建，再由 Input 显
 
 不再有独立的 `runtime` 依赖角色。依赖按安装位置分为两条声明路径：
 
-- `InstallBuild(pkg)`：安装到构建根 `/`，包括构建工具以及这些工具运行时需要的库；
-- `InstallSysroot(pkg)`：安装到目标 `/sysroot`，原来 `sysroot` 和 `runtime` 中
-  属于目标系统的依赖都归到这里。
+- `InstallBuild(pkg)`：构建期 host 工具，安装到构建根 `/`；**不构成产物的运行时依赖**；
+- `InstallSysroot(pkg)`：目标包，安装到目标 `/sysroot`；同时它就是当前包的
+  **运行时依赖声明**。原来 `sysroot` 和 `runtime` 中属于目标系统的依赖都归到这里。
 
 最终 rootfs 打包阶段再决定哪些文件需要保留，例如统一剥离头文件、静态库、调试信息，
 或未来拆分为 `libfoo` / `libfoo-dev` 变体。内核头文件这类纯头文件包使用 `InstallSysroot`，
 不再需要单独角色。
 
-同一个包按需出现在不同的安装位置时，可以在两处分别声明，它们属于不同的传递依赖集合，
-不能互相替代（见下面的 GCC 例子）。
-
 ### 传递依赖规则
 
 这里的"传递依赖"是图论意义上的闭包：从某个包出发，沿依赖边递归可达的全部包的集合
-（不是 Go 语言或函数式编程中的 closure）。定义两条传递依赖集合：
+（不是 Go 语言或函数式编程中的 closure）。定义运行时依赖集合：
 
 ```text
-buildDepSet(p)   = p 加上 p 的 Evaluate 中递归 InstallBuild 的所有包
-sysrootDepSet(p) = p 加上 p 的 Evaluate 中递归 InstallSysroot 的所有包
+runtimeDepSet(p) = p 加上 p 的 Evaluate 中递归 InstallSysroot 的所有包
 ```
 
 对于包 A 的构建环境：
 
-- **构建根 `/`**：对 A 的每个 `InstallBuild(b)`，放入 `buildDepSet(b)`。
-  这样当 b 作为构建工具运行时，它自己的运行时库也能在 `/` 中找到。
-- **目标 sysroot `/sysroot`**：对 A 的每个 `InstallSysroot(t)`，放入 `sysrootDepSet(t)`。
+- **构建根 `/`**：对 A 的每个 `InstallBuild(b)`，放入 b 本身及其 `runtimeDepSet(b)`。
+  这样当 b 作为构建工具运行时，它自己的运行时依赖也能在 `/` 中找到。
+  **不沿 b 的 `InstallBuild` 边递归**：b 的构建工具不是 A 需要的内容。
+- **目标 sysroot `/sysroot`**：对 A 的每个 `InstallSysroot(t)`，放入 `runtimeDepSet(t)`。
 - **输入依赖**：`InputPkg(pkg, target)` 只保证 `pkg` 先构建并把其输出显式挂到 `target`；
   不会把 `pkg` 或它依赖的包自动放进 `/` 或 `/sysroot`。
-- `buildDepSet` 和 `sysrootDepSet` 分别只沿 `InstallBuild` / `InstallSysroot` 边递归，
-  两条边互不传播；`InputPkg` 边两者都不进入。
+- `InstallBuild` 和 `InstallSysroot` 不再形成两条独立递归闭包：`InstallBuild` 只取直接
+  声明的工具包，其运行时依赖统一来自 `InstallSysroot` 边；`InputPkg` 边两者都不进入。
 
-GCC 必须同时保留两组依赖声明：
+GCC 的运行时库（GMP/MPFR/MPC/libc/binutils）通过 `InstallSysroot` 声明：
 
-- `HostGMP` / `HostMPFR` / `HostMPC` 通过 `InstallSysroot` 安装到 `/sysroot`，
-  供构建 GCC 自身时使用；
-- `RuntimeGMP` / `RuntimeMPFR` / `RuntimeMPC` 通过 `InstallBuild` 安装到 `/`，
-  是 GCC 作为构建工具运行时需要的库；
-- 两组不能合并成一条声明：它们进入的传递依赖集合和安装位置不同（一个 `/sysroot`，一个 `/`）。
+- 构建 GCC 自身时，它们被挂到 `/sysroot` 供配置和链接使用；
+- 当 GCC 作为构建工具被其他包 `InstallBuild` 时，executor 会把
+  `runtimeDepSet(GCC)` 一起放入 `/`，因此运行 GCC 所需的库仍然可用。
+- 这些依赖不需要再额外用 `InstallBuild` 声明，`InstallBuild` 的依赖不会作为运行时依赖传播。
 
 ## BuildContext
 
@@ -290,8 +286,9 @@ root 合并、sysroot 合并、JobServer、日志与 bwrap 参数拼装等实现
   `Pkg` 改为 `Name/Version/Category/Evaluate`；新增 `BuildContext` 的 `Install*` / `Input*` 系列方法。
 - 各 `pkgs/*`：增加 `Name/Version/Category`（可用 `PkgBase`）；`Evaluate` 中显式调用
   `InstallBuild` / `InstallSysroot` / `InputPkg` 等；去掉 `Descriptor()` 和 `build.HashString`。
-- `pkgs/gnu/gcc`：`HostGMP` / `HostMPFR` / `HostMPC` 使用 `InstallSysroot`（进 `/sysroot`），
-  `RuntimeGMP` / `RuntimeMPFR` / `RuntimeMPC` 使用 `InstallBuild`（进 `/`），不可合并。
+- `pkgs/gnu/gcc`：GMP/MPFR/MPC/libc/binutils 等运行时依赖使用 `InstallSysroot` 声明；
+  当 GCC 被 `InstallBuild` 作为构建工具时，其 `runtimeDepSet` 会一并放入 `/`。
+- `pkgs/prebuilt`：`RuntimeDeps` 只通过 `InstallSysroot` 声明，不再同时 `InstallBuild`。
 - `build/exec/`：实现录制 Context、内部计划与哈希、传递依赖集合计算、步骤解释执行、固定 JobServer 路径。
 - `pkgs/source`：源码 tarball 改为 `InputFile`（带内容摘要）。
 - `pkgs/gnu/diffutils`、`pkgs/python`：`config.site` 改为 `InputString`（或 `InputBlob`），删除 `os.CreateTemp`。
@@ -308,7 +305,8 @@ root 合并、sysroot 合并、JobServer、日志与 bwrap 参数拼装等实现
 - `Pkg` 不再基于 `Descriptor`，依赖图由 `Evaluate` 中的声明提取。
 - `Evaluate` 惰性录制，Executor 执行内部计划；`Plan` 不公开。
 - 依赖声明为 `InstallBuild` / `InstallSysroot`（加 `InputPkg` 表达输入依赖），
-  不再有独立 runtime 角色；`/` 与 `/sysroot` 分别按两条传递依赖规则递归。
+  不再有独立 runtime 角色；运行时依赖由 `InstallSysroot` 表达，构建根中的工具包
+  只附带其 `runtimeDepSet`。
 - 输入 API 命名为 `InputPkg` / `InputString` / `InputBlob` / `InputFile` / `InputFS` 及对应
   `WritableInput*` 版本。
 - 固定 `JobServer()` 容器路径为 `/tmp/jobserver`。

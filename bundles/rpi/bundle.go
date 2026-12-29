@@ -233,9 +233,13 @@ func (p *hostBasePkg) Version() string             { return p.version }
 func (p *hostBasePkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 func (p *hostBasePkg) Evaluate(ctx build.BuildContext) error {
+	// hostBase is a meta package describing a host tool environment. Its
+	// members are declared as runtime dependencies so that consumers using
+	// InstallBuild(hostBase) receive the whole environment in their build
+	// root; InstallBuild dependencies are not propagated through tools.
 	for _, pkg := range p.pkgs {
 		if pkg != nil {
-			ctx.InstallBuild(pkg)
+			ctx.InstallSysroot(pkg)
 		}
 	}
 	return nil

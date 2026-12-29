@@ -21,6 +21,10 @@ type RustcPkg struct {
 
 	HostTools
 
+	// RuntimeDeps are installed via InstallSysroot and are what consumers
+	// receive through the runtime closure of InstallBuild(rustc).
+	RuntimeDeps
+
 	CC build.Toolchain
 
 	// HostTriplet is the Rust triple derived from the host platform triplet,
@@ -64,6 +68,7 @@ func RustcFromSource(hostPkgs build.PkgProvider, sourceManager *source.SourceMan
 	if err := errors.Join(
 		build.SelectToolchain(&pkg.CC, hostPkgs, triplets.Host),
 		assignHostTools(&pkg.HostTools, hostPkgs),
+		assignRuntimeDeps(&pkg.RuntimeDeps, hostPkgs),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for rustc: %w", err)
 	}
@@ -86,8 +91,11 @@ func (p *RustcPkg) Evaluate(ctx build.BuildContext) error {
 		ctx.InstallBuild(p.CC)
 	}
 	// LLVM is installed in the build root so llvm-config and its libraries are
-	// available in /usr.
+	// available in /usr. It is a build-time-only dependency.
 	ctx.InstallBuild(p.LLVM)
+	// Declare rustc's runtime dependencies. These are what consumers get when
+	// they InstallBuild(rustc); the build tools above are not propagated.
+	p.RuntimeDeps.installSysroot(ctx)
 
 	// Expose the stage0 toolchain at a private path so `rustc --print sysroot`
 	// resolves to its own prefix rather than the whole merged /usr tree.
