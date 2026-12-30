@@ -4,6 +4,9 @@
 512 MiB RAM）上启动的 TnzeOS 系统。先按底向上的顺序补齐基础模块，最后再在
 设备上联调和查漏补缺。
 
+本文只记录 Zero W 的板级启动链、包清单与实施进度；通用的系统镜像分层与打包
+设计见 [system-image.md](system-image.md)。
+
 ## 启动链与产物
 
 Raspberry Pi 的 GPU 固件流程为：
