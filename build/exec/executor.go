@@ -194,7 +194,15 @@ func (b *BubbleWrapExecutor) OutputPath(pkg build.Pkg) (string, error) {
 	return filepath.Join(b.targetDir, filepath.FromSlash(rp.outputPath)), nil
 }
 
-func (b *BubbleWrapExecutor) Build(ctx context.Context, target build.Pkg) error {
+// Build builds all targets in one session. All targets share the same
+// resolver, file hash cache, build cache, JobServer and target directory lock;
+// common dependencies are built once, and any target failure cancels the
+// whole session.
+func (b *BubbleWrapExecutor) Build(ctx context.Context, targets ...build.Pkg) error {
+	if len(targets) == 0 {
+		return errors.New("no build targets")
+	}
+
 	lock, err := lockTargetDir(b.targetDir)
 	if err != nil {
 		return err
@@ -206,8 +214,17 @@ func (b *BubbleWrapExecutor) Build(ctx context.Context, target build.Pkg) error 
 	}()
 
 	r := b.getResolver()
-	target = normalizePkg(target)
-	_, resolveErr := r.resolve(target)
+	resolved := make([]build.Pkg, len(targets))
+	var resolveErr error
+	for i, target := range targets {
+		resolved[i] = normalizePkg(target)
+		if resolveErr != nil {
+			continue
+		}
+		if _, err := r.resolve(resolved[i]); err != nil {
+			resolveErr = err
+		}
+	}
 	if err := r.saveHashCache(); err != nil {
 		b.logger.Warn("Failed to save file hash cache", "err", err)
 	}
@@ -217,10 +234,19 @@ func (b *BubbleWrapExecutor) Build(ctx context.Context, target build.Pkg) error 
 
 	var wg sync.WaitGroup
 	ctx, onerror := context.WithCancelCause(ctx)
-	ch := b.build(ctx, &wg, onerror, r, target)
-	select {
-	case <-ctx.Done():
-	case <-ch:
+	defer onerror(nil)
+	chs := make([]<-chan struct{}, len(resolved))
+	for i, target := range resolved {
+		chs[i] = b.build(ctx, &wg, onerror, r, target)
+	}
+	for _, ch := range chs {
+		select {
+		case <-ctx.Done():
+		case <-ch:
+		}
+		if ctx.Err() != nil {
+			break
+		}
 	}
 	wg.Wait()
 	return context.Cause(ctx)

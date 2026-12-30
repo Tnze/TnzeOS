@@ -1,0 +1,100 @@
+package rpi
+
+import (
+	"fmt"
+	"iter"
+
+	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/fs"
+	"github.com/Tnze/TnzeOS/pkgs/linux"
+)
+
+// TargetPkgs is the set of target-side packages for the Raspberry Pi Zero W.
+// Packages that produce target code are built for ZeroWTarget; board content
+// packages such as the initramfs and the boot file tree also belong here.
+type TargetPkgs struct {
+	Firmware      build.Pkg
+	Kernel        *linux.KernelPkg
+	KernelImage   build.Pkg
+	KernelDTBs    build.Pkg
+	KernelModules build.Pkg
+	Initramfs     build.Pkg
+	BootFiles     *BootFilesPkg
+}
+
+// NewTargetPkgs resolves the Raspberry Pi Zero W target packages using hostPkgs
+// as build tools.
+func NewTargetPkgs(hostPkgs *HostPkgs, sourceManager *source.SourceManager) (*TargetPkgs, error) {
+	kernelBase := hostPkgs.NewHostBase("rpi-kernel-base", hostPkgs.Clang, hostPkgs.Elfutils)
+	linuxSrc, err := sourceManager.Fetch("linux")
+	if err != nil {
+		return nil, fmt.Errorf("rpi: fetch linux source: %w", err)
+	}
+	kernel := &linux.KernelPkg{
+		Source:        linuxSrc,
+		Base:          kernelBase,
+		Flex:          hostPkgs.Flex,
+		BC:            hostPkgs.BC,
+		Arch:          ZeroWArch,
+		Defconfig:     ZeroWDefconfig,
+		ConfigOptions: ZeroWConfigOptions(),
+		LLVM:          true,
+	}
+	targetPkgs := &TargetPkgs{
+		Kernel:        kernel,
+		KernelImage:   kernel.Image(),
+		KernelDTBs:    kernel.DTBs(),
+		KernelModules: kernel.Modules(),
+	}
+
+	raspiSrc, err := sourceManager.Fetch("raspi-firmware")
+	if err != nil {
+		return nil, fmt.Errorf("rpi: fetch raspi-firmware source: %w", err)
+	}
+	targetPkgs.Firmware = raspiSrc
+
+	// TODO: replace the empty initramfs with a real /init package once the
+	// initramfs init program is implemented.
+	initramfs, err := fs.NewInitramfs(hostPkgs, fs.InitramfsGzip)
+	if err != nil {
+		return nil, fmt.Errorf("rpi: create initramfs: %w", err)
+	}
+	initramfs.PkgName = "rpi-zero-w-initramfs"
+	targetPkgs.Initramfs = initramfs
+
+	coreutils, err := build.Require[build.Pkg](hostPkgs, "coreutils")
+	if err != nil {
+		return nil, fmt.Errorf("rpi: find coreutils for boot files: %w", err)
+	}
+	targetPkgs.BootFiles = NewZeroWBootFiles(
+		targetPkgs.Firmware,
+		targetPkgs.KernelImage,
+		targetPkgs.KernelDTBs,
+		targetPkgs.Initramfs,
+		coreutils,
+	)
+
+	return targetPkgs, nil
+}
+
+// AllPkgs implements [build.PkgProvider].
+func (t *TargetPkgs) AllPkgs() iter.Seq[build.Pkg] {
+	return func(yield func(build.Pkg) bool) {
+		for _, pkg := range [...]build.Pkg{
+			t.Firmware,
+			t.Kernel,
+			t.KernelImage,
+			t.KernelDTBs,
+			t.KernelModules,
+			t.Initramfs,
+			t.BootFiles,
+		} {
+			if pkg != nil && !yield(pkg) {
+				return
+			}
+		}
+	}
+}
+
+var _ build.PkgProvider = (*TargetPkgs)(nil)

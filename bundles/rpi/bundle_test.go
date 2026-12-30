@@ -71,34 +71,52 @@ func TestFromSource(t *testing.T) {
 		t.Fatalf("FromSource: %v", err)
 	}
 
-	if bundle.Kernel.Arch != ZeroWArch || bundle.Kernel.Defconfig != ZeroWDefconfig || !bundle.Kernel.LLVM {
+	kernel := bundle.TargetPkgs.Kernel
+	if kernel.Arch != ZeroWArch || kernel.Defconfig != ZeroWDefconfig || !kernel.LLVM {
 		t.Errorf("unexpected kernel config: arch=%q defconfig=%q llvm=%v",
-			bundle.Kernel.Arch, bundle.Kernel.Defconfig, bundle.Kernel.LLVM)
+			kernel.Arch, kernel.Defconfig, kernel.LLVM)
 	}
-	if got := bundle.Kernel.ConfigOptions; len(got) != len(ZeroWConfigOptions()) {
+	if got := kernel.ConfigOptions; len(got) != len(ZeroWConfigOptions()) {
 		t.Errorf("ConfigOptions = %v, want %v", got, ZeroWConfigOptions())
 	}
 
 	images := bundle.Images()
-	if len(images) != 1 || images[0].Name() != "rpi-zero-w-boot" {
-		t.Errorf("Images() = %v, want rpi-zero-w-boot", images)
+	if len(images) != 2 || images[0].Name() != "rpi-zero-w-boot" || images[1].Name() != "rpi-zero-w-rootfs" {
+		t.Errorf("Images() = %v, want rpi-zero-w-boot and rpi-zero-w-rootfs", images)
 	}
 
-	names := make(map[string]bool)
-	for pkg := range bundle.AllPkgs() {
-		names[pkg.Name()] = true
+	hostNames := make(map[string]bool)
+	for pkg := range bundle.HostPkgs.AllPkgs() {
+		hostNames[pkg.Name()] = true
+	}
+	for _, want := range []string{"clang", "cmake", "python", "erofs-utils"} {
+		if !hostNames[want] {
+			t.Errorf("HostPkgs missing %q", want)
+		}
+	}
+
+	targetNames := make(map[string]bool)
+	for pkg := range bundle.TargetPkgs.AllPkgs() {
+		targetNames[pkg.Name()] = true
 	}
 	for _, want := range []string{
 		"raspi-firmware-src",
 		"linux",
 		"linux-image",
 		"linux-dtbs",
+		"linux-modules",
 		"rpi-zero-w-initramfs",
 		"rpi-zero-w-boot-files",
-		"rpi-zero-w-boot",
 	} {
-		if !names[want] {
-			t.Errorf("AllPkgs() missing %q", want)
+		if !targetNames[want] {
+			t.Errorf("TargetPkgs missing %q", want)
 		}
+	}
+
+	if targetNames["clang"] {
+		t.Errorf("TargetPkgs must not contain host toolchain clang")
+	}
+	if hostNames["linux"] {
+		t.Errorf("HostPkgs must not contain target package linux")
 	}
 }

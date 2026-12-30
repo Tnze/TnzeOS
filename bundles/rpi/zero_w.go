@@ -44,7 +44,7 @@ type BootFilesPkg struct {
 	KernelImage build.Pkg
 	DTBs        build.Pkg
 	Initramfs   build.Pkg
-	Base        build.Pkg
+	CoreUtils   build.Pkg
 
 	PkgName    string
 	PkgVersion string
@@ -55,13 +55,13 @@ type BootFilesPkg struct {
 }
 
 // NewZeroWBootFiles returns a BootFilesPkg configured for Raspberry Pi Zero W.
-func NewZeroWBootFiles(firmware, kernelImage, dtbs, initramfs, base build.Pkg) *BootFilesPkg {
+func NewZeroWBootFiles(firmware, kernelImage, dtbs, initramfs, coreutils build.Pkg) *BootFilesPkg {
 	return &BootFilesPkg{
 		Firmware:      firmware,
 		KernelImage:   kernelImage,
 		DTBs:          dtbs,
 		Initramfs:     initramfs,
-		Base:          base,
+		CoreUtils:     coreutils,
 		PkgName:       "rpi-zero-w-boot-files",
 		PkgVersion:    "1",
 		DTB:           ZeroWDTB,
@@ -90,10 +90,10 @@ func (p *BootFilesPkg) Category() build.PkgCategory { return build.CategoryDefau
 
 // Evaluate implements [build.Pkg].
 func (p *BootFilesPkg) Evaluate(ctx build.BuildContext) error {
-	if p.Firmware == nil || p.KernelImage == nil || p.DTBs == nil || p.Initramfs == nil {
-		return fmt.Errorf("rpi: BootFilesPkg requires Firmware, KernelImage, DTBs and Initramfs")
+	if p.Firmware == nil || p.KernelImage == nil || p.DTBs == nil || p.Initramfs == nil || p.CoreUtils == nil {
+		return fmt.Errorf("rpi: BootFilesPkg requires Firmware, KernelImage, DTBs, Initramfs and CoreUtils")
 	}
-	ctx.InstallBuild(p.Base)
+	ctx.InstallBuild(p.CoreUtils)
 
 	firmware, err := ctx.InputPkg(p.Firmware, "firmware")
 	if err != nil {
