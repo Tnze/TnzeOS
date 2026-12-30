@@ -99,6 +99,10 @@ func (p *AutoconfPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	ctx.InstallBuild(p.Make)
 	ctx.InstallSysroot(p.LibC)
+	// M4 and Perl are invoked by the installed autoconf scripts at runtime,
+	// so consumers installing autoconf as a build tool need them too.
+	ctx.InstallSysroot(p.M4)
+	ctx.InstallSysroot(p.Perl)
 
 	src, err := ctx.InputPkg(p.Source, "source")
 	if err != nil {

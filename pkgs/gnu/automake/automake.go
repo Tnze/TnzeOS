@@ -99,6 +99,10 @@ func (p *AutomakePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(p.Make)
 	ctx.InstallBuild(p.Autoconf)
 	ctx.InstallSysroot(p.LibC)
+	// Perl and Autoconf are invoked by the installed automake scripts at
+	// runtime, so consumers installing automake as a build tool need them too.
+	ctx.InstallSysroot(p.Perl)
+	ctx.InstallSysroot(p.Autoconf)
 
 	src, err := ctx.InputPkg(p.Source, "source")
 	if err != nil {
