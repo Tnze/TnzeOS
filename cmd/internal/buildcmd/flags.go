@@ -26,7 +26,7 @@ type Options struct {
 func BindFlags(fs *flag.FlagSet) *Options {
 	opts := &Options{}
 	fs.StringVar(&opts.Target, "target", "target", "The output path")
-	fs.UintVar(&opts.Jobs, "j", uint(runtime.NumCPU()), "The concurrent jobs number")
+	fs.UintVar(&opts.Jobs, "j", uint(runtime.NumCPU()), "The concurrent jobs number (ignored when an inherited JobServer is available)")
 	fs.StringVar(&opts.IndexFile, "index", "", "Path of the index.json describing upstream packages (default <target>/index.json)")
 	fs.StringVar(&opts.BundleDir, "bundle", "", "Use a sources bundle directory instead of the index")
 	fs.StringVar(&opts.GenBundle, "gen-bundle", "", "Generate a sources bundle into this directory (empty to skip)")

@@ -99,9 +99,16 @@ func run(opts *Options, command Command) error {
 }
 
 func buildTargets(ctx context.Context, env *Env, targets []build.Pkg) (err error) {
-	jobServer, err := exec.NewJobServer()
+	jobServer, err := exec.JobServerFromEnv()
 	if err != nil {
-		return fmt.Errorf("failed to create jobserver: %w", err)
+		return fmt.Errorf("failed to connect to inherited jobserver: %w", err)
+	}
+	inherited := jobServer != nil
+	if !inherited {
+		jobServer, err = exec.NewJobServer()
+		if err != nil {
+			return fmt.Errorf("failed to create jobserver: %w", err)
+		}
 	}
 	defer func() {
 		if cerr := jobServer.Close(); cerr != nil {
@@ -113,9 +120,13 @@ func buildTargets(ctx context.Context, env *Env, targets []build.Pkg) (err error
 		}
 	}()
 
-	for i := env.Jobs; i > 0; i-- {
-		if err := jobServer.Increase('+'); err != nil {
-			return fmt.Errorf("failed to put tokens into jobserver: %w", err)
+	if inherited {
+		slog.Info("Using inherited jobserver")
+	} else {
+		for i := env.Jobs; i > 0; i-- {
+			if err := jobServer.Increase('+'); err != nil {
+				return fmt.Errorf("failed to put tokens into jobserver: %w", err)
+			}
 		}
 	}
 

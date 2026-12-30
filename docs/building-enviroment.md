@@ -79,6 +79,12 @@ bwrap 以 `--unshare-all`、`--clearenv`、`--cap-drop ALL` 启动，只挂载
 ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 ```
 
+`cmd/internal/buildcmd` 在独立运行时创建自己的 FIFO，并按 `-j` 放入 token。
+如果它从另一个 JobServer 环境启动（`MAKEFLAGS` 中包含
+`--jobserver-auth=fifo:<path>`，例如作为 GNU make 的 recipe 运行），则改为以
+客户端身份连接该 FIFO，直接消费父进程的 token：不再写入自己的 token，退出时也
+不会删除父进程的 FIFO；此时 `-j` 不生效。
+
 ## 依赖数量与 Bundle
 
 `build` 依赖合并为单一 root 目录后，依赖数量不再有挂载层数的限制。
