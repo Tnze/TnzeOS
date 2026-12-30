@@ -37,6 +37,10 @@ func TestFromSource(t *testing.T) {
 		{"cpio", "2.15"},
 		{"dosfstools", "4.2"},
 		{"mtools", "4.0.50"},
+		{"Python", "3.15.2"},
+		{"zstd", "1.6.0"},
+		{"zlib", "1.4"},
+		{"ncurses", "6.6"},
 	}
 	idx := index.Index{SchemaVersion: index.SchemaVersion}
 	for _, pkg := range pkgs {

@@ -18,11 +18,15 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/cpio"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/mtools"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/ncurses"
 	"github.com/Tnze/TnzeOS/pkgs/linux"
 	"github.com/Tnze/TnzeOS/pkgs/llvm"
 	"github.com/Tnze/TnzeOS/pkgs/ninja"
 	"github.com/Tnze/TnzeOS/pkgs/perl"
 	"github.com/Tnze/TnzeOS/pkgs/pkgconf"
+	"github.com/Tnze/TnzeOS/pkgs/python"
+	"github.com/Tnze/TnzeOS/pkgs/zlib"
+	"github.com/Tnze/TnzeOS/pkgs/zstd"
 )
 
 // Bundle is the package set used by cmd/rpi to build the Raspberry Pi Zero W
@@ -58,9 +62,28 @@ type Bundle struct {
 func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager) (*Bundle, error) {
 	host := gnu.TargetTriplet(runtime.GOARCH)
 	triplets := gnu.PlatformTriplets{Build: host, Host: host, Target: ZeroWTarget}
+	hostTriplets := gnu.PlatformTriplets{Build: host, Host: host, Target: host}
+
+	// Host tools removed from the bootstrap bundle are built from source for
+	// the build machine.
+	hostPython, err := python.FromSource(prebuilts, prebuilts, sourceManager, hostTriplets)
+	if err != nil {
+		return nil, fmt.Errorf("rpi: resolve host python: %w", err)
+	}
+	hostZstd, err := zstd.FromSource(prebuilts, prebuilts, sourceManager, hostTriplets)
+	if err != nil {
+		return nil, fmt.Errorf("rpi: resolve host zstd: %w", err)
+	}
+	hostZlib, err := zlib.FromSource(prebuilts, prebuilts, sourceManager, hostTriplets)
+	if err != nil {
+		return nil, fmt.Errorf("rpi: resolve host zlib: %w", err)
+	}
+	hostNcurses, err := ncurses.FromSource(prebuilts, prebuilts, sourceManager, hostTriplets)
+	if err != nil {
+		return nil, fmt.Errorf("rpi: resolve host ncurses: %w", err)
+	}
 
 	var b Bundle
-	var err error
 
 	if b.CMake, err = cmake.FromSource(prebuilts, prebuilts, sourceManager, triplets); err != nil {
 		return nil, fmt.Errorf("rpi: resolve cmake: %w", err)
@@ -72,8 +95,9 @@ func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager
 		return nil, fmt.Errorf("rpi: resolve ninja: %w", err)
 	}
 	if b.Clang, err = llvm.FromSource(
-		build.MultiProvider{build.SimpleProvider{b.CMake, b.Ninja}, prebuilts},
-		prebuilts, sourceManager, triplets,
+		build.MultiProvider{build.SimpleProvider{b.CMake, b.Ninja, hostPython}, prebuilts},
+		build.MultiProvider{build.SimpleProvider{hostZstd, hostNcurses}, prebuilts},
+		sourceManager, triplets,
 	); err != nil {
 		return nil, fmt.Errorf("rpi: resolve clang: %w", err)
 	}
@@ -84,7 +108,7 @@ func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager
 		return nil, fmt.Errorf("rpi: resolve perl: %w", err)
 	}
 
-	b.HostBase = newHostBase("rpi-host-base", prebuilts, b.Pkgconf, b.Perl)
+	b.HostBase = newHostBase("rpi-host-base", prebuilts, hostZlib, b.Pkgconf, b.Perl)
 
 	flexSrc, err := sourceManager.Fetch("flex")
 	if err != nil {
@@ -104,7 +128,7 @@ func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager
 	}
 	b.Elfutils = &elfutils.ElfutilsPkg{Source: elfutilsSrc, Base: b.HostBase}
 
-	kernelBase := newHostBase("rpi-kernel-base", prebuilts, b.Clang, b.Elfutils)
+	kernelBase := newHostBase("rpi-kernel-base", prebuilts, hostZlib, b.Clang, b.Elfutils)
 	linuxSrc, err := sourceManager.Fetch("linux")
 	if err != nil {
 		return nil, fmt.Errorf("rpi: fetch linux source: %w", err)
@@ -265,14 +289,10 @@ func newHostBase(name string, prebuilts *bootstrap.Bundle, extra ...build.Pkg) b
 		prebuilts.Tar,
 		prebuilts.GZip,
 		prebuilts.XZ,
-		prebuilts.Zstd,
 		prebuilts.Make,
 		prebuilts.M4,
 		prebuilts.BinUtils,
 		prebuilts.GCC,
-		prebuilts.Python,
-		prebuilts.OpenSSL,
-		prebuilts.ZLib,
 		prebuilts.BZip2,
 	}
 	pkgs = append(pkgs, extra...)

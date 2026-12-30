@@ -12,15 +12,21 @@ import (
 
 func crossGCC(
 	prebuilts *Bundle,
+	hostPythonPkg build.Pkg,
 	crossBinUtilsPkg build.BinUtilsPkg,
 	linuxHeadersPkg build.Pkg,
 	sourceManager *source.SourceManager,
 	crossTriplets, triplets gnu.PlatformTriplets,
 ) (*gcc.GCCPkg, error) {
+	hostTools := build.MultiProvider{
+		build.SimpleProvider{hostPythonPkg},
+		prebuilts,
+	}
+
 	// cross-gcc-initial
 	gccInitialPkg, err := gcc.FromSourceInitial(
 		prebuilts,
-		build.MultiProvider{build.SimpleProvider{crossBinUtilsPkg}, prebuilts},
+		build.MultiProvider{build.SimpleProvider{crossBinUtilsPkg}, hostTools},
 		build.SimpleProvider{linuxHeadersPkg},
 		sourceManager,
 		crossTriplets,
@@ -34,7 +40,7 @@ func crossGCC(
 	// glibc-initial. gcc-initial is offered as the toolchain provider so
 	// that glibc's FromSource selects it for the target triplet.
 	glibcInitial, err := glibc.FromSource(
-		build.MultiProvider{build.SimpleProvider{gccInitialPkg}, prebuilts},
+		build.MultiProvider{build.SimpleProvider{gccInitialPkg}, hostTools},
 		build.SimpleProvider{linuxHeadersPkg},
 		sourceManager,
 		triplets,
@@ -47,7 +53,7 @@ func crossGCC(
 	// cross-gcc
 	crossGCCPkg, err := gcc.FromSource(
 		prebuilts,
-		build.MultiProvider{build.SimpleProvider{crossBinUtilsPkg}, prebuilts},
+		build.MultiProvider{build.SimpleProvider{crossBinUtilsPkg}, hostTools},
 		build.SimpleProvider{linuxHeadersPkg, glibcInitial},
 		sourceManager,
 		crossTriplets,

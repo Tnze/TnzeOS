@@ -23,6 +23,8 @@ import (
 	utillinux "github.com/Tnze/TnzeOS/pkgs/linux/util-linux"
 	"github.com/Tnze/TnzeOS/pkgs/perl"
 	"github.com/Tnze/TnzeOS/pkgs/pkgconf"
+	"github.com/Tnze/TnzeOS/pkgs/zlib"
+	"github.com/Tnze/TnzeOS/pkgs/zstd"
 )
 
 // Provider is the set of packages built by fspack.
@@ -79,10 +81,18 @@ func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager
 	if p.Pkgconf, err = pkgconf.FromSource(prebuilts, prebuilts, sourceManager, hostTriplets); err != nil {
 		return nil, fmt.Errorf("failed to resolve pkgconf: %w", err)
 	}
+	hostZlib, err := zlib.FromSource(prebuilts, prebuilts, sourceManager, hostTriplets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve host zlib: %w", err)
+	}
+	hostZstd, err := zstd.FromSource(prebuilts, prebuilts, sourceManager, hostTriplets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve host zstd: %w", err)
+	}
 
 	autotoolsPkgs := build.MultiProvider{
 		prebuilts,
-		build.SimpleProvider{p.Autoconf, p.Automake, p.Libtool, p.Pkgconf},
+		build.SimpleProvider{p.Autoconf, p.Automake, p.Libtool, p.Pkgconf, hostZlib, hostZstd},
 	}
 
 	if p.ErofsUtils, err = erofsutils.FromSource(autotoolsPkgs, prebuilts, sourceManager, triplets); err != nil {

@@ -66,7 +66,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.DiffUtils, hostPkgs, "diffutils"),
 		build.Assign(&pkg.FindUtils, hostPkgs, "findutils"),
 		build.Assign(&pkg.UtilLinux, hostPkgs, "util-linux"),
-		build.Assign(&pkg.HostNcurses, hostPkgs, "ncurses"),
+		build.AssignOptional(&pkg.HostNcurses, hostPkgs, "ncurses"),
 		build.Assign(&pkg.GAwk, hostPkgs, "gawk"),
 		build.Assign(&pkg.Grep, hostPkgs, "grep"),
 		build.Assign(&pkg.Sed, hostPkgs, "sed"),
@@ -89,13 +89,19 @@ func (p *NcursesPkg) Category() build.PkgCategory { return build.CategoryDefault
 
 // Evaluate implements [build.Pkg].
 func (p *NcursesPkg) Evaluate(ctx build.BuildContext) error {
+	if !p.PlatformTriplets.HostRunnable() && p.HostNcurses == nil {
+		return fmt.Errorf("ncurses: cross build requires a host ncurses package")
+	}
+
 	ctx.InstallBuild(p.Bash)
 	ctx.InstallBuild(p.BinUtils)
 	ctx.InstallBuild(p.CoreUtils)
 	ctx.InstallBuild(p.DiffUtils)
 	ctx.InstallBuild(p.FindUtils)
 	ctx.InstallBuild(p.UtilLinux)
-	ctx.InstallBuild(p.HostNcurses)
+	if p.HostNcurses != nil {
+		ctx.InstallBuild(p.HostNcurses)
+	}
 	ctx.InstallBuild(p.GAwk)
 	ctx.InstallBuild(p.Grep)
 	ctx.InstallBuild(p.Sed)

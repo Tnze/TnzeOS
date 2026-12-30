@@ -14,11 +14,15 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/elfutils"
 	"github.com/Tnze/TnzeOS/pkgs/flex"
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/ncurses"
 	"github.com/Tnze/TnzeOS/pkgs/linux"
 	"github.com/Tnze/TnzeOS/pkgs/llvm"
 	"github.com/Tnze/TnzeOS/pkgs/ninja"
 	"github.com/Tnze/TnzeOS/pkgs/perl"
 	"github.com/Tnze/TnzeOS/pkgs/pkgconf"
+	"github.com/Tnze/TnzeOS/pkgs/python"
+	"github.com/Tnze/TnzeOS/pkgs/zlib"
+	"github.com/Tnze/TnzeOS/pkgs/zstd"
 )
 
 type kernelOptions struct {
@@ -89,17 +93,11 @@ func newHostBase(name string, prebuilts *bootstrap.Bundle, extra ...build.Pkg) b
 		prebuilts.Tar,
 		prebuilts.GZip,
 		prebuilts.XZ,
-		prebuilts.Zstd,
 		prebuilts.Make,
 		prebuilts.M4,
 		prebuilts.BinUtils,
 		prebuilts.GCC,
-		prebuilts.Python,
-		prebuilts.OpenSSL,
-		prebuilts.ZLib,
 		prebuilts.BZip2,
-		prebuilts.XZ,
-		prebuilts.Zstd,
 	}
 	pkgs = append(pkgs, extra...)
 	return &hostBasePkg{name: name, version: "1", pkgs: pkgs}
@@ -109,6 +107,24 @@ func newKernelPkg(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManag
 	host := gnu.TargetTriplet(runtime.GOARCH)
 	targetTriplet := gnu.TargetTriplet(arch)
 	triplets := gnu.PlatformTriplets{Build: host, Host: host, Target: targetTriplet}
+	hostTriplets := gnu.PlatformTriplets{Build: host, Host: host, Target: host}
+
+	hostPython, err := python.FromSource(prebuilts, prebuilts, sourceManager, hostTriplets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve host python: %w", err)
+	}
+	hostZstd, err := zstd.FromSource(prebuilts, prebuilts, sourceManager, hostTriplets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve host zstd: %w", err)
+	}
+	hostZlib, err := zlib.FromSource(prebuilts, prebuilts, sourceManager, hostTriplets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve host zlib: %w", err)
+	}
+	hostNcurses, err := ncurses.FromSource(prebuilts, prebuilts, sourceManager, hostTriplets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve host ncurses: %w", err)
+	}
 
 	// CMake and Ninja do not exist as prebuilts; build them from source for
 	// the host before building Clang from source.
@@ -124,9 +140,9 @@ func newKernelPkg(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManag
 		return nil, fmt.Errorf("failed to resolve ninja: %w", err)
 	}
 	clangPkg, err := llvm.FromSource(
-		build.MultiProvider{build.SimpleProvider{cmakePkg, ninjaPkg}, prebuilts},
-		prebuilts, sourceManager, triplets,
-	)
+		build.MultiProvider{build.SimpleProvider{cmakePkg, ninjaPkg, hostPython}, prebuilts},
+		build.MultiProvider{build.SimpleProvider{hostZstd, hostNcurses}, prebuilts},
+		sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve clang: %w", err)
 	}
@@ -140,7 +156,7 @@ func newKernelPkg(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManag
 		return nil, fmt.Errorf("failed to resolve perl: %w", err)
 	}
 
-	hostBase := newHostBase("host-base", prebuilts, pkgconfPkg, perlPkg)
+	hostBase := newHostBase("host-base", prebuilts, hostZlib, pkgconfPkg, perlPkg)
 
 	flexSrc, err := sourceManager.Fetch("flex")
 	if err != nil {
@@ -163,7 +179,7 @@ func newKernelPkg(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManag
 		return nil, fmt.Errorf("failed to fetch elfutils source: %w", err)
 	}
 	elfutilsPkg := &elfutils.ElfutilsPkg{Source: elfutilsSrc, Base: hostBase}
-	kernelBase := newHostBase("kernel-base", prebuilts, clangPkg, elfutilsPkg)
+	kernelBase := newHostBase("kernel-base", prebuilts, hostZlib, clangPkg, elfutilsPkg)
 
 	return &linux.KernelPkg{
 		Source:        linuxSrc,

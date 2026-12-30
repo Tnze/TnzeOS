@@ -14,7 +14,6 @@ import (
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
 	"github.com/Tnze/TnzeOS/pkgs/bzip2"
-	"github.com/Tnze/TnzeOS/pkgs/clzip"
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/bash"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/binutils"
@@ -24,33 +23,27 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu/findutils"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gawk"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gcc"
-	"github.com/Tnze/TnzeOS/pkgs/gnu/gdbm"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/glibc"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gmp"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/grep"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/gzip"
-	"github.com/Tnze/TnzeOS/pkgs/gnu/libffi"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/m4"
 	gnumake "github.com/Tnze/TnzeOS/pkgs/gnu/make"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/mpc"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/mpfr"
-	"github.com/Tnze/TnzeOS/pkgs/gnu/ncurses"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/sed"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/tar"
 	"github.com/Tnze/TnzeOS/pkgs/linux"
 	utillinux "github.com/Tnze/TnzeOS/pkgs/linux/util-linux"
-	"github.com/Tnze/TnzeOS/pkgs/openssl"
-	"github.com/Tnze/TnzeOS/pkgs/perl"
 	"github.com/Tnze/TnzeOS/pkgs/prebuilt"
 	"github.com/Tnze/TnzeOS/pkgs/python"
-	"github.com/Tnze/TnzeOS/pkgs/readline"
 	"github.com/Tnze/TnzeOS/pkgs/rsync"
-	"github.com/Tnze/TnzeOS/pkgs/sqlite"
 	"github.com/Tnze/TnzeOS/pkgs/xz"
-	"github.com/Tnze/TnzeOS/pkgs/zlib"
-	"github.com/Tnze/TnzeOS/pkgs/zstd"
 )
 
+// Bundle is the minimal package set needed to rebuild the bootstrap
+// toolchain. Packages outside the bootstrap dependency cycle (for example
+// Python and its optional extension libraries) are built on top of it.
 type Bundle struct {
 	LinuxHeaders build.Pkg
 	LibC         build.Pkg
@@ -74,25 +67,12 @@ type Bundle struct {
 
 	Tar   build.Pkg
 	GZip  build.Pkg
-	CLZip build.Pkg
-	Zstd  build.Pkg
 	XZ    build.Pkg
+	BZip2 build.Pkg
 
 	GCC  build.Pkg
 	Make build.Pkg
 	M4   build.Pkg
-	// Perl   build.Pkg // Perl could not be cross compiled
-	Python build.Pkg
-
-	// Libraries used by Python's optional extension modules.
-	ZLib     build.Pkg
-	LibFFI   build.Pkg
-	NCurses  build.Pkg
-	Readline build.Pkg
-	SQLite   build.Pkg
-	BZip2    build.Pkg
-	GDBM     build.Pkg
-	OpenSSL  build.Pkg
 }
 
 // AllPkgs implements [build.PkgProvider].
@@ -131,6 +111,19 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failed to select host toolchain: %w", err)
 	}
 
+	host := hostTriplet
+	target := gnu.TargetTriplet(options.Arch)
+	crossToolsTriplets := gnu.PlatformTriplets{Build: host, Host: host, Target: target}
+	triplets := gnu.PlatformTriplets{Build: host, Host: target, Target: target}
+
+	// Host Python is required by glibc's build scripts. It runs on the build
+	// machine and is built from source with the prebuilt bootstrap toolchain;
+	// it is an intermediate tool, not a member of the bundle.
+	hostPythonPkg, err := python.FromSource(prebuilts, prebuilts, sourceManager, crossToolsTriplets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create host python pkg: %w", err)
+	}
+
 	var bundle Bundle
 
 	// linux-headers
@@ -144,11 +137,6 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	linuxHeadersPkg.Arch = options.Arch
 	bundle.LinuxHeaders = linuxHeadersPkg
 
-	host := hostTriplet
-	target := gnu.TargetTriplet(options.Arch)
-	crossToolsTriplets := gnu.PlatformTriplets{Build: host, Host: host, Target: target}
-	triplets := gnu.PlatformTriplets{Build: host, Host: target, Target: target}
-
 	// cross binutils
 	hostCrossBinUtilsPkg, err := binutils.FromSource(prebuilts, prebuilts, sourceManager, crossToolsTriplets)
 	if err != nil {
@@ -156,25 +144,14 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	}
 
 	// cross gcc
-	hostCrossGCCPkg, err := crossGCC(prebuilts, hostCrossBinUtilsPkg, linuxHeadersPkg, sourceManager, crossToolsTriplets, triplets)
+	hostCrossGCCPkg, err := crossGCC(prebuilts, hostPythonPkg, hostCrossBinUtilsPkg, linuxHeadersPkg, sourceManager, crossToolsTriplets, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create cross gcc pkg: %w", err)
 	}
 
-	// host perl
-	hostPerlPkg, err := perl.FromSource(
-		build.MultiProvider{
-			build.SimpleProvider{hostCC},
-			prebuilts,
-		},
-		prebuilts, sourceManager, crossToolsTriplets)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create perl pkg: %w", err)
-	}
-
 	// Host packages
 	hostPkgs := build.MultiProvider{
-		build.SimpleProvider{hostCrossGCCPkg, hostCrossBinUtilsPkg},
+		build.SimpleProvider{hostCrossGCCPkg, hostCrossBinUtilsPkg, hostPythonPkg},
 		prebuilts,
 	}
 
@@ -322,107 +299,12 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	}
 	bundle.M4 = m4Pkg
 
-	// zstd
-	zstdPkg, err := zstd.FromSource(hostPkgs, &bundle, sourceManager, triplets)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create zstd pkg: %w", err)
-	}
-	bundle.Zstd = zstdPkg
-
-	// zlib
-	zlibPkg, err := zlib.FromSource(hostPkgs, &bundle, sourceManager, triplets)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create zlib pkg: %w", err)
-	}
-	bundle.ZLib = zlibPkg
-
-	// libffi
-	libffiPkg, err := libffi.FromSource(hostPkgs, &bundle, sourceManager, triplets)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create libffi pkg: %w", err)
-	}
-	bundle.LibFFI = libffiPkg
-
-	// ncurses
-	ncursesPkg, err := ncurses.FromSource(hostPkgs, &bundle, sourceManager, triplets)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create ncurses pkg: %w", err)
-	}
-	ncursesPkg.HostCC = hostCC
-	bundle.NCurses = ncursesPkg
-
-	// readline
-	readlinePkg, err := readline.FromSource(hostPkgs, &bundle, sourceManager, triplets)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create readline pkg: %w", err)
-	}
-	bundle.Readline = readlinePkg
-
-	// sqlite
-	sqlitePkg, err := sqlite.FromSource(hostPkgs, &bundle, sourceManager, triplets)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create sqlite pkg: %w", err)
-	}
-	sqlitePkg.HostCC = hostCC
-	bundle.SQLite = sqlitePkg
-
 	// bzip2
 	bzip2Pkg, err := bzip2.FromSource(hostPkgs, &bundle, sourceManager, triplets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create bzip2 pkg: %w", err)
 	}
 	bundle.BZip2 = bzip2Pkg
-
-	// gdbm
-	gdbmPkg, err := gdbm.FromSource(hostPkgs, &bundle, sourceManager, triplets)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create gdbm pkg: %w", err)
-	}
-	bundle.GDBM = gdbmPkg
-
-	// openssl
-	opensslPkg, err := openssl.FromSource(
-		build.MultiProvider{
-			hostPkgs,
-			build.SimpleProvider{hostPerlPkg},
-		},
-		&bundle,
-		sourceManager,
-		options.Arch,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create openssl pkg: %w", err)
-	}
-	bundle.OpenSSL = opensslPkg
-
-	// host python
-	hostPythonPkg, err := python.FromSource(prebuilts, prebuilts, sourceManager, crossToolsTriplets)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create host python pkg: %w", err)
-	}
-
-	// python
-	pythonPkg, err := python.FromSource(
-		build.MultiProvider{
-			build.SimpleProvider{hostPythonPkg},
-			hostPkgs,
-		},
-		&bundle,
-		sourceManager,
-		triplets,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create python pkg: %w", err)
-	}
-	pythonPkg.HostCC = hostCC
-	bundle.Python = pythonPkg
-
-	// clzip
-	clzipPkg, err := clzip.FromSource(hostPkgs, &bundle, sourceManager, triplets)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create clzip pkg: %w", err)
-	}
-	bundle.CLZip = clzipPkg
 
 	return &bundle, nil
 }
@@ -501,21 +383,11 @@ func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
 		assign(&bundle.Bison, "bison"),
 		assign(&bundle.Tar, "tar"),
 		assign(&bundle.GZip, "gzip"),
-		assign(&bundle.CLZip, "clzip|lzip"),
-		assign(&bundle.Zstd, "zstd"),
 		assign(&bundle.XZ, "xz"),
+		assign(&bundle.BZip2, "bzip2"),
 		assign(&bundle.GCC, "gcc"),
 		assign(&bundle.Make, "make"),
 		assign(&bundle.M4, "m4"),
-		assign(&bundle.Python, "python"),
-		assign(&bundle.ZLib, "zlib"),
-		assign(&bundle.LibFFI, "libffi"),
-		assign(&bundle.NCurses, "ncurses"),
-		assign(&bundle.Readline, "readline"),
-		assign(&bundle.SQLite, "sqlite"),
-		assign(&bundle.BZip2, "bzip2"),
-		assign(&bundle.GDBM, "gdbm"),
-		assign(&bundle.OpenSSL, "openssl"),
 	); err != nil {
 		return nil, err
 	}
@@ -540,9 +412,8 @@ func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
 
 	bundle.Tar.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	bundle.GZip.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
-	bundle.CLZip.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
-	bundle.Zstd.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	bundle.XZ.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+	bundle.BZip2.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 
 	bundle.GCC.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{
 		bundle.LibC, bundle.LinuxHeaders,
@@ -554,21 +425,6 @@ func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
 	bundle.GCC = NewNativeToolchain(bundle.GCC, gnu.TargetTriplet(runtime.GOARCH))
 	bundle.Make.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	bundle.M4.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
-
-	bundle.ZLib.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
-	bundle.LibFFI.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
-	bundle.NCurses.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
-	bundle.Readline.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC, bundle.NCurses}
-	bundle.SQLite.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
-	bundle.BZip2.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
-	bundle.GDBM.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
-	bundle.OpenSSL.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
-
-	bundle.Python.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{
-		bundle.LibC, bundle.ZLib, bundle.XZ,
-		bundle.LibFFI, bundle.NCurses, bundle.Readline, bundle.SQLite,
-		bundle.BZip2, bundle.Zstd, bundle.GDBM, bundle.UtilLinux, bundle.OpenSSL,
-	}
 
 	return &bundle, nil
 }

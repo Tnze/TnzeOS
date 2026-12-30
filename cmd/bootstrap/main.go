@@ -80,9 +80,6 @@ func main() {
 		build.Assign(&tarball.Tar, prebuilts, "tar"),
 		build.Assign(&tarball.Bash, prebuilts, "bash"),
 		build.Assign(&tarball.GZip, prebuilts, "gzip"),
-		build.Assign(&tarball.XZ, prebuilts, "xz"),
-		build.Assign(&tarball.LZip, prebuilts, "clzip|lzip"),
-		build.Assign(&tarball.ZSTD, prebuilts, "zstd"),
 	); err != nil {
 		slog.Error("Failed to fill dependencies for tarball pkg", "err", err)
 		os.Exit(1)

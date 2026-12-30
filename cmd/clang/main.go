@@ -22,8 +22,11 @@ import (
 	"github.com/Tnze/TnzeOS/bundles/bootstrap"
 	"github.com/Tnze/TnzeOS/pkgs/cmake"
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
+	"github.com/Tnze/TnzeOS/pkgs/gnu/ncurses"
 	"github.com/Tnze/TnzeOS/pkgs/llvm"
 	"github.com/Tnze/TnzeOS/pkgs/ninja"
+	"github.com/Tnze/TnzeOS/pkgs/python"
+	"github.com/Tnze/TnzeOS/pkgs/zstd"
 )
 
 var (
@@ -73,6 +76,23 @@ func main() {
 	host := gnu.TargetTriplet(runtime.GOARCH)
 	targetTriplet := gnu.TargetTriplet(*arch)
 	triplets := gnu.PlatformTriplets{Build: host, Host: host, Target: targetTriplet}
+	hostTriplets := gnu.PlatformTriplets{Build: host, Host: host, Target: host}
+
+	hostPython, err := python.FromSource(prebuilts, prebuilts, sourceManager, hostTriplets)
+	if err != nil {
+		slog.Error("Failed to create host python package from source", "err", err)
+		os.Exit(1)
+	}
+	hostZstd, err := zstd.FromSource(prebuilts, prebuilts, sourceManager, hostTriplets)
+	if err != nil {
+		slog.Error("Failed to create host zstd package from source", "err", err)
+		os.Exit(1)
+	}
+	hostNcurses, err := ncurses.FromSource(prebuilts, prebuilts, sourceManager, hostTriplets)
+	if err != nil {
+		slog.Error("Failed to create host ncurses package from source", "err", err)
+		os.Exit(1)
+	}
 
 	// Clang is configured with CMake and built with Ninja. Neither ships as a
 	// prebuilt, so build them for the host from source with the prebuilt native
@@ -93,8 +113,9 @@ func main() {
 	}
 
 	clangPkg, err := llvm.FromSource(
-		build.MultiProvider{build.SimpleProvider{cmakePkg, ninjaPkg}, prebuilts},
-		prebuilts, sourceManager, triplets)
+		build.MultiProvider{build.SimpleProvider{cmakePkg, ninjaPkg, hostPython}, prebuilts},
+		build.MultiProvider{build.SimpleProvider{hostZstd, hostNcurses}, prebuilts},
+		sourceManager, triplets)
 	if err != nil {
 		slog.Error("Failed to create clang package from source", "err", err)
 		os.Exit(1)

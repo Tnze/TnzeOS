@@ -4,6 +4,10 @@
 prebuilt 归档。它是当前唯一可用的完整构建流程；产出的归档解压到
 `${TARGET}/prebuilts` 后可以重新构建自己。
 
+bootstrap bundle 只包含重建自举工具链所必需的关键路径包（工具链、基础命令和
+源码解压工具）。不在关键路径上的软件包（例如 Python、OpenSSL 以及 Python 的
+可选扩展库）不在 bundle 中，可以在此之上单独从源码构建。
+
 ## 目录结构
 
 - `bundles/bootstrap`：bootstrap 的包定义。
@@ -36,13 +40,13 @@ prebuilt 归档。它是当前唯一可用的完整构建流程；产出的归�
 `source.SourceManager` 从 `${TARGET}/dl` 获取每个包的源码 tarball，然后按
 依赖顺序创建源码包：
 
-1. 内核头文件（`linux-headers`，架构由 `options.Arch` 决定）。
-2. Canadian cross 工具链：交叉 binutils → gcc-initial（只支持 C）→
+1. host python（运行在 build 机器上，glibc 构建脚本需要）：用预编译的
+   bootstrap 工具链从 Python 源码构建，是中间工具，不属于 bundle 输出。
+2. 内核头文件（`linux-headers`，架构由 `options.Arch` 决定）。
+3. Canadian cross 工具链：交叉 binutils → gcc-initial（只支持 C）→
    交叉 gcc（`cross.go`）。
-3. 用交叉工具链构建目标工具链和库：glibc、binutils、coreutils、util-linux、
-   bash、gawk、gmp/mpfr/mpc、grep、sed、bison、tar、gzip、xz、make、m4、
-   clzip、zlib、libffi、ncurses、readline、sqlite、bzip2、gdbm、openssl。
-4. host perl、host python（运行在 build 机器上）以及目标 python。
+4. 用交叉工具链构建目标工具链和库：glibc、binutils、coreutils、util-linux、
+   bash、gawk、gmp/mpfr/mpc、grep、sed、bison、tar、gzip、xz、bzip2、make、m4。
 
 每个 `pkgs/*` 包的 `FromSource` 函数自己调用 `sourceManager.Fetch(name)`、
 设置字段并调用 `build.FillDeps` 解析依赖。第一次 bootstrap 需要一个可用的

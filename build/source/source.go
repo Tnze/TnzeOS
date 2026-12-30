@@ -156,11 +156,13 @@ func (s *SourceManager) fetchLocked(name, version string) (*source.SourcePkg, er
 	}
 	if err := errors.Join(
 		build.Assign(&pkg.Tar, s.hostPkgs, "tar"),
-		build.Assign(&pkg.GZip, s.hostPkgs, "gzip"),
-		build.Assign(&pkg.XZ, s.hostPkgs, "xz"),
-		build.Assign(&pkg.LZip, s.hostPkgs, "clzip|lzip"),
-		build.Assign(&pkg.BZip2, s.hostPkgs, "bzip2"),
-		build.Assign(&pkg.ZSTD, s.hostPkgs, "zstd"),
+		// Decompressors are optional: a host provider only needs the ones
+		// required by the source archive formats it actually extracts.
+		build.AssignOptional(&pkg.GZip, s.hostPkgs, "gzip"),
+		build.AssignOptional(&pkg.XZ, s.hostPkgs, "xz"),
+		build.AssignOptional(&pkg.LZip, s.hostPkgs, "clzip|lzip"),
+		build.AssignOptional(&pkg.BZip2, s.hostPkgs, "bzip2"),
+		build.AssignOptional(&pkg.ZSTD, s.hostPkgs, "zstd"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill build deps for %s: %w", name, err)
 	}

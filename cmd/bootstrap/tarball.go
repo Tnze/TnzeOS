@@ -9,16 +9,13 @@ import (
 )
 
 type TarballPkg struct {
-	filename string // *.tar .tar.gz .tar.xz .tar.lz .tar.zst
+	filename string // *.tar.gz
 	bundle   *bootstrap.Bundle
 
 	Tar  build.Pkg
 	Bash build.Pkg
 
 	GZip build.Pkg
-	XZ   build.Pkg
-	LZip build.Pkg
-	ZSTD build.Pkg
 }
 
 // Name implements [build.Pkg].
@@ -35,9 +32,6 @@ func (t *TarballPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(t.Tar)
 	ctx.InstallBuild(t.Bash)
 	ctx.InstallBuild(t.GZip)
-	ctx.InstallBuild(t.XZ)
-	ctx.InstallBuild(t.LZip)
-	ctx.InstallBuild(t.ZSTD)
 
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 
