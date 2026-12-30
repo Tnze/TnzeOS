@@ -5,134 +5,55 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"log/slog"
-	"os"
-	"os/signal"
-	"path/filepath"
 	"runtime"
-	"time"
-
-	"github.com/lmittmann/tint"
-	"github.com/mattn/go-isatty"
 
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/build/exec"
-	"github.com/Tnze/TnzeOS/build/source"
 	"github.com/Tnze/TnzeOS/bundles/bootstrap"
+	"github.com/Tnze/TnzeOS/cmd/internal/buildcmd"
 )
 
-var (
-	target    = flag.String("target", "target", "The output path")
-	arch      = flag.String("arch", runtime.GOARCH, "The target arch")
-	jobs      = flag.Uint("j", uint(runtime.NumCPU()), "The concurrent jobs number")
-	indexFile = flag.String("index", filepath.Join("target", "index.json"), "Path of the index.json describing upstream packages")
-	bundleDir = flag.String("bundle", "", "Use a sources bundle directory instead of the index")
-	genBundle = flag.String("gen-bundle", "", "Generate a sources bundle into this directory (empty to skip)")
-	debug     = flag.Bool("debug", false, "Enable verbose log")
-)
+type command struct {
+	arch      string
+	genBundle string
+}
 
-func main() {
-	flag.Parse()
+func (c *command) Flags(fs *flag.FlagSet) {
+	fs.StringVar(&c.arch, "arch", runtime.GOARCH, "The target arch")
+	fs.StringVar(&c.genBundle, "gen-bundle", "", "Generate a sources bundle into this directory (empty to skip)")
+}
 
-	w := os.Stderr
-	logLevel := slog.LevelInfo
-	if *debug {
-		logLevel = slog.LevelDebug
-	}
-	slog.SetDefault(slog.New(
-		tint.NewTextHandler(w, &tint.Options{
-			Level:      logLevel,
-			TimeFormat: time.Kitchen,
-			NoColor:    !isatty.IsTerminal(w.Fd()),
-		}),
-	))
-
-	prebuilts, err := bootstrap.FromPrebuilts(filepath.Join(*target, "prebuilts"))
-	if err != nil {
-		slog.Error("Failed to read prebuilts bundle", "err", err)
-		os.Exit(1)
-	}
-
-	opt := source.Option(source.WithIndex(*indexFile))
-	if *bundleDir != "" {
-		opt = source.WithBundle(*bundleDir)
-	}
-
-	sourceManager, err := source.NewSourceManager(*target, prebuilts, opt)
-	if err != nil {
-		slog.Error("Failed to create source manager", "err", err)
-		os.Exit(1)
-	}
-
-	targetPkg, err := bootstrap.FromSource(prebuilts, sourceManager, &bootstrap.BundleOptions{
-		Arch: *arch,
+func (c *command) Resolve(env *buildcmd.Env) ([]build.Pkg, error) {
+	targetPkg, err := bootstrap.FromSource(env.Prebuilts, env.Sources, &bootstrap.BundleOptions{
+		Arch: c.arch,
 	})
 	if err != nil {
-		slog.Error("Failed to create bootstrap bundle form source", "err", err)
-		os.Exit(1)
+		return nil, fmt.Errorf("create bootstrap bundle from source: %w", err)
 	}
 
 	tarball := &TarballPkg{
-		filename: fmt.Sprintf("bootstrap-%s.tar.gz", *arch),
+		filename: fmt.Sprintf("bootstrap-%s.tar.gz", c.arch),
 		bundle:   targetPkg,
 	}
 	if err := errors.Join(
-		build.Assign(&tarball.Tar, prebuilts, "tar"),
-		build.Assign(&tarball.Bash, prebuilts, "bash"),
-		build.Assign(&tarball.GZip, prebuilts, "gzip"),
+		build.Assign(&tarball.Tar, env.Prebuilts, "tar"),
+		build.Assign(&tarball.Bash, env.Prebuilts, "bash"),
+		build.Assign(&tarball.GZip, env.Prebuilts, "gzip"),
 	); err != nil {
-		slog.Error("Failed to fill dependencies for tarball pkg", "err", err)
-		os.Exit(1)
+		return nil, fmt.Errorf("fill dependencies for tarball pkg: %w", err)
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-
-	if *genBundle != "" {
-		if err := sourceManager.GenerateBundle(ctx, *genBundle); err != nil {
-			slog.Error("Failed to generate sources bundle", "err", err)
-			os.Exit(1)
-		}
-	}
-
-	if err := sourceManager.Download(ctx); err != nil {
-		slog.Error("Failed to download source packages", "err", err)
-		os.Exit(1)
-	}
-
-	if out, err := run(ctx, tarball); err != nil {
-		slog.Error("Failed to build bootstrap bundle", "err", err)
-		os.Exit(1)
-	} else {
-		slog.Info("Build success", "out", out)
-	}
+	return []build.Pkg{tarball}, nil
 }
 
-func run(ctx context.Context, targetPkg build.Pkg) (string, error) {
-	jobServer, err := exec.NewJobServer()
-	if err != nil {
-		return "", fmt.Errorf("failed to create jobserver: %w", err)
+func (c *command) BeforeDownload(ctx context.Context, env *buildcmd.Env) error {
+	if c.genBundle == "" {
+		return nil
 	}
+	if err := env.Sources.GenerateBundle(ctx, c.genBundle); err != nil {
+		return fmt.Errorf("generate sources bundle: %w", err)
+	}
+	return nil
+}
 
-	for i := *jobs; i > 0; i-- {
-		if err := jobServer.Increase('+'); err != nil {
-			return "", fmt.Errorf("failed to put tokens into jobserver: %w", err)
-		}
-	}
-
-	executor := exec.NewBubbleWrapExecutor(jobServer, *target)
-	if err := executor.Build(ctx, targetPkg); err != nil {
-		_ = jobServer.Close()
-		return "", err
-	}
-
-	if err := jobServer.Close(); err != nil {
-		return "", fmt.Errorf("failed to close jobserver: %w", err)
-	}
-
-	out, err := executor.OutputPath(targetPkg)
-	if err != nil {
-		return "", fmt.Errorf("failed to resolve output path: %w", err)
-	}
-	return out, nil
+func main() {
+	buildcmd.Main("bootstrap", &command{})
 }

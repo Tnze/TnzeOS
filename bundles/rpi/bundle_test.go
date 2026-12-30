@@ -41,6 +41,10 @@ func TestFromSource(t *testing.T) {
 		{"zstd", "1.6.0"},
 		{"zlib", "1.4"},
 		{"ncurses", "6.6"},
+		{"autoconf", "2.73"},
+		{"automake", "1.20"},
+		{"libtool", "2.5.4"},
+		{"erofs-utils", "1.9.4"},
 	}
 	idx := index.Index{SchemaVersion: index.SchemaVersion}
 	for _, pkg := range pkgs {
