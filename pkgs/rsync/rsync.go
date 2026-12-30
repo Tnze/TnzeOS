@@ -89,9 +89,6 @@ func (r *RsyncPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(r.CC)
 	ctx.InstallBuild(r.Make)
 	ctx.InstallSysroot(r.LibC)
-	if r.PlatformTriplets.HostRunnable() {
-		ctx.InstallBuild(r.LibC)
-	}
 
 	src, err := ctx.InputPkg(r.Source, "source")
 	if err != nil {

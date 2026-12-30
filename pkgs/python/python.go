@@ -51,10 +51,9 @@ type PythonPkg struct {
 	GDBM     build.Pkg
 	OpenSSL  build.Pkg
 
-	CC       build.Toolchain
-	HostCC   build.Toolchain
-	Make     build.Pkg
-	HostZLib build.Pkg
+	CC     build.Toolchain
+	HostCC build.Toolchain
+	Make   build.Pkg
 
 	// Only required when cross build
 	HostPython build.Pkg
@@ -103,7 +102,6 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.AssignOptional(&pkg.GDBM, targetPkgs, "gdbm"),
 		build.AssignOptional(&pkg.OpenSSL, targetPkgs, "openssl"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
-		build.AssignOptional(&pkg.HostZLib, hostPkgs, "zlib"),
 		build.AssignOptional(&pkg.HostPython, hostPkgs, "python"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for python: %w", err)
@@ -141,9 +139,6 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(p.CC)
 	ctx.InstallBuild(p.HostCC)
 	ctx.InstallBuild(p.Make)
-	if p.HostZLib != nil {
-		ctx.InstallBuild(p.HostZLib)
-	}
 	if p.HostPython != nil {
 		ctx.InstallBuild(p.HostPython)
 	}
@@ -155,14 +150,6 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 	for _, pkg := range optional {
 		if pkg != nil {
 			ctx.InstallSysroot(pkg)
-		}
-	}
-	if p.PlatformTriplets.HostRunnable() {
-		ctx.InstallBuild(p.LibC)
-		for _, pkg := range optional {
-			if pkg != nil {
-				ctx.InstallBuild(pkg)
-			}
 		}
 	}
 
@@ -201,7 +188,8 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 	}
 
 	// pkg-config is not part of the prebuilt set, so configure detects the
-	// optional libraries from their headers and sonames in /usr.
+	// optional libraries from their headers and libraries in /sysroot via
+	// --sysroot.
 	// --without-system-libmpdec keeps the bundled mpdecimal, otherwise
 	// _decimal silently falls back to the pure-Python implementation when
 	// no system library is installed. PGO is left off because its training

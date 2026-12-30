@@ -102,9 +102,6 @@ func (p *NinjaPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(p.Make)
 	ctx.InstallBuild(p.CMake)
 	ctx.InstallSysroot(p.LibC)
-	if p.PlatformTriplets.HostRunnable() {
-		ctx.InstallBuild(p.LibC)
-	}
 
 	src, err := ctx.InputPkg(p.Source, "source")
 	if err != nil {

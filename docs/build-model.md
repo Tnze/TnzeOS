@@ -310,3 +310,5 @@ root 合并、sysroot 合并、JobServer、日志与 bwrap 参数拼装等实现
 - 输入 API 命名为 `InputPkg` / `InputString` / `InputBlob` / `InputFile` / `InputFS` 及对应
   `WritableInput*` 版本。
 - 固定 `JobServer()` 容器路径为 `/tmp/jobserver`。
+- 同一 `Evaluate` 中不得将同一个包同时用于 `InstallBuild` 和 `InstallSysroot`；
+  该规则由 `./vet` 中的 `installroles` Analyzer 自动检查（`just vet`）。

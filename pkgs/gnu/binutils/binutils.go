@@ -98,9 +98,6 @@ func (b *BinutilsPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(b.BuildCC)
 	ctx.InstallBuild(b.Make)
 	ctx.InstallSysroot(b.LibC)
-	if b.PlatformTriplets.HostRunnable() {
-		ctx.InstallBuild(b.LibC)
-	}
 
 	src, err := ctx.InputPkg(b.Source, "source")
 	if err != nil {

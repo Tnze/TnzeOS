@@ -98,9 +98,6 @@ func (p *LibtoolPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	ctx.InstallBuild(p.Make)
 	ctx.InstallSysroot(p.LibC)
-	if p.PlatformTriplets.HostRunnable() {
-		ctx.InstallBuild(p.LibC)
-	}
 
 	src, err := ctx.InputPkg(p.Source, "source")
 	if err != nil {

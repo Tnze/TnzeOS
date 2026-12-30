@@ -9,10 +9,13 @@ require (
 	github.com/mattn/go-isatty v0.0.24
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
+	golang.org/x/tools v0.52.0
 )
 
 require (
 	github.com/google/go-querystring v1.2.0 // indirect
+	golang.org/x/mod v0.42.0 // indirect
+	golang.org/x/sync v0.24.0 // indirect
 )
 
 ignore (

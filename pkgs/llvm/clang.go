@@ -172,11 +172,6 @@ func (p *ClangPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallSysroot(p.HostLibC)
 	ctx.InstallSysroot(p.Zstd)
 	ctx.InstallSysroot(p.NCurses)
-	if p.PlatformTriplets.HostRunnable() {
-		ctx.InstallBuild(p.HostLibC)
-		ctx.InstallBuild(p.Zstd)
-		ctx.InstallBuild(p.NCurses)
-	}
 
 	src, err := ctx.WritableInputPkg(p.LLVMSource, "source")
 	if err != nil {
