@@ -12,6 +12,7 @@ import (
 
 	"github.com/Tnze/TnzeOS/vet/installroles"
 	"github.com/Tnze/TnzeOS/vet/nolibpath"
+	"github.com/Tnze/TnzeOS/vet/writableinput"
 )
 
 // analyzers is the list of custom checks run by this tool. New rules are
@@ -19,6 +20,7 @@ import (
 var analyzers = []*analysis.Analyzer{
 	installroles.Analyzer,
 	nolibpath.Analyzer,
+	writableinput.Analyzer,
 }
 
 func main() {

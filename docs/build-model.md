@@ -176,7 +176,9 @@ type BuildContext interface {
   upper/work 保存在该包的宿主工作目录下；
 - 单文件输入（`WritableInputString` / `WritableInputBlob` / `WritableInputFile` 的常规文件）
   在包私有区域生成可写副本再挂载，避免直接修改来源；文件语义与 overlay 一致；
-- 包实现不感知 upper/work 或副本的宿主路径。
+- 包实现不感知 upper/work 或副本的宿主路径；
+- 编译期间需要源码可写时应直接使用 `WritableInput*`，不要先用只读 `Input*` 挂载、
+  再用 `cp` 把源码复制到可写位置（仅在把输入打包进 `ctx.Output()` 时允许 `Input*` + `cp`）。
 
 ### 输入内容的录制与快照
 
@@ -319,4 +321,4 @@ root 合并、sysroot 合并、JobServer、日志与 bwrap 参数拼装等实现
 - 固定 `JobServer()` 容器路径为 `/tmp/jobserver`。
 - 同一 `Evaluate` 中不得将同一个包同时用于 `InstallBuild` 和 `InstallSysroot`；
   配方中也不得设置 `LD_LIBRARY_PATH` 来绕过构建依赖声明。
-  这些规则由 `./vet` 中的 `installroles`、`nolibpath` Analyzer 自动检查（`just vet`）。
+  这些规则由 `./vet` 中的 `installroles`、`nolibpath`、`writableinput` Analyzer 自动检查（`just vet`）。
