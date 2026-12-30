@@ -420,9 +420,11 @@ func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
 		bundle.MPFR, bundle.GMP, bundle.MPC,
 		bundle.BinUtils,
 	}
-	// Wrap the prebuilt GCC as a toolchain bundle now that its dependency
-	// relations are fixed and the *prebuilt.PrebuiltPkg assertions are done.
+	// Wrap the prebuilt GCC and binutils as their tool package views now that
+	// dependency relations are fixed and the *prebuilt.PrebuiltPkg assertions
+	// are done.
 	bundle.GCC = NewNativeToolchain(bundle.GCC, gnu.TargetTriplet(runtime.GOARCH))
+	bundle.BinUtils = NewNativeBinUtils(bundle.BinUtils, gnu.TargetTriplet(runtime.GOARCH))
 	bundle.Make.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	bundle.M4.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 

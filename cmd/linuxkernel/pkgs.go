@@ -62,7 +62,7 @@ func newKernelPkg(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManag
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch linux source: %w", err)
 	}
-	kernelBase := hostTools.NewHostBase("kernel-base", clangPkg, hostTools.Elfutils)
+	kernelBase := hostTools.NewHostBase("kernel-base", clangPkg, hostTools.Elfutils, hostTools.OpenSSL)
 
 	return &linux.KernelPkg{
 		Source:        linuxSrc,

@@ -26,7 +26,7 @@ type TargetPkgs struct {
 // NewTargetPkgs resolves the Raspberry Pi Zero W target packages using hostPkgs
 // as build tools.
 func NewTargetPkgs(hostPkgs *HostPkgs, sourceManager *source.SourceManager) (*TargetPkgs, error) {
-	kernelBase := hostPkgs.NewHostBase("rpi-kernel-base", hostPkgs.Clang, hostPkgs.Elfutils)
+	kernelBase := hostPkgs.NewHostBase("rpi-kernel-base", hostPkgs.Clang, hostPkgs.Elfutils, hostPkgs.OpenSSL)
 	linuxSrc, err := sourceManager.Fetch("linux")
 	if err != nil {
 		return nil, fmt.Errorf("rpi: fetch linux source: %w", err)

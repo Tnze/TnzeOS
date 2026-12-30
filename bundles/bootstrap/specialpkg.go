@@ -15,6 +15,24 @@ type nativeToolchain struct {
 	triplet string
 }
 
+// NewNativeBinUtils wraps an installed host-native binutils package into a
+// [build.BinUtilsPkg].
+func NewNativeBinUtils(pkg build.Pkg, triplet string) build.BinUtilsPkg {
+	return &nativeBinUtils{Pkg: pkg, triplet: triplet}
+}
+
+type nativeBinUtils struct {
+	build.Pkg
+	triplet string
+}
+
+// Target implements [build.BinUtilsPkg].
+func (n *nativeBinUtils) Target() string { return n.triplet }
+
+// ToolPrefix implements [build.BinUtilsPkg]. Host-native binutils installs
+// unprefixed tools.
+func (n *nativeBinUtils) ToolPrefix() string { return "" }
+
 // LookupToolchain implements [build.ToolchainBundle]
 func (n *nativeToolchain) LookupToolchain(triplet string) (build.Toolchain, bool) {
 	if triplet != n.triplet {

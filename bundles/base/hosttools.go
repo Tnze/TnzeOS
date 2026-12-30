@@ -24,6 +24,7 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu/ncurses"
 	erofsutils "github.com/Tnze/TnzeOS/pkgs/linux/erofs-utils"
 	"github.com/Tnze/TnzeOS/pkgs/ninja"
+	"github.com/Tnze/TnzeOS/pkgs/openssl"
 	"github.com/Tnze/TnzeOS/pkgs/perl"
 	"github.com/Tnze/TnzeOS/pkgs/pkgconf"
 	"github.com/Tnze/TnzeOS/pkgs/python"
@@ -54,6 +55,7 @@ type HostToolsBundle struct {
 	Autoconf build.Pkg
 	Automake build.Pkg
 	Libtool  build.Pkg
+	OpenSSL  build.Pkg
 	Flex     build.Pkg
 	BC       build.Pkg
 	Elfutils build.Pkg
@@ -124,6 +126,12 @@ func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager
 	}
 	if b.Libtool, err = libtool.FromSource(prebuilts, prebuilts, sourceManager, triplets); err != nil {
 		return nil, fmt.Errorf("base: resolve libtool: %w", err)
+	}
+	if b.OpenSSL, err = openssl.FromSource(
+		build.MultiProvider{build.SimpleProvider{b.Perl}, prebuilts},
+		prebuilts, sourceManager, runtime.GOARCH,
+	); err != nil {
+		return nil, fmt.Errorf("base: resolve openssl: %w", err)
 	}
 
 	b.Base = b.NewHostBase("host-base")
@@ -226,6 +234,7 @@ func (b *HostToolsBundle) AllPkgs() iter.Seq[build.Pkg] {
 			b.Autoconf,
 			b.Automake,
 			b.Libtool,
+			b.OpenSSL,
 			b.Flex,
 			b.BC,
 			b.Elfutils,

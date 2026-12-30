@@ -44,6 +44,7 @@ func TestFromSource(t *testing.T) {
 		{"autoconf", "2.73"},
 		{"automake", "1.20"},
 		{"libtool", "2.5.4"},
+		{"openssl", "4.1.1"},
 		{"erofs-utils", "1.9.4"},
 	}
 	idx := index.Index{SchemaVersion: index.SchemaVersion}
