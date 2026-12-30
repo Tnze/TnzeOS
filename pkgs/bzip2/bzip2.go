@@ -33,12 +33,10 @@ type Bzip2Pkg struct {
 	BinUtils build.BinUtilsPkg
 	Make     build.Pkg
 
-	LibC build.Pkg
-
 	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*Bzip2Pkg, error) {
+func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*Bzip2Pkg, error) {
 	source, err := sourceManager.Fetch("bzip2")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for bzip2: %w", err)
@@ -60,7 +58,6 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.Sed, hostPkgs, "sed"),
 		build.Assign(&pkg.BinUtils, hostPkgs, "binutils"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
-		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for bzip2: %w", err)
 	}
@@ -89,7 +86,9 @@ func (b *Bzip2Pkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(b.CC)
 	ctx.InstallBuild(b.BinUtils)
 	ctx.InstallBuild(b.Make)
-	ctx.InstallSysroot(b.LibC)
+	for _, dep := range b.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 
 	src, err := ctx.WritableInputPkg(b.Source, "source")
 	if err != nil {

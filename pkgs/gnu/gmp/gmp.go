@@ -33,13 +33,11 @@ type GMPPkg struct {
 	HostCC build.Toolchain
 	Make   build.Pkg
 
-	LibC build.Pkg
-
 	PlatformTriplets   gnu.PlatformTriplets
 	ExtraConfigureArgs []string
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*GMPPkg, error) {
+func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*GMPPkg, error) {
 	source, err := sourceManager.Fetch("gmp")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for gmp: %w", err)
@@ -67,7 +65,6 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.Sed, hostPkgs, "sed"),
 		build.Assign(&pkg.M4, hostPkgs, "m4"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
-		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gmp: %w", err)
 	}
@@ -102,7 +99,9 @@ func (g *GMPPkg) Evaluate(ctx build.BuildContext) error {
 		ctx.InstallBuild(g.HostCC)
 	}
 	ctx.InstallBuild(g.Make)
-	ctx.InstallSysroot(g.LibC)
+	for _, dep := range g.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 
 	src, err := ctx.InputPkg(g.Source, "source")
 	if err != nil {

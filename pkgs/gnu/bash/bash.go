@@ -33,13 +33,11 @@ type BashPkg struct {
 	BuildCC build.Toolchain
 	Make    build.Pkg
 
-	LibC build.Pkg
-
 	PlatformTriplets   gnu.PlatformTriplets
 	ExtraConfigureArgs []string
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*BashPkg, error) {
+func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*BashPkg, error) {
 	source, err := sourceManager.Fetch("bash")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for bash: %w", err)
@@ -62,7 +60,6 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.Grep, hostPkgs, "grep"),
 		build.Assign(&pkg.Sed, hostPkgs, "sed"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
-		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for bash: %w", err)
 	}
@@ -92,7 +89,9 @@ func (b *BashPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(b.CC)
 	ctx.InstallBuild(b.BuildCC)
 	ctx.InstallBuild(b.Make)
-	ctx.InstallSysroot(b.LibC)
+	for _, dep := range b.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 
 	src, err := ctx.InputPkg(b.Source, "source")
 	if err != nil {

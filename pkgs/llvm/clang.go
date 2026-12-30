@@ -48,10 +48,8 @@ type ClangPkg struct {
 	// BuildCC compiles this package's own host binaries.
 	BuildCC build.Toolchain
 
-	// HostLibC keeps the compiler running in consumers' build roots.
-	HostLibC build.Pkg
-	Zstd     build.Pkg
-	NCurses  build.Pkg
+	Zstd    build.Pkg
+	NCurses build.Pkg
 
 	PlatformTriplets gnu.PlatformTriplets
 
@@ -93,7 +91,6 @@ func FromSource(buildPkgs, hostPkgs build.PkgProvider, sourceManager *source.Sou
 		build.Assign(&pkg.Python, buildPkgs, "python"),
 		build.Assign(&pkg.CMake, buildPkgs, "cmake"),
 		build.Assign(&pkg.Ninja, buildPkgs, "ninja"),
-		build.Assign(&pkg.HostLibC, hostPkgs, "glibc|musl"),
 		build.Assign(&pkg.Zstd, hostPkgs, "zstd"),
 		build.Assign(&pkg.NCurses, hostPkgs, "ncurses"),
 	); err != nil {
@@ -119,7 +116,8 @@ func (p *ClangPkg) Category() build.PkgCategory { return build.CategoryDefault }
 // LookupToolchain implements [build.ToolchainBundle]. It serves any triplet
 // whose backend is enabled in [ClangPkg.TargetsToBuild]; the returned
 // commands are the unprefixed drivers and the per-target selection lives
-// in the flags.
+// in the flags. The Clang bundle ships no target runtime (kernel builds are
+// freestanding), so RuntimeDeps is empty.
 func (p *ClangPkg) LookupToolchain(triple string) (build.Toolchain, bool) {
 	if !p.supportsTriplet(triple) {
 		return build.Toolchain{}, false
@@ -169,7 +167,9 @@ func (p *ClangPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(p.CMake)
 	ctx.InstallBuild(p.Ninja)
 	ctx.InstallBuild(p.BuildCC)
-	ctx.InstallSysroot(p.HostLibC)
+	for _, dep := range p.BuildCC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 	ctx.InstallSysroot(p.Zstd)
 	ctx.InstallSysroot(p.NCurses)
 

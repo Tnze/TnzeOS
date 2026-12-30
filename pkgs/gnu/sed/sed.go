@@ -32,11 +32,10 @@ type SedPkg struct {
 	CC   build.Toolchain
 	Make build.Pkg
 
-	LibC             build.Pkg
 	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*SedPkg, error) {
+func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*SedPkg, error) {
 	source, err := sourceManager.Fetch("sed")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for sed: %w", err)
@@ -60,7 +59,6 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.Grep, hostPkgs, "grep"),
 		build.Assign(&pkg.Sed, hostPkgs, "sed"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
-		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for sed: %w", err)
 	}
@@ -91,7 +89,9 @@ func (s *SedPkg) Evaluate(ctx build.BuildContext) error {
 		ctx.InstallBuild(s.CC)
 	}
 	ctx.InstallBuild(s.Make)
-	ctx.InstallSysroot(s.LibC)
+	for _, dep := range s.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 
 	src, err := ctx.InputPkg(s.Source, "source")
 	if err != nil {

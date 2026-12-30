@@ -35,12 +35,11 @@ type BtrFSUtilsPkg struct {
 	E2FSProgs build.Pkg
 	Zlib      build.Pkg
 	Zstd      build.Pkg
-	LibC      build.Pkg
 
 	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*BtrFSUtilsPkg, error) {
+func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*BtrFSUtilsPkg, error) {
 	source, err := sourceManager.Fetch("btrfs-utils")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for btrfs-utils: %w", err)
@@ -68,7 +67,6 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.E2FSProgs, hostPkgs, "e2fsprogs"),
 		build.Assign(&pkg.Zlib, hostPkgs, "zlib"),
 		build.Assign(&pkg.Zstd, hostPkgs, "zstd"),
-		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for btrfs-utils: %w", err)
 	}
@@ -102,7 +100,9 @@ func (b *BtrFSUtilsPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(b.E2FSProgs)
 	ctx.InstallBuild(b.Zlib)
 	ctx.InstallBuild(b.Zstd)
-	ctx.InstallSysroot(b.LibC)
+	for _, dep := range b.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 
 	src, err := ctx.WritableInputPkg(b.Source, "source")
 	if err != nil {

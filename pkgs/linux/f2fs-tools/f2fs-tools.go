@@ -39,12 +39,10 @@ type F2FSToolsPkg struct {
 	Libtool  build.Pkg
 	Pkgconf  build.Pkg
 
-	LibC build.Pkg
-
 	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*F2FSToolsPkg, error) {
+func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*F2FSToolsPkg, error) {
 	source, err := sourceManager.Fetch("f2fs-tools")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for f2fs-tools: %w", err)
@@ -74,7 +72,6 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.Automake, hostPkgs, "automake"),
 		build.Assign(&pkg.Libtool, hostPkgs, "libtool"),
 		build.Assign(&pkg.Pkgconf, hostPkgs, "pkgconf"),
-		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for f2fs-tools: %w", err)
 	}
@@ -110,7 +107,9 @@ func (f *F2FSToolsPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(f.Automake)
 	ctx.InstallBuild(f.Libtool)
 	ctx.InstallBuild(f.Pkgconf)
-	ctx.InstallSysroot(f.LibC)
+	for _, dep := range f.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 
 	src, err := ctx.WritableInputPkg(f.Source, "source")
 	if err != nil {

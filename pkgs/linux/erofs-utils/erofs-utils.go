@@ -37,11 +37,10 @@ type EroFSUtilsPkg struct {
 	Pkgconf  build.Pkg
 
 	// Runtime dependencies (targetPkgs): mkfs.erofs links libuuid, liblzma
-	// and libzstd.
+	// and libzstd. Its libc and libgcc_s come from CC.RuntimeDeps.
 	UtilLinux build.Pkg
 	XZ        build.Pkg
 	Zstd      build.Pkg
-	LibC      build.Pkg
 
 	PlatformTriplets gnu.PlatformTriplets
 }
@@ -78,7 +77,6 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.UtilLinux, targetPkgs, "util-linux"),
 		build.Assign(&pkg.XZ, targetPkgs, "xz"),
 		build.Assign(&pkg.Zstd, targetPkgs, "zstd"),
-		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for erofs-utils: %w", err)
 	}
@@ -116,7 +114,9 @@ func (e *EroFSUtilsPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallSysroot(e.UtilLinux)
 	ctx.InstallSysroot(e.XZ)
 	ctx.InstallSysroot(e.Zstd)
-	ctx.InstallSysroot(e.LibC)
+	for _, dep := range e.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 
 	src, err := ctx.WritableInputPkg(e.Source, "source")
 	if err != nil {

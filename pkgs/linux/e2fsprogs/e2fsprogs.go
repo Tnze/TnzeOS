@@ -32,12 +32,10 @@ type E2FSProgsPkg struct {
 	Make    build.Pkg
 	Pkgconf build.Pkg
 
-	LibC build.Pkg
-
 	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*E2FSProgsPkg, error) {
+func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*E2FSProgsPkg, error) {
 	source, err := sourceManager.Fetch("e2fsprogs")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for e2fsprogs: %w", err)
@@ -62,7 +60,6 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.Sed, hostPkgs, "sed"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
 		build.Assign(&pkg.Pkgconf, hostPkgs, "pkgconf"),
-		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for e2fsprogs: %w", err)
 	}
@@ -93,7 +90,9 @@ func (e *E2FSProgsPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(e.CC)
 	ctx.InstallBuild(e.Make)
 	ctx.InstallBuild(e.Pkgconf)
-	ctx.InstallSysroot(e.LibC)
+	for _, dep := range e.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 
 	src, err := ctx.WritableInputPkg(e.Source, "source")
 	if err != nil {

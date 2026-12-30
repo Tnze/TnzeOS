@@ -37,7 +37,6 @@ type GCCPkg struct {
 
 	// Packages runs on host
 
-	HostLibC          build.Pkg
 	HostGMP           build.Pkg
 	HostMPFR          build.Pkg
 	HostMPC           build.Pkg
@@ -46,6 +45,12 @@ type GCCPkg struct {
 	// Packages runs on target
 
 	TargetSysroot build.Pkg
+	// TargetLibC is the target C library that programs compiled by this GCC
+	// need at runtime. It is nil for gcc-initial, which produces no runtime
+	// libraries.
+	TargetLibC build.Pkg
+	// TargetLibGCC packages this GCC's target libgcc_s.so.1 for runtime use.
+	TargetLibGCC *LibGCCPkg
 
 	// Additional options
 
@@ -95,7 +100,6 @@ func FromSource(
 		build.Assign(&pkg.HostGMP, hostPkgs, "gmp"),
 		build.Assign(&pkg.HostMPFR, hostPkgs, "mpfr"),
 		build.Assign(&pkg.HostMPC, hostPkgs, "mpc"),
-		build.Assign(&pkg.HostLibC, hostPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gcc: %w", err)
 	}
@@ -118,6 +122,16 @@ func FromSource(
 	}
 
 	pkg.TargetSysroot = &sysrootPkgs
+	pkg.TargetLibC = sysrootPkgs.Inputs.LibC
+
+	// The libgcc package runs on the build machine, so its tools come from
+	// buildPkgs, while the library it extracts and the libc it links against
+	// belong to the target.
+	libGCCPkg, err := NewLibGCC(&pkg, pkg.TargetLibC, buildPkgs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve libgcc for gcc: %w", err)
+	}
+	pkg.TargetLibGCC = libGCCPkg
 
 	return &pkg, nil
 }
@@ -158,7 +172,6 @@ func FromSourceInitial(
 		build.Assign(&pkg.HostGMP, hostPkgs, "gmp"),
 		build.Assign(&pkg.HostMPFR, hostPkgs, "mpfr"),
 		build.Assign(&pkg.HostMPC, hostPkgs, "mpc"),
-		build.Assign(&pkg.HostLibC, hostPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gcc: %w", err)
 	}
@@ -180,6 +193,8 @@ func FromSourceInitial(
 	}
 
 	pkg.TargetSysroot = &sysrootPkgs
+	// gcc-initial produces no runtime libraries, so TargetLibC and
+	// TargetLibGCC stay nil and its Toolchain.RuntimeDeps stays empty.
 
 	pkg.ExtraConfigureArgs = []string{
 		"--without-headers",
@@ -241,7 +256,9 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallSysroot(g.HostGMP)
 	ctx.InstallSysroot(g.HostMPFR)
 	ctx.InstallSysroot(g.HostMPC)
-	ctx.InstallSysroot(g.HostLibC)
+	for _, dep := range g.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 	ctx.InstallSysroot(g.HostCrossBinUtils)
 
 	src, err := ctx.InputPkg(g.Source, "/source")
@@ -321,6 +338,17 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 	return ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output())
 }
 
+// SetTargetLibC replaces the target C library needed by programs compiled
+// with g. bootstrap uses it after building the final libc: the cross compiler
+// is initially configured against glibc-initial, and software built with it
+// afterwards must depend on the real libc instead.
+func (g *GCCPkg) SetTargetLibC(libc build.Pkg) {
+	g.TargetLibC = libc
+	if g.TargetLibGCC != nil {
+		g.TargetLibGCC.LibC = libc
+	}
+}
+
 // LookupToolchain implements [build.ToolchainBundle]. A GCC build serves
 // exactly the one target it was configured for.
 func (g *GCCPkg) LookupToolchain(triple string) (build.Toolchain, bool) {
@@ -334,6 +362,13 @@ func (g *GCCPkg) LookupToolchain(triple string) (build.Toolchain, bool) {
 		// Only cross-toolchains has prefixed cpp executable
 		cppPrefix = prefix
 	}
+	var runtimeDeps []build.Pkg
+	if g.TargetLibC != nil {
+		runtimeDeps = append(runtimeDeps, g.TargetLibC)
+	}
+	if g.TargetLibGCC != nil {
+		runtimeDeps = append(runtimeDeps, g.TargetLibGCC)
+	}
 	return build.Toolchain{
 		ToolchainBundle: g,
 		Triple:          triple,
@@ -342,6 +377,7 @@ func (g *GCCPkg) LookupToolchain(triple string) (build.Toolchain, bool) {
 		CPP:             cppPrefix + "cpp",
 		AR:              prefix + "gcc-ar",
 		AS:              g.HostCrossBinUtils.ToolPrefix() + "as", // Provided by runtime dependency: binutils
+		RuntimeDeps:     runtimeDeps,
 	}, true
 }
 

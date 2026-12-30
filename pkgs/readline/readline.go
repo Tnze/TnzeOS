@@ -32,8 +32,6 @@ type ReadlinePkg struct {
 	CC   build.Toolchain
 	Make build.Pkg
 
-	LibC build.Pkg
-
 	// NCurses provides the termcap functions used by readline.
 	NCurses build.Pkg
 
@@ -64,7 +62,6 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.Grep, hostPkgs, "grep"),
 		build.Assign(&pkg.Sed, hostPkgs, "sed"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
-		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 		build.Assign(&pkg.NCurses, targetPkgs, "ncurses"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for readline: %w", err)
@@ -96,7 +93,9 @@ func (r *ReadlinePkg) Evaluate(ctx build.BuildContext) error {
 		ctx.InstallBuild(r.CC)
 	}
 	ctx.InstallBuild(r.Make)
-	ctx.InstallSysroot(r.LibC)
+	for _, dep := range r.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 	ctx.InstallSysroot(r.NCurses)
 
 	src, err := ctx.InputPkg(r.Source, "source")

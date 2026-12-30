@@ -37,8 +37,6 @@ type PythonPkg struct {
 	Grep build.Pkg
 	Sed  build.Pkg
 
-	LibC build.Pkg
-
 	// Optional extension modules and the libraries they need.
 	ZLib     build.Pkg
 	XZ       build.Pkg
@@ -104,7 +102,6 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.GAwk, hostPkgs, "gawk"),
 		build.Assign(&pkg.Grep, hostPkgs, "grep"),
 		build.Assign(&pkg.Sed, hostPkgs, "sed"),
-		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 		build.AssignOptional(&pkg.ZLib, targetPkgs, "zlib"),
 		build.AssignOptional(&pkg.XZ, targetPkgs, "xz"),
 		build.AssignOptional(&pkg.LibFFI, targetPkgs, "libffi"),
@@ -179,7 +176,9 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 		p.ZLib, p.XZ, p.LibFFI, p.NCurses, p.Readline,
 		p.SQLite, p.BZip2, p.Zstd, p.GDBM, p.OpenSSL,
 	}
-	ctx.InstallSysroot(p.LibC)
+	for _, dep := range p.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 	for _, pkg := range optional {
 		if pkg != nil {
 			ctx.InstallSysroot(pkg)

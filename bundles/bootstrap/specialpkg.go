@@ -6,13 +6,14 @@ import (
 
 // NewNativeToolchain wraps an installed host-native compiler package (the
 // prebuilt GCC) into a toolchain bundle serving one triplet.
-func NewNativeToolchain(pkg build.Pkg, triplet string) build.ToolchainBundle {
-	return &nativeToolchain{Pkg: pkg, triplet: triplet}
+func NewNativeToolchain(pkg build.Pkg, triplet string, runtimeDeps ...build.Pkg) build.ToolchainBundle {
+	return &nativeToolchain{Pkg: pkg, triplet: triplet, runtimeDeps: runtimeDeps}
 }
 
 type nativeToolchain struct {
 	build.Pkg
-	triplet string
+	triplet     string
+	runtimeDeps []build.Pkg
 }
 
 // NewNativeBinUtils wraps an installed host-native binutils package into a
@@ -47,6 +48,7 @@ func (n *nativeToolchain) LookupToolchain(triplet string) (build.Toolchain, bool
 		CPP:             "cpp",
 		AR:              prefix + "gcc-ar",
 		AS:              "as",
+		RuntimeDeps:     n.runtimeDeps,
 	}, true
 }
 

@@ -35,12 +35,10 @@ type AutomakePkg struct {
 	Make     build.Pkg
 	Autoconf build.Pkg
 
-	LibC build.Pkg
-
 	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*AutomakePkg, error) {
+func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*AutomakePkg, error) {
 	source, err := sourceManager.Fetch("automake")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for automake: %w", err)
@@ -67,7 +65,6 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.M4, hostPkgs, "m4"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
 		build.Assign(&pkg.Autoconf, hostPkgs, "autoconf"),
-		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for automake: %w", err)
 	}
@@ -101,7 +98,9 @@ func (p *AutomakePkg) Evaluate(ctx build.BuildContext) error {
 	}
 	ctx.InstallBuild(p.Make)
 	ctx.InstallBuild(p.Autoconf)
-	ctx.InstallSysroot(p.LibC)
+	for _, dep := range p.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 
 	src, err := ctx.InputPkg(p.Source, "source")
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/gnu"
 )
 
 // https://www.openssl.org/source/openssl-4.1.0.tar.gz
@@ -31,16 +32,14 @@ type OpenSSLPkg struct {
 	// Perl runs OpenSSL's Configure script.
 	Perl build.Pkg
 
-	CC       build.Pkg
+	CC       build.Toolchain
 	BinUtils build.BinUtilsPkg
 	Make     build.Pkg
-
-	LibC build.Pkg
 
 	Target, CrossCompilePrefix string
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, target string) (*OpenSSLPkg, error) {
+func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManager, target string) (*OpenSSLPkg, error) {
 	source, err := sourceManager.Fetch("openssl")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for openssl: %w", err)
@@ -60,10 +59,9 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.Grep, hostPkgs, "grep"),
 		build.Assign(&pkg.Sed, hostPkgs, "sed"),
 		build.Assign(&pkg.Perl, hostPkgs, "perl"),
-		build.Assign(&pkg.CC, hostPkgs, "gcc|clang"),
+		build.SelectToolchain(&pkg.CC, hostPkgs, gnu.TargetTriplet(target)),
 		build.Assign(&pkg.BinUtils, hostPkgs, "binutils"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
-		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for openssl: %w", err)
 	}
@@ -150,7 +148,9 @@ func (o *OpenSSLPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(o.CC)
 	ctx.InstallBuild(o.BinUtils)
 	ctx.InstallBuild(o.Make)
-	ctx.InstallSysroot(o.LibC)
+	for _, dep := range o.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 
 	src, err := ctx.WritableInputPkg(o.Source, "source")
 	if err != nil {

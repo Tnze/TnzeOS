@@ -31,12 +31,10 @@ type ZstdPkg struct {
 	CC   build.Toolchain
 	Make build.Pkg
 
-	LibC build.Pkg
-
 	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*ZstdPkg, error) {
+func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*ZstdPkg, error) {
 	source, err := sourceManager.Fetch("zstd")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for zstd: %w", err)
@@ -60,7 +58,6 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.Grep, hostPkgs, "grep"),
 		build.Assign(&pkg.Sed, hostPkgs, "sed"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
-		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for zstd: %w", err)
 	}
@@ -90,7 +87,9 @@ func (z *ZstdPkg) Evaluate(ctx build.BuildContext) error {
 		ctx.InstallBuild(z.CC)
 	}
 	ctx.InstallBuild(z.Make)
-	ctx.InstallSysroot(z.LibC)
+	for _, dep := range z.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 
 	src, err := ctx.WritableInputPkg(z.Source, "source")
 	if err != nil {

@@ -32,12 +32,10 @@ type CoreutilsPkg struct {
 	CC   build.Toolchain
 	Make build.Pkg
 
-	LibC build.Pkg
-
 	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*CoreutilsPkg, error) {
+func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*CoreutilsPkg, error) {
 	source, err := sourceManager.Fetch("coreutils")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for coreutils: %w", err)
@@ -61,7 +59,6 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.Grep, hostPkgs, "grep"),
 		build.Assign(&pkg.Sed, hostPkgs, "sed"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
-		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for coreutils: %w", err)
 	}
@@ -93,7 +90,9 @@ func (c *CoreutilsPkg) Evaluate(ctx build.BuildContext) error {
 		ctx.InstallBuild(c.CC)
 	}
 	ctx.InstallBuild(c.Make)
-	ctx.InstallSysroot(c.LibC)
+	for _, dep := range c.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 
 	src, err := ctx.InputPkg(c.Source, "source")
 	if err != nil {

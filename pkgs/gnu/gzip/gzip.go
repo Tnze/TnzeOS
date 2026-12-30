@@ -33,12 +33,10 @@ type GzipPkg struct {
 	HostCC build.Toolchain
 	Make   build.Pkg
 
-	LibC build.Pkg
-
 	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*GzipPkg, error) {
+func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*GzipPkg, error) {
 	source, err := sourceManager.Fetch("gzip")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for gzip: %w", err)
@@ -66,7 +64,6 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.Grep, hostPkgs, "grep"),
 		build.Assign(&pkg.Sed, hostPkgs, "sed"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
-		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for gzip: %w", err)
 	}
@@ -100,7 +97,9 @@ func (p *GzipPkg) Evaluate(ctx build.BuildContext) error {
 		ctx.InstallBuild(p.HostCC)
 	}
 	ctx.InstallBuild(p.Make)
-	ctx.InstallSysroot(p.LibC)
+	for _, dep := range p.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 
 	src, err := ctx.WritableInputPkg(p.Source, "source")
 	if err != nil {

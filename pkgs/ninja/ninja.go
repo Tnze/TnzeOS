@@ -40,14 +40,12 @@ type NinjaPkg struct {
 	Make  build.Pkg
 	CMake build.Pkg
 
-	LibC build.Pkg
-
 	PlatformTriplets gnu.PlatformTriplets
 
 	ExtraCMakeArgs []string
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*NinjaPkg, error) {
+func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*NinjaPkg, error) {
 	source, err := sourceManager.Fetch("ninja")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for ninja: %w", err)
@@ -71,7 +69,6 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.Sed, hostPkgs, "sed"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
 		build.Assign(&pkg.CMake, hostPkgs, "cmake"),
-		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for ninja: %w", err)
 	}
@@ -101,7 +98,9 @@ func (p *NinjaPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	ctx.InstallBuild(p.Make)
 	ctx.InstallBuild(p.CMake)
-	ctx.InstallSysroot(p.LibC)
+	for _, dep := range p.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 
 	src, err := ctx.InputPkg(p.Source, "source")
 	if err != nil {

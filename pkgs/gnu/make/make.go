@@ -32,12 +32,10 @@ type MakePkg struct {
 	CC   build.Toolchain
 	Make build.Pkg
 
-	LibC build.Pkg
-
 	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*MakePkg, error) {
+func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*MakePkg, error) {
 	source, err := sourceManager.Fetch("make")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for make: %w", err)
@@ -62,7 +60,6 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.Grep, hostPkgs, "grep"),
 		build.Assign(&pkg.Sed, hostPkgs, "sed"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
-		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for make: %w", err)
 	}
@@ -93,7 +90,9 @@ func (p *MakePkg) Evaluate(ctx build.BuildContext) error {
 		ctx.InstallBuild(p.CC)
 	}
 	ctx.InstallBuild(p.Make)
-	ctx.InstallSysroot(p.LibC)
+	for _, dep := range p.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 
 	src, err := ctx.InputPkg(p.Source, "source")
 	if err != nil {

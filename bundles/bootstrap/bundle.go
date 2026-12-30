@@ -161,6 +161,10 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failed to create glibc pkg: %w", err)
 	}
 	bundle.LibC = glibcPkg
+	// The cross compiler was configured against glibc-initial so it could
+	// build the real libc. From now on, programs compiled with it depend on
+	// the final libc instead of the bootstrap one.
+	hostCrossGCCPkg.SetTargetLibC(glibcPkg)
 
 	// binutils
 	binutilsPkg, err := binutils.FromSource(hostPkgs, &bundle, sourceManager, triplets)
@@ -420,13 +424,23 @@ func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
 		bundle.MPFR, bundle.GMP, bundle.MPC,
 		bundle.BinUtils,
 	}
+	bundle.Make.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+	bundle.M4.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+
+	// The prebuilt GCC ships libgcc_s.so.1. Expose it as a separate runtime
+	// package so programs built with the prebuilt toolchain can depend on it
+	// without pulling in the compiler.
+	prebuiltLibGCC, err := gcc.NewLibGCC(bundle.GCC, bundle.LibC, &bundle)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create prebuilt libgcc pkg: %w", err)
+	}
+
 	// Wrap the prebuilt GCC and binutils as their tool package views now that
 	// dependency relations are fixed and the *prebuilt.PrebuiltPkg assertions
 	// are done.
-	bundle.GCC = NewNativeToolchain(bundle.GCC, gnu.TargetTriplet(runtime.GOARCH))
-	bundle.BinUtils = NewNativeBinUtils(bundle.BinUtils, gnu.TargetTriplet(runtime.GOARCH))
-	bundle.Make.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
-	bundle.M4.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+	hostTriplet := gnu.TargetTriplet(runtime.GOARCH)
+	bundle.GCC = NewNativeToolchain(bundle.GCC, hostTriplet, bundle.LibC, prebuiltLibGCC)
+	bundle.BinUtils = NewNativeBinUtils(bundle.BinUtils, hostTriplet)
 
 	return &bundle, nil
 }

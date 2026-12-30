@@ -111,6 +111,13 @@ GCC 的运行时库（GMP/MPFR/MPC/libc/binutils）通过 `InstallSysroot` 声�
   `runtimeDepSet(GCC)` 一起放入 `/`，因此运行 GCC 所需的库仍然可用。
 - 这些依赖不需要再额外用 `InstallBuild` 声明，`InstallBuild` 的依赖不会作为运行时依赖传播。
 
+编译器工具链通过 `build.Toolchain.RuntimeDeps` 携带“用它编译出的软件还需要什么
+运行时依赖”（目标 libc、libgcc_s 等）。recipe 在 `Evaluate` 里遍历
+`CC.RuntimeDeps` 并逐个 `InstallSysroot`，不再为每个包单独声明 `LibC`；不同目标
+libc 的 GCC 可以返回不同的依赖，静态或 freestanding 工具链（gcc-initial、内核用的
+Clang）返回空列表。这些包同样构成当前包的运行时闭包，所以当前包作为工具被其他包
+`InstallBuild` 时，其运行所需的库也会一起进入 `/`。
+
 ## BuildContext
 
 ```go

@@ -32,6 +32,17 @@ type ToolchainBundle interface {
 // so the toolchain's required targeting flags come first and the recipe's
 // flags can refine them. The Toolchain holds no behavior: it never touches a
 // [BuildContext].
+//
+// RuntimeDeps are the packages software compiled by this toolchain needs at
+// runtime on top of the compiler itself, such as the target C library and the
+// shared GCC runtime (libgcc_s.so). A recipe declares them as its own runtime
+// dependencies:
+//
+//	for _, dep := range tc.RuntimeDeps {
+//		ctx.InstallSysroot(dep)
+//	}
+//
+// A freestanding or statically linked toolchain leaves RuntimeDeps empty.
 type Toolchain struct {
 	ToolchainBundle
 
@@ -46,6 +57,8 @@ type Toolchain struct {
 	CFLAGS   []string
 	CXXFLAGS []string
 	LDFLAGS  []string
+
+	RuntimeDeps []Pkg
 }
 
 // SelectToolchain picks the first bundle in provider that can compile for

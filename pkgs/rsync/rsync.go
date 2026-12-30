@@ -27,12 +27,10 @@ type RsyncPkg struct {
 	CC   build.Toolchain
 	Make build.Pkg
 
-	LibC build.Pkg
-
 	PlatformTriplets gnu.PlatformTriplets
 }
 
-func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*RsyncPkg, error) {
+func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*RsyncPkg, error) {
 	source, err := sourceManager.Fetch("rsync")
 	if err != nil {
 		return nil, fmt.Errorf("rsync source not found: %w", err)
@@ -59,7 +57,6 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.Grep, hostPkgs, "grep"),
 		build.Assign(&pkg.Sed, hostPkgs, "sed"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
-		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill depends for rsync: %w", err)
 	}
@@ -88,7 +85,9 @@ func (r *RsyncPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(r.Sed)
 	ctx.InstallBuild(r.CC)
 	ctx.InstallBuild(r.Make)
-	ctx.InstallSysroot(r.LibC)
+	for _, dep := range r.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 
 	src, err := ctx.InputPkg(r.Source, "source")
 	if err != nil {
