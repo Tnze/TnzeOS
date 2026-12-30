@@ -15,7 +15,6 @@ import (
 	"github.com/Tnze/TnzeOS/build/source"
 	"github.com/Tnze/TnzeOS/pkgs/bzip2"
 	"github.com/Tnze/TnzeOS/pkgs/clzip"
-	"github.com/Tnze/TnzeOS/pkgs/cmake"
 	"github.com/Tnze/TnzeOS/pkgs/gnu"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/bash"
 	"github.com/Tnze/TnzeOS/pkgs/gnu/binutils"
@@ -40,15 +39,12 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/gnu/tar"
 	"github.com/Tnze/TnzeOS/pkgs/linux"
 	utillinux "github.com/Tnze/TnzeOS/pkgs/linux/util-linux"
-	"github.com/Tnze/TnzeOS/pkgs/llvm"
-	"github.com/Tnze/TnzeOS/pkgs/ninja"
 	"github.com/Tnze/TnzeOS/pkgs/openssl"
 	"github.com/Tnze/TnzeOS/pkgs/perl"
 	"github.com/Tnze/TnzeOS/pkgs/prebuilt"
 	"github.com/Tnze/TnzeOS/pkgs/python"
 	"github.com/Tnze/TnzeOS/pkgs/readline"
 	"github.com/Tnze/TnzeOS/pkgs/rsync"
-	"github.com/Tnze/TnzeOS/pkgs/rust"
 	"github.com/Tnze/TnzeOS/pkgs/sqlite"
 	"github.com/Tnze/TnzeOS/pkgs/xz"
 	"github.com/Tnze/TnzeOS/pkgs/zlib"
@@ -87,13 +83,6 @@ type Bundle struct {
 	M4   build.Pkg
 	// Perl   build.Pkg // Perl could not be cross compiled
 	Python build.Pkg
-
-	// Rust components are split like rustup: the host rustc package carries
-	// the compiler and host std, cargo is separate, and cross targets get a
-	// rust-std-<target> package.
-	Rustc   build.Pkg
-	Cargo   build.Pkg
-	RustStd build.Pkg
 
 	// Libraries used by Python's optional extension modules.
 	ZLib     build.Pkg
@@ -435,63 +424,6 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	}
 	bundle.CLZip = clzipPkg
 
-	// Rust toolchain. The host compiler/cargo run on the build machine; the
-	// target std package is built for target (which may differ from host).
-	// LLVM must include the target backend, which comes from llvmTriplets.
-	llvmTriplets := gnu.PlatformTriplets{
-		Build:  hostTriplet,
-		Host:   hostTriplet,
-		Target: target,
-	}
-	llvmCMake, err := cmake.FromSource(prebuilts, prebuilts, sourceManager, llvmTriplets)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create Rust LLVM cmake pkg: %w", err)
-	}
-	llvmNinja, err := ninja.FromSource(
-		build.MultiProvider{build.SimpleProvider{llvmCMake}, prebuilts},
-		prebuilts, sourceManager, llvmTriplets,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create Rust LLVM ninja pkg: %w", err)
-	}
-	llvmToolchain, err := llvm.FromSource(
-		build.MultiProvider{build.SimpleProvider{llvmCMake, llvmNinja}, prebuilts},
-		prebuilts, sourceManager, llvmTriplets,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create Rust LLVM pkg: %w", err)
-	}
-
-	// Prefer prebuilt host tools and the prebuilt native C toolchain when
-	// filling Rust's host build/runtime dependencies; hostPkgs still supplies
-	// the cross toolchain for StdPkg's target selection.
-	rustHostPkgs := build.MultiProvider{
-		prebuilts,
-		build.SimpleProvider{hostPerlPkg},
-		hostPkgs,
-	}
-	rustHostTriplets := gnu.PlatformTriplets{Build: hostTriplet, Host: hostTriplet, Target: hostTriplet}
-	stage0 := rust.Stage0{Rustc: prebuilts.Rustc, Cargo: prebuilts.Cargo}
-	rustcPkg, err := rust.RustcFromSource(rustHostPkgs, sourceManager, rustHostTriplets, stage0, llvmToolchain)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create rustc pkg: %w", err)
-	}
-	bundle.Rustc = rustcPkg
-	cargoPkg, err := rust.CargoFromSource(rustHostPkgs, sourceManager, rustHostTriplets, stage0)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create cargo pkg: %w", err)
-	}
-	bundle.Cargo = cargoPkg
-
-	if target != hostTriplet {
-		rustStdTriplets := gnu.PlatformTriplets{Build: hostTriplet, Host: hostTriplet, Target: target}
-		stdPkg, err := rust.StdFromSource(rustHostPkgs, &bundle, sourceManager, rustStdTriplets, rustcPkg, cargoPkg)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create rust-std pkg: %w", err)
-		}
-		bundle.RustStd = stdPkg
-	}
-
 	return &bundle, nil
 }
 
@@ -576,8 +508,6 @@ func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
 		assign(&bundle.Make, "make"),
 		assign(&bundle.M4, "m4"),
 		assign(&bundle.Python, "python"),
-		assign(&bundle.Rustc, "rustc|rust"),
-		assign(&bundle.Cargo, "cargo|rust"),
 		assign(&bundle.ZLib, "zlib"),
 		assign(&bundle.LibFFI, "libffi"),
 		assign(&bundle.NCurses, "ncurses"),
@@ -638,14 +568,6 @@ func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
 		bundle.LibC, bundle.ZLib, bundle.XZ,
 		bundle.LibFFI, bundle.NCurses, bundle.Readline, bundle.SQLite,
 		bundle.BZip2, bundle.Zstd, bundle.GDBM, bundle.UtilLinux, bundle.OpenSSL,
-	}
-
-	for _, pkg := range []build.Pkg{bundle.Rustc, bundle.Cargo} {
-		if p, ok := pkg.(*prebuilt.PrebuiltPkg); ok {
-			p.RuntimeDeps = []build.Pkg{
-				bundle.LibC, bundle.GCC, bundle.ZLib, bundle.Zstd,
-			}
-		}
 	}
 
 	return &bundle, nil
