@@ -311,4 +311,5 @@ root 合并、sysroot 合并、JobServer、日志与 bwrap 参数拼装等实现
   `WritableInput*` 版本。
 - 固定 `JobServer()` 容器路径为 `/tmp/jobserver`。
 - 同一 `Evaluate` 中不得将同一个包同时用于 `InstallBuild` 和 `InstallSysroot`；
-  该规则由 `./vet` 中的 `installroles` Analyzer 自动检查（`just vet`）。
+  配方中也不得设置 `LD_LIBRARY_PATH` 来绕过构建依赖声明。
+  这些规则由 `./vet` 中的 `installroles`、`nolibpath` Analyzer 自动检查（`just vet`）。

@@ -58,6 +58,20 @@ type PythonPkg struct {
 	// Only required when cross build
 	HostPython build.Pkg
 
+	// Build-time host libraries used to build and run the extension modules
+	// during the build. The runtime counterparts are the target packages
+	// below, mounted in /sysroot.
+	HostZLib     build.Pkg
+	HostXZ       build.Pkg
+	HostLibFFI   build.Pkg
+	HostNCurses  build.Pkg
+	HostReadline build.Pkg
+	HostSQLite   build.Pkg
+	HostBZip2    build.Pkg
+	HostZstd     build.Pkg
+	HostGDBM     build.Pkg
+	HostOpenSSL  build.Pkg
+
 	PlatformTriplets   gnu.PlatformTriplets
 	ExtraConfigureArgs []string
 }
@@ -103,6 +117,16 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.AssignOptional(&pkg.OpenSSL, targetPkgs, "openssl"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
 		build.AssignOptional(&pkg.HostPython, hostPkgs, "python"),
+		build.AssignOptional(&pkg.HostZLib, hostPkgs, "zlib"),
+		build.AssignOptional(&pkg.HostXZ, hostPkgs, "xz"),
+		build.AssignOptional(&pkg.HostLibFFI, hostPkgs, "libffi"),
+		build.AssignOptional(&pkg.HostNCurses, hostPkgs, "ncurses"),
+		build.AssignOptional(&pkg.HostReadline, hostPkgs, "readline"),
+		build.AssignOptional(&pkg.HostSQLite, hostPkgs, "sqlite"),
+		build.AssignOptional(&pkg.HostBZip2, hostPkgs, "bzip2"),
+		build.AssignOptional(&pkg.HostZstd, hostPkgs, "zstd"),
+		build.AssignOptional(&pkg.HostGDBM, hostPkgs, "gdbm"),
+		build.AssignOptional(&pkg.HostOpenSSL, hostPkgs, "openssl"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for python: %w", err)
 	}
@@ -141,6 +165,15 @@ func (p *PythonPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(p.Make)
 	if p.HostPython != nil {
 		ctx.InstallBuild(p.HostPython)
+	}
+	buildLibs := []build.Pkg{
+		p.HostZLib, p.HostXZ, p.HostLibFFI, p.HostNCurses, p.HostReadline,
+		p.HostSQLite, p.HostBZip2, p.HostZstd, p.HostGDBM, p.HostOpenSSL,
+	}
+	for _, pkg := range buildLibs {
+		if pkg != nil {
+			ctx.InstallBuild(pkg)
+		}
 	}
 	optional := []build.Pkg{
 		p.ZLib, p.XZ, p.LibFFI, p.NCurses, p.Readline,

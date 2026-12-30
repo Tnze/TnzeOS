@@ -11,12 +11,14 @@ import (
 	"golang.org/x/tools/go/analysis/multichecker"
 
 	"github.com/Tnze/TnzeOS/vet/installroles"
+	"github.com/Tnze/TnzeOS/vet/nolibpath"
 )
 
 // analyzers is the list of custom checks run by this tool. New rules are
 // added as their own package under vet/ and registered here.
 var analyzers = []*analysis.Analyzer{
 	installroles.Analyzer,
+	nolibpath.Analyzer,
 }
 
 func main() {
