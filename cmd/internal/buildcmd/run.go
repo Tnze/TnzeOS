@@ -33,13 +33,6 @@ type Command interface {
 	Resolve(env *Env) ([]build.Pkg, error)
 }
 
-// BeforeDownloader is an optional interface for commands that need to run a
-// step after Resolve and before Download (for example generating a source
-// bundle).
-type BeforeDownloader interface {
-	BeforeDownload(ctx context.Context, env *Env) error
-}
-
 // Main parses the command line and runs command, exiting on failure.
 func Main(name string, command Command) {
 	fs := flag.NewFlagSet(name, flag.ExitOnError)
@@ -92,9 +85,9 @@ func run(opts *Options, command Command) error {
 		return errors.New("no build targets")
 	}
 
-	if hook, ok := command.(BeforeDownloader); ok {
-		if err := hook.BeforeDownload(ctx, env); err != nil {
-			return err
+	if opts.GenBundle != "" {
+		if err := sourceManager.GenerateBundle(ctx, opts.GenBundle); err != nil {
+			return fmt.Errorf("generate sources bundle: %w", err)
 		}
 	}
 

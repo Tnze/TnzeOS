@@ -18,6 +18,7 @@ type Options struct {
 	Jobs      uint
 	IndexFile string
 	BundleDir string
+	GenBundle string
 	Debug     bool
 }
 
@@ -28,6 +29,7 @@ func BindFlags(fs *flag.FlagSet) *Options {
 	fs.UintVar(&opts.Jobs, "j", uint(runtime.NumCPU()), "The concurrent jobs number")
 	fs.StringVar(&opts.IndexFile, "index", "", "Path of the index.json describing upstream packages (default <target>/index.json)")
 	fs.StringVar(&opts.BundleDir, "bundle", "", "Use a sources bundle directory instead of the index")
+	fs.StringVar(&opts.GenBundle, "gen-bundle", "", "Generate a sources bundle into this directory (empty to skip)")
 	fs.BoolVar(&opts.Debug, "debug", false, "Enable verbose log")
 	return opts
 }

@@ -516,6 +516,9 @@ if err := sm.Download(ctx); err != nil { ... }       // 落实所有 tarball 到
 - 公共逻辑（版本解析、下载、写 metadata）提取为共享包，入口只负责
   编排；`cmd/sources-bundle` 之类的独立工具不再需要（或仅作为薄
   包装）。
+- `-gen-bundle`、`-bundle`、`-index` 等源码管理 flag 由
+  `cmd/internal/buildcmd` 统一提供，所有 bundle 命令（bootstrap、rpi、
+  clang、linuxkernel 等）自动具备生成与消费 source bundle 的能力。
 
 ### 离线模式
 

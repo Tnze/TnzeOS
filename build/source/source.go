@@ -287,12 +287,8 @@ func (s *SourceManager) downloadOne(ctx context.Context, pkg *source.SourcePkg) 
 		if err := s.ensureDownloaded(ctx, pkg, u, dest); err != nil {
 			return err
 		}
-		if upstreamHash != "" {
-			if _, ok, err := verifyHash(dest, upstreamHash); err != nil {
-				return fmt.Errorf("%s: %w", pkg.Name(), err)
-			} else if !ok {
-				slog.Warn("Upstream hash not verifiable", "package", pkg.Name(), "version", pkg.Version())
-			}
+		if err := verifyUpstreamHash(pkg.Name(), dest, upstreamHash); err != nil {
+			return err
 		}
 	}
 
@@ -551,17 +547,23 @@ func (s *SourceManager) stageTarball(ctx context.Context, pkg *source.SourcePkg,
 	}
 
 	dlPath := filepath.Join(s.dl, filepath.Base(pkg.Path))
+	u, upstreamHash, err := s.lookup(pkg.Name(), pkg.Version())
+	if err != nil {
+		return err
+	}
 	if _, err := os.Stat(dlPath); err == nil {
+		if err := verifyUpstreamHash(pkg.Name(), dlPath, upstreamHash); err != nil {
+			return err
+		}
 		return s.copyFile(dlPath, dest)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("%s: stat %s: %w", pkg.Name(), dlPath, err)
 	}
 
-	u, _, err := s.lookup(pkg.Name(), pkg.Version())
-	if err != nil {
+	if err := s.ensureDownloaded(ctx, pkg, u, dlPath); err != nil {
 		return err
 	}
-	if err := s.ensureDownloaded(ctx, pkg, u, dlPath); err != nil {
+	if err := verifyUpstreamHash(pkg.Name(), dlPath, upstreamHash); err != nil {
 		return err
 	}
 
@@ -571,6 +573,18 @@ func (s *SourceManager) stageTarball(ctx context.Context, pkg *source.SourcePkg,
 	}
 	pkg.Hash = hash
 	return s.copyFile(dlPath, dest)
+}
+
+func verifyUpstreamHash(pkgName, path, upstreamHash string) error {
+	if upstreamHash == "" {
+		return nil
+	}
+	if _, ok, err := verifyHash(path, upstreamHash); err != nil {
+		return fmt.Errorf("%s: %w", pkgName, err)
+	} else if !ok {
+		slog.Warn("Upstream hash not verifiable", "package", pkgName)
+	}
+	return nil
 }
 
 func (s *SourceManager) copyFile(src, dest string) error {

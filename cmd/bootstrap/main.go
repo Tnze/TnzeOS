@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,13 +12,11 @@ import (
 )
 
 type command struct {
-	arch      string
-	genBundle string
+	arch string
 }
 
 func (c *command) Flags(fs *flag.FlagSet) {
 	fs.StringVar(&c.arch, "arch", runtime.GOARCH, "The target arch")
-	fs.StringVar(&c.genBundle, "gen-bundle", "", "Generate a sources bundle into this directory (empty to skip)")
 }
 
 func (c *command) Resolve(env *buildcmd.Env) ([]build.Pkg, error) {
@@ -42,16 +39,6 @@ func (c *command) Resolve(env *buildcmd.Env) ([]build.Pkg, error) {
 		return nil, fmt.Errorf("fill dependencies for tarball pkg: %w", err)
 	}
 	return []build.Pkg{tarball}, nil
-}
-
-func (c *command) BeforeDownload(ctx context.Context, env *buildcmd.Env) error {
-	if c.genBundle == "" {
-		return nil
-	}
-	if err := env.Sources.GenerateBundle(ctx, c.genBundle); err != nil {
-		return fmt.Errorf("generate sources bundle: %w", err)
-	}
-	return nil
 }
 
 func main() {
