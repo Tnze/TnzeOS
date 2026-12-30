@@ -92,10 +92,11 @@ func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager
 
 	autotoolsPkgs := build.MultiProvider{
 		prebuilts,
-		build.SimpleProvider{p.Autoconf, p.Automake, p.Libtool, p.Pkgconf, hostZlib, hostZstd},
+		build.SimpleProvider{p.Perl, p.Autoconf, p.Automake, p.Libtool, p.Pkgconf, hostZlib, hostZstd},
 	}
 
-	if p.ErofsUtils, err = erofsutils.FromSource(autotoolsPkgs, prebuilts, sourceManager, triplets); err != nil {
+	runtimePkgs := build.MultiProvider{prebuilts, build.SimpleProvider{hostZstd}}
+	if p.ErofsUtils, err = erofsutils.FromSource(autotoolsPkgs, runtimePkgs, sourceManager, triplets); err != nil {
 		return nil, fmt.Errorf("failed to resolve erofs-utils: %w", err)
 	}
 	if p.UtilLinux, err = utillinux.FromSource(autotoolsPkgs, prebuilts, sourceManager, triplets); err != nil {

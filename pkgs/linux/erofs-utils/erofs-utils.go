@@ -3,6 +3,8 @@ package erofsutils
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
@@ -19,7 +21,13 @@ type EroFSUtilsPkg struct {
 	CoreUtils build.Pkg
 	DiffUtils build.Pkg
 	FindUtils build.Pkg
-	UtilLinux build.Pkg
+
+	GAwk build.Pkg
+	Grep build.Pkg
+	Sed  build.Pkg
+
+	M4   build.Pkg
+	Perl build.Pkg
 
 	CC       build.Toolchain
 	Make     build.Pkg
@@ -28,9 +36,12 @@ type EroFSUtilsPkg struct {
 	Libtool  build.Pkg
 	Pkgconf  build.Pkg
 
-	XZ   build.Pkg
-	Zstd build.Pkg
-	LibC build.Pkg
+	// Runtime dependencies (targetPkgs): mkfs.erofs links libuuid, liblzma
+	// and libzstd.
+	UtilLinux build.Pkg
+	XZ        build.Pkg
+	Zstd      build.Pkg
+	LibC      build.Pkg
 
 	PlatformTriplets gnu.PlatformTriplets
 }
@@ -46,7 +57,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	pkg.PlatformTriplets = triplets
 
 	if err := build.SelectToolchain(&pkg.CC, hostPkgs, triplets.Host); err != nil {
-		return nil, fmt.Errorf("failed to select C toolchain for util-linux: %w", err)
+		return nil, fmt.Errorf("failed to select C toolchain for erofs-utils: %w", err)
 	}
 	if err := errors.Join(
 		build.Assign(&pkg.Bash, hostPkgs, "bash"),
@@ -54,17 +65,22 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.CoreUtils, hostPkgs, "coreutils"),
 		build.Assign(&pkg.DiffUtils, hostPkgs, "diffutils"),
 		build.Assign(&pkg.FindUtils, hostPkgs, "findutils"),
-		build.Assign(&pkg.UtilLinux, hostPkgs, "util-linux"),
+		build.Assign(&pkg.GAwk, hostPkgs, "gawk"),
+		build.Assign(&pkg.Grep, hostPkgs, "grep"),
+		build.Assign(&pkg.Sed, hostPkgs, "sed"),
+		build.Assign(&pkg.M4, hostPkgs, "m4"),
+		build.Assign(&pkg.Perl, hostPkgs, "perl"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
 		build.Assign(&pkg.Autoconf, hostPkgs, "autoconf"),
 		build.Assign(&pkg.Automake, hostPkgs, "automake"),
 		build.Assign(&pkg.Libtool, hostPkgs, "libtool"),
 		build.Assign(&pkg.Pkgconf, hostPkgs, "pkgconf"),
-		build.Assign(&pkg.XZ, hostPkgs, "xz"),
-		build.Assign(&pkg.Zstd, hostPkgs, "zstd"),
+		build.Assign(&pkg.UtilLinux, targetPkgs, "util-linux"),
+		build.Assign(&pkg.XZ, targetPkgs, "xz"),
+		build.Assign(&pkg.Zstd, targetPkgs, "zstd"),
 		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
 	); err != nil {
-		return nil, fmt.Errorf("failed to fill dependencies for util-linux: %w", err)
+		return nil, fmt.Errorf("failed to fill dependencies for erofs-utils: %w", err)
 	}
 
 	return &pkg, nil
@@ -86,15 +102,20 @@ func (e *EroFSUtilsPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(e.CoreUtils)
 	ctx.InstallBuild(e.DiffUtils)
 	ctx.InstallBuild(e.FindUtils)
-	ctx.InstallBuild(e.UtilLinux)
+	ctx.InstallBuild(e.GAwk)
+	ctx.InstallBuild(e.Grep)
+	ctx.InstallBuild(e.Sed)
+	ctx.InstallBuild(e.M4)
+	ctx.InstallBuild(e.Perl)
 	ctx.InstallBuild(e.CC)
 	ctx.InstallBuild(e.Make)
 	ctx.InstallBuild(e.Autoconf)
 	ctx.InstallBuild(e.Automake)
 	ctx.InstallBuild(e.Libtool)
 	ctx.InstallBuild(e.Pkgconf)
-	ctx.InstallBuild(e.XZ)
-	ctx.InstallBuild(e.Zstd)
+	ctx.InstallSysroot(e.UtilLinux)
+	ctx.InstallSysroot(e.XZ)
+	ctx.InstallSysroot(e.Zstd)
 	ctx.InstallSysroot(e.LibC)
 
 	src, err := ctx.WritableInputPkg(e.Source, "source")
@@ -104,6 +125,11 @@ func (e *EroFSUtilsPkg) Evaluate(ctx build.BuildContext) error {
 
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+	ctx.SetEnv("CFLAGS", strings.Join(slices.Concat(e.CC.CFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("CXXFLAGS", strings.Join(slices.Concat(e.CC.CXXFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("LDFLAGS", strings.Join(slices.Concat(e.CC.LDFLAGS, []string{"--sysroot=/sysroot"}), " "))
+	ctx.SetEnv("PKG_CONFIG_SYSROOT_DIR", "/sysroot")
+	ctx.SetEnv("PKG_CONFIG_LIBDIR", "/sysroot/usr/lib/pkgconfig:/sysroot/usr/share/pkgconfig")
 
 	if err := ctx.RunAt("autogen", src, "./autogen.sh"); err != nil {
 		return err
@@ -115,10 +141,12 @@ func (e *EroFSUtilsPkg) Evaluate(ctx build.BuildContext) error {
 		"configure",
 		src,
 		"./configure",
+		"--prefix=/usr",
 		"--disable-lz4",
 		"--enable-lzma",
 		"--disable-fuse",
 		"--with-libzstd",
+		"CC="+e.CC.CC,
 	); err != nil {
 		return err
 	}

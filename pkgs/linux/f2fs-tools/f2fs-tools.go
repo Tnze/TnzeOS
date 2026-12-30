@@ -29,6 +29,9 @@ type F2FSToolsPkg struct {
 	Grep build.Pkg
 	Sed  build.Pkg
 
+	M4   build.Pkg
+	Perl build.Pkg
+
 	CC       build.Toolchain
 	Make     build.Pkg
 	Autoconf build.Pkg
@@ -64,6 +67,8 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.GAwk, hostPkgs, "gawk"),
 		build.Assign(&pkg.Grep, hostPkgs, "grep"),
 		build.Assign(&pkg.Sed, hostPkgs, "sed"),
+		build.Assign(&pkg.M4, hostPkgs, "m4"),
+		build.Assign(&pkg.Perl, hostPkgs, "perl"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
 		build.Assign(&pkg.Autoconf, hostPkgs, "autoconf"),
 		build.Assign(&pkg.Automake, hostPkgs, "automake"),
@@ -97,6 +102,8 @@ func (f *F2FSToolsPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(f.GAwk)
 	ctx.InstallBuild(f.Grep)
 	ctx.InstallBuild(f.Sed)
+	ctx.InstallBuild(f.M4)
+	ctx.InstallBuild(f.Perl)
 	ctx.InstallBuild(f.CC)
 	ctx.InstallBuild(f.Make)
 	ctx.InstallBuild(f.Autoconf)

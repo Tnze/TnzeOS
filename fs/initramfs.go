@@ -52,6 +52,8 @@ func initramfsCompressorFor(compression string) (initramfsCompressor, error) {
 // initramfs. Compression selects the compressor applied to the cpio stream;
 // the default is gzip.
 type InitramfsPkg struct {
+	Bash       build.Pkg
+	FindUtils  build.Pkg
 	Cpio       build.Pkg
 	Compressor build.Pkg
 
@@ -63,6 +65,14 @@ type InitramfsPkg struct {
 }
 
 func NewInitramfs(hostPkgs build.PkgProvider, compression string, pkgs ...build.Pkg) (*InitramfsPkg, error) {
+	bashPkg, err := build.Require[build.Pkg](hostPkgs, "bash")
+	if err != nil {
+		return nil, err
+	}
+	findPkg, err := build.Require[build.Pkg](hostPkgs, "findutils")
+	if err != nil {
+		return nil, err
+	}
 	cpioPkg, err := build.Require[build.Pkg](hostPkgs, "cpio")
 	if err != nil {
 		return nil, err
@@ -82,6 +92,8 @@ func NewInitramfs(hostPkgs build.PkgProvider, compression string, pkgs ...build.
 		compression = InitramfsGzip
 	}
 	return &InitramfsPkg{
+		Bash:        bashPkg,
+		FindUtils:   findPkg,
 		Cpio:        cpioPkg,
 		Compressor:  compressorPkg,
 		Compression: compression,
@@ -101,6 +113,8 @@ func (i *InitramfsPkg) Evaluate(ctx build.BuildContext) error {
 		return err
 	}
 
+	ctx.InstallBuild(i.Bash)
+	ctx.InstallBuild(i.FindUtils)
 	ctx.InstallBuild(i.Cpio)
 	if comp.pkg != "" {
 		if i.Compressor == nil {

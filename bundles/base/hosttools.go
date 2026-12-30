@@ -165,11 +165,7 @@ func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager
 	b.MTools = &mtools.MToolsPkg{Source: mtoolsSrc, Base: b.Base}
 
 	if b.ErofsUtils, err = erofsutils.FromSource(
-		build.MultiProvider{
-			build.SimpleProvider{b.Autoconf, b.Automake, b.Libtool, b.Pkgconf, b.Zstd},
-			prebuilts,
-		},
-		prebuilts, sourceManager, triplets,
+		b.HostPkgs(), b.HostPkgs(), sourceManager, triplets,
 	); err != nil {
 		return nil, fmt.Errorf("base: resolve erofs-utils: %w", err)
 	}

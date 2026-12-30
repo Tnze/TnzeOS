@@ -16,6 +16,8 @@ const (
 // boot partition can be assembled from ordinary packages and a boot-files
 // package.
 type FATImagePkg struct {
+	Bash       build.Pkg
+	CoreUtils  build.Pkg
 	DosFSTools build.Pkg
 	MTools     build.Pkg
 
@@ -28,6 +30,14 @@ type FATImagePkg struct {
 }
 
 func NewFATImage(hostPkgs build.PkgProvider, pkgs ...build.Pkg) (*FATImagePkg, error) {
+	bashPkg, err := build.Require[build.Pkg](hostPkgs, "bash")
+	if err != nil {
+		return nil, err
+	}
+	coreutilsPkg, err := build.Require[build.Pkg](hostPkgs, "coreutils")
+	if err != nil {
+		return nil, err
+	}
 	dosfstoolsPkg, err := build.Require[build.Pkg](hostPkgs, "dosfstools")
 	if err != nil {
 		return nil, err
@@ -37,6 +47,8 @@ func NewFATImage(hostPkgs build.PkgProvider, pkgs ...build.Pkg) (*FATImagePkg, e
 		return nil, err
 	}
 	return &FATImagePkg{
+		Bash:       bashPkg,
+		CoreUtils:  coreutilsPkg,
 		DosFSTools: dosfstoolsPkg,
 		MTools:     mtoolsPkg,
 		Size:       defaultFATImageSize,
@@ -52,6 +64,8 @@ func (f *FATImagePkg) Category() build.PkgCategory { return build.CategoryDefaul
 
 // Evaluate implements [build.Pkg].
 func (f *FATImagePkg) Evaluate(ctx build.BuildContext) error {
+	ctx.InstallBuild(f.Bash)
+	ctx.InstallBuild(f.CoreUtils)
 	ctx.InstallBuild(f.DosFSTools)
 	ctx.InstallBuild(f.MTools)
 	for _, pkg := range f.Pkgs {

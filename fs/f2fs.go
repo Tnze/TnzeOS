@@ -9,6 +9,7 @@ import (
 const f2fsImageSize = "1G"
 
 type F2FSImagePkg struct {
+	CoreUtils build.Pkg
 	F2FSUtils build.Pkg
 
 	PkgName    string
@@ -17,11 +18,16 @@ type F2FSImagePkg struct {
 }
 
 func NewF2FSImage(hostPkgs build.PkgProvider, pkgs ...build.Pkg) (*F2FSImagePkg, error) {
+	coreutilsPkg, err := build.Require[build.Pkg](hostPkgs, "coreutils")
+	if err != nil {
+		return nil, err
+	}
 	f2fsToolsPkg, err := build.Require[build.Pkg](hostPkgs, "f2fs-tools")
 	if err != nil {
 		return nil, err
 	}
 	return &F2FSImagePkg{
+		CoreUtils:  coreutilsPkg,
 		F2FSUtils:  f2fsToolsPkg,
 		PkgName:    "f2fs-image",
 		PkgVersion: "1",
@@ -34,6 +40,7 @@ func (f *F2FSImagePkg) Category() build.PkgCategory { return build.CategoryDefau
 
 // Evaluate implements [build.Pkg].
 func (f *F2FSImagePkg) Evaluate(ctx build.BuildContext) error {
+	ctx.InstallBuild(f.CoreUtils)
 	ctx.InstallBuild(f.F2FSUtils)
 	for _, pkg := range f.Pkgs {
 		ctx.InstallSysroot(pkg)

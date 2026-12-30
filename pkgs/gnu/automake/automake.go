@@ -29,6 +29,7 @@ type AutomakePkg struct {
 
 	// Perl runs the automake and aclocal scripts.
 	Perl build.Pkg
+	M4   build.Pkg
 
 	CC       build.Toolchain
 	Make     build.Pkg
@@ -63,6 +64,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 		build.Assign(&pkg.Grep, hostPkgs, "grep"),
 		build.Assign(&pkg.Sed, hostPkgs, "sed"),
 		build.Assign(&pkg.Perl, hostPkgs, "perl"),
+		build.Assign(&pkg.M4, hostPkgs, "m4"),
 		build.Assign(&pkg.Make, hostPkgs, "make"),
 		build.Assign(&pkg.Autoconf, hostPkgs, "autoconf"),
 		build.Assign(&pkg.LibC, targetPkgs, "glibc|musl"),
@@ -93,16 +95,13 @@ func (p *AutomakePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(p.Grep)
 	ctx.InstallBuild(p.Sed)
 	ctx.InstallBuild(p.Perl)
+	ctx.InstallBuild(p.M4)
 	if p.CC.ToolchainBundle != nil {
 		ctx.InstallBuild(p.CC)
 	}
 	ctx.InstallBuild(p.Make)
 	ctx.InstallBuild(p.Autoconf)
 	ctx.InstallSysroot(p.LibC)
-	// Perl and Autoconf are invoked by the installed automake scripts at
-	// runtime, so consumers installing automake as a build tool need them too.
-	ctx.InstallSysroot(p.Perl)
-	ctx.InstallSysroot(p.Autoconf)
 
 	src, err := ctx.InputPkg(p.Source, "source")
 	if err != nil {
