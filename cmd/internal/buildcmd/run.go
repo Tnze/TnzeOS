@@ -14,6 +14,8 @@ import (
 	"github.com/Tnze/TnzeOS/build/exec"
 	"github.com/Tnze/TnzeOS/build/source"
 	"github.com/Tnze/TnzeOS/bundles/bootstrap"
+	"github.com/Tnze/TnzeOS/compliance"
+	"github.com/Tnze/TnzeOS/license"
 )
 
 // Env is the build environment passed to a command after common setup.
@@ -86,13 +88,31 @@ func run(opts *Options, command Command) error {
 	}
 
 	if opts.GenBundle != "" {
+		hints, err := compliance.CollectHints(targets...)
+		if err != nil {
+			return fmt.Errorf("collect license hints: %w", err)
+		}
 		if err := sourceManager.GenerateBundle(ctx, opts.GenBundle); err != nil {
 			return fmt.Errorf("generate sources bundle: %w", err)
+		}
+		if err := compliance.EnrichBundle(opts.GenBundle, license.NewCache(opts.Target), hints); err != nil {
+			return fmt.Errorf("generate sources bundle license info: %w", err)
 		}
 	}
 
 	if err := sourceManager.Download(ctx); err != nil {
 		return fmt.Errorf("failed to download source packages: %w", err)
+	}
+
+	analyzer, err := compliance.NewAnalyzer(compliance.Options{
+		TargetDir: opts.Target,
+		BundleDir: opts.BundleDir,
+	})
+	if err != nil {
+		return fmt.Errorf("create compliance analyzer: %w", err)
+	}
+	if err := analyzer.Validate(targets...); err != nil {
+		return fmt.Errorf("license validation failed: %w", err)
 	}
 
 	return buildTargets(ctx, env, targets)

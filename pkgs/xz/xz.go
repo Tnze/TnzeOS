@@ -40,6 +40,7 @@ func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManag
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for xz: %w", err)
 	}
+	source.SetLicenseHint("0BSD AND GPL-2.0-or-later AND GPL-3.0-or-later AND LGPL-2.1-or-later", "xz ships files under several licenses described in COPYING and COPYING.*")
 
 	var pkg XZPkg
 	pkg.Source = source

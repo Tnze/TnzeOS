@@ -79,6 +79,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for python: %w", err)
 	}
+	source.SetLicenseHint("PSF-2.0", "LICENSE is the Python Software Foundation License v2; the embedded license history confuses generic text matching")
 
 	var pkg PythonPkg
 	pkg.Source = source

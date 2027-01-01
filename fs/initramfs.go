@@ -106,6 +106,9 @@ func NewInitramfs(hostPkgs build.PkgProvider, compression string, pkgs ...build.
 // Category implements [build.Pkg].
 func (i *InitramfsPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
+// Payloads implements [build.PayloadPkg].
+func (i *InitramfsPkg) Payloads() []build.Pkg { return i.Pkgs }
+
 // Evaluate implements [build.Pkg].
 func (i *InitramfsPkg) Evaluate(ctx build.BuildContext) error {
 	comp, err := initramfsCompressorFor(i.Compression)

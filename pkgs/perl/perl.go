@@ -38,6 +38,7 @@ func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManag
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for perl: %w", err)
 	}
+	source.SetLicenseHint("GPL-1.0-or-later OR Artistic-1.0-Perl", "Perl is dual licensed under GPLv1+ or the Artistic License; the root Copying only carries the GPLv1 text")
 
 	var pkg PerlPkg
 	pkg.Source = source

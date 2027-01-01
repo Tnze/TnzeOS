@@ -68,6 +68,7 @@ func FromSource(
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for gcc: %w", err)
 	}
+	source.SetLicenseHint("GPL-3.0-or-later WITH GCC-exception-3.1", "GCC is GPLv3+ with the GCC Runtime Library Exception; the root ships GPL/LGPL/runtime notices")
 
 	var pkg GCCPkg
 	pkg.PkgName = "gcc"
@@ -147,6 +148,7 @@ func FromSourceInitial(
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for gcc: %w", err)
 	}
+	source.SetLicenseHint("GPL-3.0-or-later WITH GCC-exception-3.1", "GCC is GPLv3+ with the GCC Runtime Library Exception; the root ships GPL/LGPL/runtime notices")
 
 	var pkg GCCPkg
 	pkg.PkgName = "gcc-initial"

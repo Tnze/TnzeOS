@@ -30,6 +30,9 @@ func NewEroFSImage(hostPkgs build.PkgProvider, pkgs ...build.Pkg) (*EroFSImagePk
 // Category implements [build.Pkg].
 func (e *EroFSImagePkg) Category() build.PkgCategory { return build.CategoryDefault }
 
+// Payloads implements [build.PayloadPkg].
+func (e *EroFSImagePkg) Payloads() []build.Pkg { return e.Pkgs }
+
 // Evaluate implements [build.Pkg].
 func (e *EroFSImagePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(e.EroFSUtils)

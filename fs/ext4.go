@@ -38,6 +38,9 @@ func NewExt4Image(hostPkgs build.PkgProvider, pkgs ...build.Pkg) (*Ext4ImagePkg,
 // Category implements [build.Pkg].
 func (e *Ext4ImagePkg) Category() build.PkgCategory { return build.CategoryDefault }
 
+// Payloads implements [build.PayloadPkg].
+func (e *Ext4ImagePkg) Payloads() []build.Pkg { return e.Pkgs }
+
 // Evaluate implements [build.Pkg].
 func (e *Ext4ImagePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(e.CoreUtils)

@@ -55,7 +55,7 @@
 2. **项目自有内容**：TnzeOS 配方中嵌入/生成的文件，例如
    `bundles/rpi/config.txt`、`cmdline.txt`、`bundles/fspack` 的测试文件、
    配方内的脚本与补丁。它们不是 `SourcePkg`，由对应包通过
-   `build.ComponentPkg` 显式声明为项目组件（组件名 `tnzeos`，Apache-2.0，
+   `compliance.ComponentPkg` 显式声明为项目组件（组件名 `tnzeos`，Apache-2.0，
    许可证文本取仓库根目录 `LICENSE`，嵌入工具内）。
 3. **源码包内的额外组件**：某些 tarball 内部内嵌第三方代码（vendored）。
    默认由源码包主组件覆盖；需要单独列出时由配方显式追加组件声明
@@ -92,8 +92,8 @@
 - `Download` 下载/校验 tarball 后执行（index 模式）；bundle v2 模式直接读取
   metadata 中已固化的结果并校验 `licenses/` 文件哈希；bundle v1 无许可证信息时
   回退到对 bundle 内 tarball 执行提取；
-- 结果必须在 executor 开始 `Evaluate`/解析构建图之前附着到
-  `*pkgs/source.SourcePkg` 上。
+- 结果由 build 之外的 `compliance` 分析层在 executor 执行构建前解析，并
+  附着到 `*pkgs/source.SourcePkg` 上；`./build` 目录不感知也不依赖 license。
 
 tarball 读取使用 Go 流式解压（gzip、bzip2 标准库；xz、zstd 通过依赖或
 必要的解压实现；格式范围与 `source.archiveExts` 保持一致），只读取候选文件，
@@ -121,8 +121,9 @@ tarball 读取使用 Go 流式解压（gzip、bzip2 标准库；xz、zstd 通过
 1. **存在许可证文件（`LICENSE*` / `COPYING*` / `LICENCE*` / `UNLICENSE*` /
    `LICENSES/*.txt`）时直接采用文件作为证据**：
    - `LICENSES/<id>.txt`：文件名得到 SPDX ID；
-   - 其他许可证文件：与内置的 SPDX License List 标准文本做规范化匹配（忽略
-     行尾、空白差异、版权年份/人名占位）；
+   - 其他许可证文件：与内置的许可证文本语料做规范化匹配（忽略行尾、空白差异、
+     版权年份/人名占位）；SPDX ID / exception 合法性由内嵌的 SPDX license-list-data
+     快照校验，文本匹配使用 licenseclassifier 的嵌入语料；
    - 自定义文本（不能匹配任何标准许可证）：生成
      `LicenseRef-<内容哈希前若干位>`，完整文本随许可证文件保留，SBOM 中通过
      `hasExtractedLicensingInfos` 输出全文；
@@ -254,46 +255,55 @@ ${TARGET}/
 `licenses/` 下的路径保持 tarball 内原始相对路径（清理后），同名包不同版本
 各自独立目录。
 
-### 4.3 生成流程（`GenerateBundle`）
+### 4.3 生成流程（`GenerateBundle` + `compliance.EnrichBundle`）
 
-对每个待打包源码包（并行度与现有下载并发一致）：
+`build/source` 的 `GenerateBundle` 保持原样，只产出基础 bundle 目录（
+metadata schema v1 + tarball）。`cmd/internal/buildcmd` 在其后调用 build 之外的
+`compliance` 层：
 
-1. 准备/校验 tarball（现有 `stageTarball` 流程）；
-2. 获取许可证解析结果：优先复用 `${TARGET}/meta/licenses/` 缓存，否则解析
-   tarball；应用包旁 hint（如有）；
-3. 未解析则失败并报告包名/版本、源码文件名、失败原因（缺失文件或歧义），
-   且不写入该 bundle（保持整体失败语义）；
-4. 将 evidence 中的许可证文件从 tarball 复制到
-   `<bundle>/licenses/<name>-<version>/<source-path>`，计算并校验哈希；
-5. 写入 package 记录的 `license` 字段；
-6. 全部完成后写 `metadata.json`（schema v2），并生成 bundle 根目录的
-   `sbom.spdx.json`（记录 source bundle 包含的源码组件）：
-   组件排序确定，不含时间戳。
+1. `compliance.CollectHints(targets...)` 通过图录制收集 `SourcePkg` 上的包旁
+   hint；
+2. `sourceManager.GenerateBundle(ctx, dir)` 生成基础 bundle；
+3. `compliance.EnrichBundle(dir, cache, hints)` 对每个待打包源码包：
+   - 校验 tarball 哈希；
+   - 优先复用 `${TARGET}/meta/licenses/` 缓存，否则解析 tarball；应用 hint；
+   - 未解析则失败并报告包名/版本、失败原因（缺失文件或歧义）；
+   - 将许可证文件复制到 `<bundle>/licenses/<name>-<version>/<source-path>`，
+     记录哈希与大小；
+   - 写入 metadata 的 `license` 字段，schema 升为 2；
+   - 生成 `<bundle>/sbom.spdx.json`（组件排序确定，不含时间戳）；
+   - 将解析结果写入 `${TARGET}/meta/licenses/` 缓存。
 
-`-gen-bundle` 之后如果继续正常构建，`Download` 应复用同一份解析结果。
+`-gen-bundle` 之后正常构建时，compliance 分析层直接复用同一份缓存/tarball
+解析结果。
 
-### 4.4 消费流程（`WithBundle` / `Download`）
+### 4.4 消费流程（`WithBundle` / `Download` + compliance 分析）
 
-- `WithBundle` 读取 v1/v2 metadata（v2 记录许可证字段）；`bundleDir` 下
-  `licenses/` 文件在 `Download` 时校验哈希；
-- bundle 模式 `Download`：
-  - 复制/校验 tarball 到 `dl/`（现有逻辑）；
-  - 按 metadata 的 `license.files[].hash` 校验 bundle 内许可证文件，并把文件
-    与 evidence 同步到 `${TARGET}/meta/licenses/<tarball-sha3>/`；
-  - 将组件信息附着到每个 `SourcePkg`（`Component` 字段），供 `Evaluate`
-    校验和后续 SBOM 使用；
-- v1 bundle 没有 `license` 字段时，回退到对 bundle 内 tarball 执行本地提取
-  （同 index 模式）；失败则组件未解析，按第 5 节规则在包 `Evaluate` 失败；
-- index 模式：`Download` 校验 tarball 后从缓存或 tarball 解析许可证，附着到
-  `SourcePkg`。
+`build/source` 的 `WithBundle` / `Download` 不做许可证相关处理：
+
+- metadata 中未知的 `license` 字段会被 Go JSON 解析忽略，schema v2 bundle
+  仍可直接传给 `WithBundle`；
+- `Download` 只负责把 bundle 内 tarball 复制/校验到 `dl/`（原逻辑）；
+
+许可证侧由 `compliance.Analyzer` 处理：
+
+- bundle 模式：读取 `bundleDir/metadata.json` 的 `license` 记录，按
+  `license.files[].hash` 校验 `licenses/` 文件，构造组件并附着到
+  `SourcePkg.Component`，同时写入 `${TARGET}/meta/licenses/` 缓存；
+- v1 bundle 没有 `license` 字段时，回退到对 `dl/` 中已由 Download 校验的
+  tarball 执行本地提取（同 index 模式）；
+- index 模式：从缓存或 `dl/` 中 tarball 解析许可证，附着到 `SourcePkg`；
+- 失败统一包装为 `evaluate <pkg>-<version>: ...` 并在调用 executor 前返回。
 
 ## 5. 构建图中的归属与校验
 
 ### 5.1 可选接口
 
-在 `build` 包增加可选接口，不修改现有 `Pkg` 接口：
+在 build 之外的 `compliance` 包定义可选接口，`./build` 目录不做任何改动：
 
 ```go
+package compliance
+
 // ComponentPkg 声明包自身携带的组件（项目自有内容、额外内嵌组件等）。
 type ComponentPkg interface {
     Components() []license.Component
@@ -301,7 +311,7 @@ type ComponentPkg interface {
 
 // PayloadPkg 声明包输出中合并/打包了哪些其他包的输出（用于聚合型包）。
 type PayloadPkg interface {
-    Payloads() []Pkg
+    Payloads() []build.Pkg
 }
 ```
 
@@ -357,38 +367,45 @@ artifactComponents(a) =
 
 ### 5.3 校验时机与错误
 
-校验在 executor 的**录制/解析阶段、任何构建命令执行之前**完成，错误归因到
-对应包的 `Evaluate`（构建计划失败）：
+`compliance.Analyzer` 在 build 之外用自己的录制 `build.BuildContext` 遍历
+包图（不进入 build/exec），在调用 `executor.Build` **之前**完成校验；错误归因
+到对应包的 `Evaluate`：
 
 1. **源码组件检查**：录制某个包的 `Evaluate` 时，一旦声明依赖了
    `CategorySourceCode` 的包（`InputPkg`、`WritableInputPkg`、`InstallSysroot`
-   任意方式），若其 `Component.Expression` 为空，则 `Evaluate` 立即失败；
-   `SourcePkg` 自身的 `Evaluate` 也检查自身组件；显式 `ComponentPkg` 返回的
-   组件同理。错误示例：
-   `evaluate bash-5.3: component bash-5.3 has unresolved license: no license file in bash-5.3.tar.gz and source scan found no SPDX-License-Identifier`
-2. **产物内容检查**：递归解析依赖后，计算根目标的 `artifactComponents`；
-   若其中任何组件未解析（包括无许可证 prebuilt 占位组件、未声明的衍生内容），
-   则解析阶段失败并归因到该产物包的 `Evaluate`。
+   任意方式），先解析其许可证组件；若 `Component.Expression` 为空则立即失败；
+   `SourcePkg` 自身及显式 `ComponentPkg` 返回的组件同理。错误示例：
+   `evaluate bash-5.3: component bash-5.3 has unresolved license: ...`
+2. **产物内容检查**：递归解析依赖后计算根目标的 `installedComponents`
+   （即 `artifactComponents`）；若其中任何组件未解析（包括无许可证 prebuilt
+   占位组件），`Analyzer.Validate` 失败，不进入 executor。
 3. **无组件声明的内容包**：`CategoryDefault` 包既没有自身/派生组件、也没有
-   `PayloadPkg` 声明（即无法证明输出来自任何已授权内容）时，要求实现
-   `ComponentPkg` 返回项目/额外组件，否则报错；纯聚合器可返回空 `Payloads()`。
+   `PayloadPkg` 声明时，要求实现 `ComponentPkg` 返回项目/额外组件，否则报错；
+   纯聚合器可返回空 `Payloads()`。
 4. **Prebuilt 豁免**：无许可证的 prebuilt 作为 `InstallBuild` 构建工具使用时
    不检查许可证；其 `PrebuiltPkg.Evaluate` 只声明运行时依赖，不触发失败。
-   当 prebuilt 出现在 `InputPkg` 派生输入或 `InstallSysroot` 产物内容闭包中时，
-   其未解析占位组件会使校验失败（符合"产物必须完全来自有授权组件"）。
-5. **Source bundle 生成**：`GenerateBundle` 阶段本身要求所有包已解析许可证，
-   否则拒绝生成（见 4.3）。
+   构建过程中从 prebuilt 输出派生的工具包（例如 prebuilt bootstrap 的
+   `libgcc`）同样允许作为构建环境使用；但 prebuilt 占位组件一旦出现在
+   `PayloadPkg` 的 `content` 闭包或根产物的 `installed` 闭包中，就会在
+   `Analyzer.resolve` 或 `Analyzer.Validate` 阶段失败（符合"产物必须完全来自
+   有授权组件"）。
+5. **根产物校验**：`Analyzer.Validate(roots...)` 严格校验根目标
+   `installedComponents` 闭包，所有进入最终产物的组件必须已解析；构建工具
+   和 prebuilt 派生工具不在此闭包中。
+6. **Source bundle 生成**：`compliance.EnrichBundle` 要求全部源码包许可证
+   已解析，否则拒绝生成（见 4.3）。
 
 ### 5.4 现有包需要实现的声明
 
 | 包/位置 | 改动 |
 |---|---|
-| `pkgs/source.SourcePkg` | 增加 `Component` 字段（Download/WithBundle 前填充），实现 `ComponentPkg` |
+| `pkgs/source.SourcePkg` | 增加 `Component` 字段与 hint API，实现 `compliance.ComponentPkg`；由 compliance 分析层在构建前填充组件 |
 | `cmd/bootstrap.TarballPkg` | 通过 `InputPkg` 遍历 bundle 成员已自动归属；如实现 `PayloadPkg` 显式返回 `AllPkgs()` 亦可，内容一致 |
 | `fs.EroFSImagePkg`、`fs.FATImagePkg`、ext4/f2fs/btrfs 镜像包、`fs.InitramfsPkg` | 实现 `PayloadPkg`，返回构造函数传入的 `Pkgs` |
 | `bundles/rpi.BootFilesPkg` | 实现 `ComponentPkg` 返回 `license.ProjectComponent()`（嵌入 `config.txt`/`cmdline.txt`）；其 firmware/kernel/dtbs/initramfs 已通过 `InputPkg` 自动归属 |
 | `bundles/rpi` 的 `TargetPkgs.Firmware`（直接使用 SourcePkg） | 源码组件自动归属 |
 | `bundles/fspack.TestRootfsPkg` | 实现 `ComponentPkg` 返回 `license.ProjectComponent()`（手写 rootfs 测试内容） |
+| `bundles/base.hostBasePkg` | 实现 `PayloadPkg` 返回空列表（元包本身无输出，成员通过 `InstallSysroot` 提供） |
 | `pkgs/linux` 的 kernel image/dtbs/modules | 源码组件自动归属（`InputPkg` SourcePkg / KernelPkg） |
 | `pkgs/gnu/gcc.LibGCCPkg` | 通过 `InputPkg(GCC)` 自动归属到 gcc 组件 |
 | prebuilt 包 | 不增加声明；作为构建工具允许无许可证 |
@@ -509,9 +526,9 @@ ${TARGET}/
 ### 7.2 生成流程
 
 1. `buildcmd` 调用 `executor.Build(ctx, targets...)` 成功；
-2. executor 暴露已解析图信息（例如 `ResolvedInfo(pkg)`：`FullDigest`、
-   `OutputPath`、`artifactComponents` 组件及许可证证据）；该接口复用内部
-   resolver，不重新执行 `Evaluate` 的执行副作用（`Evaluate` 为纯录制）；
+2. `compliance.Analyzer.PackageInfo(root)` 提供构建前已校验的组件闭包和许可证
+   证言；产物输出路径由现有 `executor.OutputPath(root)` 获取，不修改
+   build/exec；
 3. 对每个根目标：
    - 若为 source bundle（`-gen-bundle` 路径）已由 `GenerateBundle` 写入
      `sbom.spdx.json`；
@@ -534,21 +551,21 @@ ${TARGET}/
 
 | 模块 | 变更 |
 |---|---|
-| `license/`（新增） | `Component` / `SourceRef` / `File` 类型、SPDX 表达式校验、SPDX License List 静态数据（embed）、tarball 候选文件收集与解压读取、文本匹配/REUSE/源码扫描、`LicenseRef-*` 生成、证据缓存、`ProjectComponent()`、hint/override 合并 |
+| `license/`（新增） | `Component` / `SourceRef` / `File` 类型、SPDX 表达式校验、SPDX license/exception ID 静态数据（embed）与文本匹配语料、tarball 候选文件收集与解压读取、文本匹配/REUSE/源码扫描、`LicenseRef-*` 生成、证据缓存、`ProjectComponent()`、hint/override 合并 |
 | `sbom/`（新增） | `Manifest` 内部模型、组件闭包辅助、`Exporter` 接口、SPDX 2.3 JSON 导出器（后续 CycloneDX） |
-| `build/build.go` | 增加可选接口 `ComponentPkg`、`PayloadPkg`；现有 `Pkg` 不变 |
-| `pkgs/source/source.go` | `SourcePkg` 增加 `Component license.Component` 字段并实现 `ComponentPkg`；`Evaluate` 不再改变；不改构建步骤/哈希 |
-| `build/source/source.go` | metadata 升 `schema_version: 2`，增加 `license` 记录及文件结构；`GenerateBundle` 解析许可证、复制 `licenses/`、失败语义、生成 `sbom.spdx.json`；`Download`/`WithBundle` 校验、缓存并附着组件；v1 兼容回退；hint/override 处理 |
-| `build/exec/` | 录制 Context 在 `Evaluate` 校验源码/显式组件许可证；resolver 计算 `contentComponents`/`installedComponents` 闭包并在执行前校验根产物；暴露解析信息给 CLI；不向输出目录写任何合规文件，不改变 `FullDigest` 算法 |
+
 | `fs/*.go` | 镜像/initramfs 包实现 `PayloadPkg`（返回 `Pkgs`） |
 | `bundles/rpi/zero_w.go`、`bundles/fspack/testrootfs.go` | 实现 `ComponentPkg` 返回 `ProjectComponent()` |
 | `cmd/bootstrap/tarball.go` | 无需打包许可证/SBOM；导出阶段在 tarball 旁生成 SBOM/许可证旁侧文件 |
-| `cmd/internal/buildcmd/run.go` | 构建成功后生成 legal-info（`${TARGET}/legal/...`），打印路径；`-gen-bundle` 生成 source bundle 许可证/SBOM |
+| `compliance/`（新增） | 图录制/遍历、`ComponentPkg`/`PayloadPkg` 接口、组件闭包与校验、`SourcePkg` 许可证解析、source bundle metadata v2 读取与 `EnrichBundle`、`CollectHints`/`CollectSourcePackages`；不导入或修改 `build/exec` |
+| `cmd/internal/buildcmd/run.go` | 在 `GenerateBundle` 后调用 `EnrichBundle`；在 `Download` 后、执行构建前调用 `Analyzer.Validate`；后续 legal-info 导出也接线于此 |
 | `registries/`、`index/` | 无需改动；上游 registry 的 license 提示仅未来可选参考，不参与本流程 |
 | `docs/` | 新增本文；更新 `docs/registries.md` 中 SBOM/LICENSE 待定项 |
 
 不变量：
 
+- **`./build` 目录不做任何改动**：build、build/source、build/exec 均不导入
+  `license`/`sbom`/`compliance`，也不感知许可证逻辑；
 - `FullDigest` 不包含许可证/合规元数据；许可证解析和 legal-info 生成不会使
   已有 `out/` 缓存失效；
 - 包输出目录布局不变；现有构建挂载不变；
@@ -579,7 +596,7 @@ ${TARGET}/
 | 源码包被包使用但组件未解析 | 该包 `Evaluate` 失败（含包名、源码文件名、原因） |
 | prebuilt 无许可证且仅 `InstallBuild` | 允许（构建工具） |
 | prebuilt 出现在产物 payload/sysroot 内容闭包 | 校验失败（未授权内容不可进入产物） |
-| bundle v2 license 文件缺失或哈希不符 | `Download` 校验失败 |
+| bundle v2 license 文件缺失或哈希不符 | compliance 分析层校验失败（abort before build） |
 | bundle v1 无 license | 回退从 bundle 内 tarball 自动提取，仍无法解析则在 `Evaluate` 失败 |
 | SPDX 表达式非法 | 解析/生成阶段报错（不静默接受） |
 | 深层内嵌许可证未收集 | 默认有界范围；通过包旁额外组件或深度扫描补充；不静默扩大扫描 |
@@ -590,10 +607,10 @@ ${TARGET}/
 - `license` 单元测试：tar.gz/xz/bz2/zst 读取、路径清理、顶层/常见目录
   候选、REUSE `LICENSES/*.txt`、标准许可证文本匹配、自定义 LicenseRef、
   多文件歧义、源码扫描兜底、大小/数量上限、缓存键与 detector 版本；
-- bundle v2 往返：`GenerateBundle` 生成 metadata v2 + `licenses/` +
-  `sbom.spdx.json`；`WithBundle`/`Download` 校验；篡改许可证文件哈希失败；
-  v1 bundle 回退；无许可证 tarball 生成失败；
-- executor 校验：未解析源码组件导致包 `Evaluate` 失败；无许可证 prebuilt
+- bundle v2 往返：`compliance.EnrichBundle` 生成 metadata v2 + `licenses/` +
+  `sbom.spdx.json`；bundle v2 消费校验与篡改检测；v1 bundle 回退；无许可证
+  tarball 生成失败；
+- compliance 校验：未解析源码组件导致包 `Evaluate` 失败；无许可证 prebuilt
   作为 `InstallBuild` 成功、作为 payload/镜像内容失败；无组件声明的生成内容
   包失败；镜像/initramfs `PayloadPkg` 闭包包含运行时依赖；
 - SBOM 测试：内部模型确定性排序；SPDX 2.3 JSON golden 测试（无时间、
@@ -610,12 +627,13 @@ ${TARGET}/
 
 1. **阶段一：`license` + source bundle v2**
    - 实现许可证提取/判定、SPDX 数据、缓存；
-   - `build/source` metadata v2、`GenerateBundle`/`Download`、hint/override；
+   - `compliance.EnrichBundle` 对 `GenerateBundle` 产物后处理为 metadata v2 +
+     `licenses/` + source SBOM；`cmd/internal/buildcmd` 接线；不修改 `build`；
    - `-gen-bundle` 产出带 LICENSE 的 bundle 与 source SBOM。
 2. **阶段二：构建图归属与校验**
-   - `build` 接口、`SourcePkg` 组件字段、executor 录制校验与闭包计算；
+   - `compliance` 图录制/闭包/校验、`SourcePkg` 组件解析与附着；
    - 聚合/派生包实现声明（镜像、initramfs、BootFiles、TestRootfs 等）；
-   - 无许可证失败策略生效。
+   - 无许可证失败策略在 executor 之前生效。
 3. **阶段三：SBOM 与 legal-info 导出**
    - `sbom` 内部模型与 SPDX 2.3 JSON；
    - `buildcmd` 生成 `${TARGET}/legal/`；bootstrap 导出旁侧文件；

@@ -62,6 +62,9 @@ func NewFATImage(hostPkgs build.PkgProvider, pkgs ...build.Pkg) (*FATImagePkg, e
 // Category implements [build.Pkg].
 func (f *FATImagePkg) Category() build.PkgCategory { return build.CategoryDefault }
 
+// Payloads implements [build.PayloadPkg].
+func (f *FATImagePkg) Payloads() []build.Pkg { return f.Pkgs }
+
 // Evaluate implements [build.Pkg].
 func (f *FATImagePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(f.Bash)

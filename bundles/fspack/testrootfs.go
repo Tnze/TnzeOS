@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/license"
 )
 
 // TestRootfsPkg is a minimal rootfs used to verify that filesystem image
@@ -21,6 +22,11 @@ func (p *TestRootfsPkg) Version() string { return "1" }
 
 // Category implements [build.Pkg].
 func (p *TestRootfsPkg) Category() build.PkgCategory { return build.CategoryDefault }
+
+// Components implements [build.ComponentPkg].
+func (p *TestRootfsPkg) Components() []license.Component {
+	return []license.Component{license.ProjectComponent()}
+}
 
 // Evaluate implements [build.Pkg].
 func (p *TestRootfsPkg) Evaluate(ctx build.BuildContext) error {

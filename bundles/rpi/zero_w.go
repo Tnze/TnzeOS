@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/license"
 )
 
 // Raspberry Pi Zero W board constants.
@@ -87,6 +88,11 @@ func (p *BootFilesPkg) Version() string {
 
 // Category implements [build.Pkg].
 func (p *BootFilesPkg) Category() build.PkgCategory { return build.CategoryDefault }
+
+// Components implements [build.ComponentPkg].
+func (p *BootFilesPkg) Components() []license.Component {
+	return []license.Component{license.ProjectComponent()}
+}
 
 // Evaluate implements [build.Pkg].
 func (p *BootFilesPkg) Evaluate(ctx build.BuildContext) error {

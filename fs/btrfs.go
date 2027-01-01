@@ -30,6 +30,9 @@ func NewBtrFSImage(hostPkgs build.PkgProvider, pkgs ...build.Pkg) (*BtrFSImagePk
 // Category implements [build.Pkg].
 func (b *BtrFSImagePkg) Category() build.PkgCategory { return build.CategoryDefault }
 
+// Payloads implements [build.PayloadPkg].
+func (b *BtrFSImagePkg) Payloads() []build.Pkg { return b.Pkgs }
+
 // Evaluate implements [build.Pkg].
 func (b *BtrFSImagePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(b.BtrFSUtils)
