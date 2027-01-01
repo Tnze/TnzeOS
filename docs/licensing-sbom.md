@@ -53,8 +53,8 @@
    一个源码包通常对应一个上游组件；同一 tarball 被多个包使用（如 `linux`
    与 `linux-headers`）时是同一个组件。
 2. **项目自有内容**：TnzeOS 配方中嵌入/生成的文件，例如
-   `pkgs/bundles/rpi/config.txt`、`cmdline.txt`、`pkgs/bundles/fspack` 的测试文件、
-   配方内的脚本与补丁。它们不是 `SourcePkg`，由对应包通过
+   `pkgs/bundles/rpi/config.txt`、`cmdline.txt`、配方内的脚本与补丁。它们不是
+   `SourcePkg`，由对应包通过
    `compliance.ComponentPkg` 显式声明为项目组件（组件名 `tnzeos`，Apache-2.0，
    许可证文本取仓库根目录 `LICENSE`，嵌入工具内）。
 3. **源码包内的额外组件**：某些 tarball 内部内嵌第三方代码（vendored）。
@@ -404,7 +404,6 @@ artifactComponents(a) =
 | `images.EroFSImagePkg`、`images.FATImagePkg`、ext4/f2fs/btrfs 镜像包、`images.InitramfsPkg` | 实现 `PayloadPkg`，返回构造函数传入的 `Pkgs` |
 | `pkgs/bundles/rpi.BootFilesPkg` | 实现 `ComponentPkg` 返回 `license.ProjectComponent()`（嵌入 `config.txt`/`cmdline.txt`）；其 firmware/kernel/dtbs/initramfs 已通过 `InputPkg` 自动归属 |
 | `pkgs/bundles/rpi` 的 `TargetPkgs.Firmware`（直接使用 SourcePkg） | 源码组件自动归属 |
-| `pkgs/bundles/fspack.TestRootfsPkg` | 实现 `ComponentPkg` 返回 `license.ProjectComponent()`（手写 rootfs 测试内容） |
 | `pkgs/bundles/base.hostBasePkg` | 实现 `PayloadPkg` 返回空列表（元包本身无输出，成员通过 `InstallSysroot` 提供） |
 | `pkgs/build/linux` 的 kernel image/dtbs/modules | 源码组件自动归属（`InputPkg` SourcePkg / KernelPkg） |
 | `pkgs/build/gnu/gcc.LibGCCPkg` | 通过 `InputPkg(GCC)` 自动归属到 gcc 组件 |
@@ -559,7 +558,7 @@ ${TARGET}/
 | `sbom/`（新增） | `Manifest` 内部模型、组件闭包辅助、`Exporter` 接口、SPDX 2.3 JSON 导出器（后续 CycloneDX） |
 
 | `pkgs/images/*.go` | 镜像/initramfs 包实现 `PayloadPkg`（返回 `Pkgs`） |
-| `pkgs/bundles/rpi/zero_w.go`、`pkgs/bundles/fspack/testrootfs.go` | 实现 `ComponentPkg` 返回 `ProjectComponent()` |
+| `pkgs/bundles/rpi/zero_w.go` | 实现 `ComponentPkg` 返回 `ProjectComponent()` |
 | `cmd/bootstrap/tarball.go` | 无需打包许可证/SBOM；导出阶段在 tarball 旁生成 SBOM/许可证旁侧文件 |
 | `compliance/`（新增） | 图录制/遍历、`ComponentPkg`/`PayloadPkg` 接口、组件闭包与校验、`SourcePkg` 许可证解析、source bundle metadata v2 读取与 `EnrichBundle`、`CollectHints`/`CollectSourcePackages`、产物 legal-info 导出（`ExportLegalInfo`、`InstallLegalSidecar`）与 `ArtifactKindPkg`/`LegalSidecarPkg` 接口；不导入或修改 `build/exec` |
 | `cmd/internal/buildcmd/run.go` | 在 `GenerateBundle` 后调用 `EnrichBundle`；在 `Download` 后、执行构建前调用 `Analyzer.Validate`；构建成功后调用 `ExportLegalInfo`，对实现 `LegalSidecarPkg` 的根产物调用 `InstallLegalSidecar`，并打印 out/legal 路径 |
