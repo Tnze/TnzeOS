@@ -486,7 +486,9 @@ func (s *SourceManager) GenerateBundle(ctx context.Context, dir string) error {
 				return
 			}
 
-			u, _, err := s.lookup(pkg.Name(), pkg.Version())
+			// Look up the source package by its index name: [source.SourcePkg.Name]
+			// carries a "-src" suffix that the index does not know about.
+			u, _, err := s.lookup(pkg.PkgName, pkg.Version())
 			if err != nil {
 				mu.Lock()
 				if err1 == nil {
@@ -497,7 +499,7 @@ func (s *SourceManager) GenerateBundle(ctx context.Context, dir string) error {
 			}
 
 			res[i] = metadataPkg{
-				Name:     pkg.Name(),
+				Name:     pkg.PkgName,
 				Version:  pkg.Version(),
 				Filename: filename,
 				URL:      u,
@@ -547,7 +549,7 @@ func (s *SourceManager) stageTarball(ctx context.Context, pkg *source.SourcePkg,
 	}
 
 	dlPath := filepath.Join(s.dl, filepath.Base(pkg.Path))
-	u, upstreamHash, err := s.lookup(pkg.Name(), pkg.Version())
+	u, upstreamHash, err := s.lookup(pkg.PkgName, pkg.Version())
 	if err != nil {
 		return err
 	}
