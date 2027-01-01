@@ -354,7 +354,9 @@ bundle 是**用户选定的版本集合的固化**：一旦发布/确定，里�
 - `filename` 是 bundle 内（也是 `dl/` 缓存中）的标准文件名；
 - `hash` 是**实测**哈希（生成 bundle 时下载后计算），因此 metadata 存在
   即保证校验基准存在，SourceManager 校验是强制的而非可选的；
-- `url` 让"只有 metadata"的 bundle 也能驱动自动下载。
+- `url` 让"只有 metadata"的 bundle 也能驱动自动下载；
+- `schema_version` 2 起每个 package 记录增加 `license` 字段，bundle 目录内
+  增加 `licenses/` 与 `sbom.spdx.json`，详见 [licensing-sbom.md](licensing-sbom.md)。
 
 ### 包集合的确定：由构建图自动记录
 
@@ -424,19 +426,21 @@ bundle 应该包含哪些包，**不是**由 bundle 工具或任何静态清单�
   `index.json`）实现——"index 范围内的最新"由所选 index 决定，钉住
   index 即钉住每次构建的可选集合与选择结果。
 
-### SBOM 用途
+### SBOM 与许可证管理
 
-metadata 天然就是一份 SBOM（软件物料清单）的骨架：
+metadata 是 SBOM（软件物料清单）和许可证管理的基础：
 
-- **LICENSE 管理**：每个包的 LICENSE 文件（从 tarball 解压后收集，或
-  从上游声明）可随 bundle 一起归档，后续工具据此生成合规清单；
-- **物料清单生成**：`cmd` 下工具可读取 metadata 输出 SPDX/CycloneDX
-  等标准格式；
+- **LICENSE 自动管理**：从已校验的源码 tarball 自动收集许可证文件并识别
+  SPDX 表达式（LICENSE 文件优先，缺失时扫描源码兜底），随 bundle 写入
+  metadata `license` 字段与 `licenses/` 目录；bundle 自身也生成
+  `sbom.spdx.json`；
+- **物料清单生成**：基于内部 SBOM 模型导出 SPDX 2.3 JSON（后续可扩展
+  CycloneDX）；
 - **统一审计**：所有软件包版本/来源/哈希集中在一处，便于安全审计
   （如对照 CVE 列表）。
 
-LICENSE 的收集方式待定：从解压后的 tarball 里扫 `COPYING`/`LICENSE`
-文件是通用做法，但各包 license 文件位置不一。
+具体格式、自动提取规则、构建图归属校验、二进制产物旁侧 legal-info 等
+详细设计见 [licensing-sbom.md](licensing-sbom.md)。
 
 ## SourceManager 层：消费 index 或 bundle
 
@@ -593,9 +597,9 @@ bundle metadata 中对应两条记录（`name` 相同、`version` 不同），
    通用）。
 7. **bundle 的再生成策略**：默认"沿用上一版 bundle 版本，只升级指定
    包"，还是"全部取最新"？前者利于可复现，后者利于跟进上游。
-8. **sources bundle 的 LICENSE 收集**：从解压后的 tarball 扫
-   `COPYING`/`LICENSE`/`LICENSE.*` 文件，还是依赖上游声明（如 SPDX
-   表达式）？各包 license 文件位置不一，需要兜底策略。
+8. **sources bundle 的 LICENSE 收集**：已解决，见
+   [licensing-sbom.md](licensing-sbom.md)：优先采用源码包内的许可证文件，
+   缺失时扫描源码兜底，异常包由配方旁 override 处理。
 
 ## 已决定推迟的事项
 
