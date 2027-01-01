@@ -30,6 +30,12 @@
 连续命令复用同一组 overlay upper/work 时可能触发 `Device or resource busy`，
 原因和重试处理见 [overlay-upperdir-busy.md](overlay-upperdir-busy.md)。
 
+overlayfs 会在传给它的 `workdir` 里创建一个权限为 `0000` 的 `work/` 目录，并在其中
+放入 `#<hex>` 命名的临时 whiteout。正常卸载时 `work/` 会被清空（之后普通 `rm` 能删掉
+空目录）；若沙箱被强杀或系统在挂载期间重启，这些临时项会残留下来，且因为目录权限为
+`0000`，普通删除会失败。executor 的清理在 `os.RemoveAll` 失败后会先把目录权限修回
+`0700` 再重试，所以残留会被下一次构建自动清理，不会阻塞构建，也不需要手工处理。
+
 每次 `Run` 在子挂载就位后会把根目录重新挂载为**只读**（`--remount-ro`）：
 构建过程不允许往 build 环境的根目录安装任何东西，所有输出只能通过 `/output`
 落盘。确实需要写根目录的包（例如必须在容器内运行 `ldconfig` 重建

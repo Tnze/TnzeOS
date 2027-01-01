@@ -416,7 +416,7 @@ func (b *BubbleWrapExecutor) build(ctx context.Context, wg *sync.WaitGroup, oner
 			return
 		}
 
-		if err := os.RemoveAll(tmpDirHost); err != nil {
+		if err := forceRemoveAll(tmpDirHost); err != nil {
 			b.logger.Warn("Failed to remove tmp dir", "path", tmpDirHost, "err", err)
 		}
 
@@ -950,7 +950,7 @@ func sanitizeLogHint(s string) string {
 // cleanupDir make sure a directory is created and empty.
 func cleanupDir(path string) error {
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		if err := os.RemoveAll(path); err != nil {
+		if err := forceRemoveAll(path); err != nil {
 			return fmt.Errorf("failed to remove dir %s: %w", path, err)
 		}
 	}
@@ -958,6 +958,41 @@ func cleanupDir(path string) error {
 		return fmt.Errorf("failed to create dir %s: %w", path, err)
 	}
 	return nil
+}
+
+// forceRemoveAll removes path like os.RemoveAll, but repairs directory
+// permissions when a plain removal fails.
+//
+// overlayfs creates a mode 0000 "work" directory inside every workdir it is
+// given and puts "#<hex>" temporary whiteouts in it. A clean unmount empties
+// it, but if the sandbox is killed or the machine goes down while the overlay
+// is mounted, the whiteouts survive and os.RemoveAll cannot descend into the
+// zero-mode directory. The build owns the whole tree, so chmod the directories
+// back to 0700 and retry.
+func forceRemoveAll(path string) error {
+	err := os.RemoveAll(path)
+	if err == nil || errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	chmodDirs(path)
+	return os.RemoveAll(path)
+}
+
+// chmodDirs gives owner rwx to path and every directory below it. Symlinks are
+// not followed and non-directory entries are left untouched.
+func chmodDirs(path string) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.IsDir() {
+		return
+	}
+	_ = os.Chmod(path, 0o700)
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		chmodDirs(filepath.Join(path, entry.Name()))
+	}
 }
 
 type limitedLogWriter struct {
