@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -21,7 +22,9 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/index"
+	"github.com/Tnze/TnzeOS/license"
 	"github.com/Tnze/TnzeOS/pkgs/source"
+	"github.com/Tnze/TnzeOS/sbom"
 )
 
 const dlDirName = "dl"
@@ -44,6 +47,8 @@ type SourceManager struct {
 
 	idx *index.Index
 
+	licenseCache *license.Cache
+
 	mu        sync.Mutex
 	resolved  map[string]string
 	instances map[[2]string]*source.SourcePkg
@@ -52,9 +57,10 @@ type SourceManager struct {
 
 func NewSourceManager(targetDir string, hostPkgs build.PkgProvider, opts ...Option) (*SourceManager, error) {
 	sm := &SourceManager{
-		dl:       filepath.Join(targetDir, dlDirName),
-		hostPkgs: hostPkgs,
-		client:   newHTTPClient(),
+		dl:           filepath.Join(targetDir, dlDirName),
+		hostPkgs:     hostPkgs,
+		client:       newHTTPClient(),
+		licenseCache: license.NewCache(targetDir),
 	}
 	for _, opt := range opts {
 		if err := opt(sm); err != nil {
@@ -149,10 +155,16 @@ func (s *SourceManager) fetchLocked(name, version string) (*source.SourcePkg, er
 		return nil, err
 	}
 
+	filename := Filename(name, version, u)
 	pkg := &source.SourcePkg{
 		PkgName:    name,
 		PkgVersion: version,
-		Path:       filepath.Join(dlDirName, Filename(name, version, u)),
+		Path:       filepath.Join(dlDirName, filename),
+		Component: license.Component{
+			Name:    name,
+			Version: version,
+			Source:  license.SourceRef{Filename: filename, URL: u},
+		},
 	}
 	if err := errors.Join(
 		build.Assign(&pkg.Tar, s.hostPkgs, "tar"),
@@ -298,6 +310,12 @@ func (s *SourceManager) downloadOne(ctx context.Context, pkg *source.SourcePkg) 
 	}
 
 	pkg.Hash = got
+	hexHash := hex.EncodeToString(got[:])
+	det, err := s.resolveLicense(pkg, dest, hexHash)
+	if err != nil {
+		return err
+	}
+	s.attachLicense(pkg, det, u, hexHash)
 	return nil
 }
 
@@ -401,6 +419,8 @@ func Filename(name, version, rawURL string) string {
 	return name + "-" + version + ext
 }
 
+const metadataSchemaVersion = 2
+
 type metadata struct {
 	SchemaVersion int           `json:"schema_version"`
 	Generated     string        `json:"generated"`
@@ -408,11 +428,26 @@ type metadata struct {
 }
 
 type metadataPkg struct {
-	Name     string `json:"name"`
-	Version  string `json:"version"`
-	Filename string `json:"filename"`
-	URL      string `json:"url"`
-	Hash     string `json:"hash"`
+	Name     string           `json:"name"`
+	Version  string           `json:"version"`
+	Filename string           `json:"filename"`
+	URL      string           `json:"url"`
+	Hash     string           `json:"hash"`
+	License  *metadataLicense `json:"license,omitempty"`
+}
+
+type metadataLicense struct {
+	Expression string                `json:"expression,omitempty"`
+	Method     license.Method        `json:"method,omitempty"`
+	Reason     string                `json:"reason,omitempty"`
+	Files      []metadataLicenseFile `json:"files,omitempty"`
+}
+
+type metadataLicenseFile struct {
+	Path       string `json:"path"`
+	SourcePath string `json:"source_path"`
+	Hash       string `json:"hash"`
+	Size       int64  `json:"size"`
 }
 
 func loadMetadata(dir string) (*metadata, error) {
@@ -426,6 +461,120 @@ func loadMetadata(dir string) (*metadata, error) {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
 	return &meta, nil
+}
+
+func (s *SourceManager) metadataPackage(name, version string) *metadataPkg {
+	if s.metadata == nil {
+		return nil
+	}
+	for i := range s.metadata.Packages {
+		p := &s.metadata.Packages[i]
+		if p.Name == name && p.Version == version {
+			return p
+		}
+	}
+	return nil
+}
+
+func (s *SourceManager) detectionFromMetadata(lic *metadataLicense) (*license.Detection, error) {
+	if lic.Expression != "" {
+		if err := license.ValidateExpression(lic.Expression); err != nil {
+			return nil, err
+		}
+	}
+	d := &license.Detection{
+		Expression: license.NormalizeExpression(lic.Expression),
+		Method:     lic.Method,
+		Reason:     lic.Reason,
+	}
+	for _, f := range lic.Files {
+		rel, err := license.SafeRelativePath(f.Path)
+		if err != nil {
+			return nil, fmt.Errorf("invalid bundle license path %q: %w", f.Path, err)
+		}
+		data, err := os.ReadFile(filepath.Join(s.bundleDir, filepath.FromSlash(rel)))
+		if err != nil {
+			return nil, fmt.Errorf("read bundle license file %s: %w", f.Path, err)
+		}
+		if got := license.HashBytes(data); got != f.Hash {
+			return nil, fmt.Errorf("bundle license file %s hash mismatch: want %s, got %s", f.Path, f.Hash, got)
+		}
+		sourcePath, err := license.SafeRelativePath(f.SourcePath)
+		if err != nil {
+			return nil, fmt.Errorf("invalid source license path %q: %w", f.SourcePath, err)
+		}
+		d.Files = append(d.Files, license.MaterialFile{
+			SourcePath: sourcePath,
+			SHA3:       f.Hash,
+			Size:       f.Size,
+			Kind:       license.KindForPath(sourcePath),
+			Data:       data,
+		})
+	}
+	return d, nil
+}
+
+func (s *SourceManager) resolveLicense(pkg *source.SourcePkg, tarballPath, tarballHash string) (*license.Detection, error) {
+	hint, err := pkg.LicenseHint()
+	if err != nil {
+		return nil, err
+	}
+	if s.mode == "bundle" {
+		if mp := s.metadataPackage(pkg.PkgName, pkg.PkgVersion); mp != nil && mp.License != nil {
+			d, err := s.detectionFromMetadata(mp.License)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", pkg.Name(), err)
+			}
+			if hint != nil {
+				hintExpr := license.NormalizeExpression(hint.Expression)
+				if d.Expression != "" {
+					if hintExpr != license.NormalizeExpression(d.Expression) {
+						return nil, fmt.Errorf("%s: license hint %q conflicts with bundle metadata %q", pkg.Name(), hintExpr, d.Expression)
+					}
+				} else {
+					d, err = license.ApplyHint(d, hint)
+					if err != nil {
+						return nil, fmt.Errorf("%s: %w", pkg.Name(), err)
+					}
+				}
+			}
+			if err := s.licenseCache.Save(tarballHash, d); err != nil {
+				slog.Warn("Failed to cache license evidence", "package", pkg.Name(), "err", err)
+			}
+			return d, nil
+		}
+	}
+
+	if d, ok, err := s.licenseCache.Load(tarballHash); err != nil {
+		return nil, fmt.Errorf("%s: license cache: %w", pkg.Name(), err)
+	} else if ok {
+		d, err = license.ApplyHint(d, hint)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", pkg.Name(), err)
+		}
+		return d, nil
+	}
+
+	d, err := license.DetectTarball(tarballPath)
+	if err != nil {
+		return nil, fmt.Errorf("%s: detect license: %w", pkg.Name(), err)
+	}
+	d, err = license.ApplyHint(d, hint)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", pkg.Name(), err)
+	}
+	if err := s.licenseCache.Save(tarballHash, d); err != nil {
+		slog.Warn("Failed to cache license evidence", "package", pkg.Name(), "err", err)
+	}
+	return d, nil
+}
+
+func (s *SourceManager) attachLicense(pkg *source.SourcePkg, det *license.Detection, rawURL, tarballHash string) {
+	pkg.Component = license.ComponentFromDetection(pkg.PkgName, pkg.PkgVersion, license.SourceRef{
+		Filename: filepath.Base(pkg.Path),
+		URL:      rawURL,
+		SHA3:     tarballHash,
+	}, det)
 }
 
 func (s *SourceManager) GenerateBundle(ctx context.Context, dir string) error {
@@ -446,17 +595,26 @@ func (s *SourceManager) GenerateBundle(ctx context.Context, dir string) error {
 	}
 
 	meta := metadata{
-		SchemaVersion: index.SchemaVersion,
+		SchemaVersion: metadataSchemaVersion,
 		Generated:     time.Now().UTC().Format(time.RFC3339),
 	}
 
 	sem := make(chan struct{}, downloadConcurrency)
 	var (
-		mu   sync.Mutex
-		wg   sync.WaitGroup
-		err1 error
-		res  = make([]metadataPkg, len(pending))
+		mu        sync.Mutex
+		wg        sync.WaitGroup
+		err1      error
+		res       = make([]metadataPkg, len(pending))
+		extracted = make([][]sbom.ExtractedLicense, len(pending))
 	)
+	setErr := func(err error) {
+		mu.Lock()
+		if err1 == nil {
+			err1 = err
+		}
+		mu.Unlock()
+	}
+
 	for i, pkg := range pending {
 		wg.Add(1)
 		go func(i int, pkg *source.SourcePkg) {
@@ -468,34 +626,72 @@ func (s *SourceManager) GenerateBundle(ctx context.Context, dir string) error {
 			dest := filepath.Join(dir, filename)
 
 			if err := s.stageTarball(ctx, pkg, dest); err != nil {
-				mu.Lock()
-				if err1 == nil {
-					err1 = err
-				}
-				mu.Unlock()
+				setErr(err)
 				return
 			}
 
 			hash, err := sha3File(dest)
 			if err != nil {
-				mu.Lock()
-				if err1 == nil {
-					err1 = err
-				}
-				mu.Unlock()
+				setErr(err)
 				return
 			}
+			hashHex := hex.EncodeToString(hash[:])
 
 			// Look up the source package by its index name: [source.SourcePkg.Name]
 			// carries a "-src" suffix that the index does not know about.
 			u, _, err := s.lookup(pkg.PkgName, pkg.Version())
 			if err != nil {
-				mu.Lock()
-				if err1 == nil {
-					err1 = err
-				}
-				mu.Unlock()
+				setErr(err)
 				return
+			}
+
+			det, err := s.resolveLicense(pkg, dest, hashHex)
+			if err != nil {
+				setErr(err)
+				return
+			}
+			expr := license.NormalizeExpression(det.Expression)
+			if expr == "" {
+				reason := det.Reason
+				if reason == "" {
+					reason = "no license evidence found"
+				}
+				setErr(fmt.Errorf("%s-%s: unresolved license: %s", pkg.PkgName, pkg.Version(), reason))
+				return
+			}
+			if err := license.ValidateExpression(expr); err != nil {
+				setErr(fmt.Errorf("%s-%s: %w", pkg.PkgName, pkg.Version(), err))
+				return
+			}
+
+			licRecord := &metadataLicense{
+				Expression: expr,
+				Method:     det.Method,
+				Reason:     det.Reason,
+			}
+			licDir := pkg.PkgName + "-" + pkg.Version()
+			for _, mf := range det.Files {
+				rel, err := license.SafeRelativePath(mf.SourcePath)
+				if err != nil {
+					setErr(fmt.Errorf("%s: %w", pkg.Name(), err))
+					return
+				}
+				bundleRel := path.Join("licenses", licDir, rel)
+				dst := filepath.Join(dir, filepath.FromSlash(bundleRel))
+				if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+					setErr(fmt.Errorf("%s: create license dir: %w", pkg.Name(), err))
+					return
+				}
+				if err := os.WriteFile(dst, mf.Data, 0o644); err != nil {
+					setErr(fmt.Errorf("%s: write license file: %w", pkg.Name(), err))
+					return
+				}
+				licRecord.Files = append(licRecord.Files, metadataLicenseFile{
+					Path:       bundleRel,
+					SourcePath: rel,
+					Hash:       mf.SHA3,
+					Size:       mf.Size,
+				})
 			}
 
 			res[i] = metadataPkg{
@@ -503,8 +699,11 @@ func (s *SourceManager) GenerateBundle(ctx context.Context, dir string) error {
 				Version:  pkg.Version(),
 				Filename: filename,
 				URL:      u,
-				Hash:     hex.EncodeToString(hash[:]),
+				Hash:     hashHex,
+				License:  licRecord,
 			}
+			extracted[i] = extractedFromDetection(det)
+			s.attachLicense(pkg, det, u, hashHex)
 			slog.Info("Staged bundle tarball", "package", pkg.Name(), "version", pkg.Version())
 		}(i, pkg)
 	}
@@ -533,7 +732,105 @@ func (s *SourceManager) GenerateBundle(ctx context.Context, dir string) error {
 		return fmt.Errorf("write %s: %w", metaPath, err)
 	}
 
+	if err := writeSourceBundleSBOM(dir, meta.Packages, extracted); err != nil {
+		return err
+	}
+
 	slog.Info("Bundle generated", "dir", dir, "packages", len(meta.Packages))
+	return nil
+}
+
+func extractedFromDetection(d *license.Detection) []sbom.ExtractedLicense {
+	refs := sbom.LicenseRefs(d.Expression)
+	if len(refs) == 0 {
+		return nil
+	}
+	var out []sbom.ExtractedLicense
+	for _, ref := range refs {
+		suffix := strings.TrimPrefix(ref, "LicenseRef-")
+		for _, f := range d.Files {
+			if strings.HasPrefix(f.SHA3, suffix) {
+				out = append(out, sbom.ExtractedLicense{
+					ID:   ref,
+					Name: filepath.Base(f.SourcePath),
+					Text: string(f.Data),
+				})
+				break
+			}
+		}
+	}
+	return out
+}
+
+func writeSourceBundleSBOM(dir string, packages []metadataPkg, extracted [][]sbom.ExtractedLicense) error {
+	components := make([]sbom.Component, 0, len(packages))
+	for _, p := range packages {
+		c := license.Component{
+			Name:    p.Name,
+			Version: p.Version,
+			Source: license.SourceRef{
+				Filename: p.Filename,
+				URL:      p.URL,
+				SHA3:     p.Hash,
+			},
+		}
+		if p.License != nil {
+			c.Expression = p.License.Expression
+			c.Method = p.License.Method
+			c.Reason = p.License.Reason
+			for _, f := range p.License.Files {
+				c.Files = append(c.Files, license.File{
+					SourcePath: f.SourcePath,
+					SHA3:       f.Hash,
+					Size:       f.Size,
+					Kind:       license.KindForPath(f.SourcePath),
+				})
+			}
+		}
+		components = append(components, sbom.FromLicenseComponent(c))
+	}
+	components = sbom.Normalize(components)
+
+	extractedByID := make(map[string]sbom.ExtractedLicense)
+	for _, list := range extracted {
+		for _, l := range list {
+			if _, ok := extractedByID[l.ID]; !ok {
+				extractedByID[l.ID] = l
+			}
+		}
+	}
+	var extractedList []sbom.ExtractedLicense
+	for _, l := range extractedByID {
+		extractedList = append(extractedList, l)
+	}
+	slices.SortFunc(extractedList, func(a, b sbom.ExtractedLicense) int {
+		return strings.Compare(a.ID, b.ID)
+	})
+
+	manifest := &sbom.Manifest{
+		SchemaVersion: sbom.SchemaVersion,
+		Artifact: sbom.Artifact{
+			Name:   "source-bundle",
+			Kind:   "source-bundle",
+			Digest: sbom.ComputeDigest(components),
+		},
+		Components:        components,
+		ExtractedLicenses: extractedList,
+	}
+	path := filepath.Join(dir, "sbom.spdx.json")
+	f, err := os.Create(path)
+	if err != nil {
+		return fmt.Errorf("create %s: %w", path, err)
+	}
+	if err := sbom.WriteSPDX23JSON(f, manifest); err != nil {
+		f.Close()
+		os.Remove(path)
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(path)
+		return fmt.Errorf("close %s: %w", path, err)
+	}
 	return nil
 }
 

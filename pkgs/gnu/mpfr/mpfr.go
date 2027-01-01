@@ -45,6 +45,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for mpfr: %w", err)
 	}
+	source.SetLicenseHint("LGPL-3.0-or-later", "MPFR is LGPL-3.0-or-later; COPYING.LESSER is the applicable license and COPYING is the GPL text it supplements")
 
 	var pkg MPFRPkg
 	pkg.Source = source

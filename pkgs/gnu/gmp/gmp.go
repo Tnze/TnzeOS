@@ -42,6 +42,7 @@ func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManag
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for gmp: %w", err)
 	}
+	source.SetLicenseHint("GPL-2.0-or-later OR LGPL-3.0-or-later", "GMP is dual licensed under GPLv2+ and LGPLv3+; the root contains multiple versioned license files")
 
 	var pkg GMPPkg
 	pkg.Source = source

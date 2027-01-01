@@ -49,6 +49,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	if err != nil {
 		return nil, err
 	}
+	source.SetLicenseHint("LGPL-2.1-or-later", "glibc is primarily LGPL-2.1-or-later; the root ships several historical GPL/LGPL license files")
 
 	var pkg GLibCPkg
 	pkg.Source = source

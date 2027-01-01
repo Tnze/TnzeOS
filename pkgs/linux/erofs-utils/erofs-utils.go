@@ -50,6 +50,7 @@ func FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.So
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for erofs-utils: %w", err)
 	}
+	source.SetLicenseHint("MIT", "COPYING states liberofs is dual GPL-2.0-or-later OR MIT and all other files are MIT, so MIT applies to the whole tree")
 
 	var pkg EroFSUtilsPkg
 	pkg.Source = source

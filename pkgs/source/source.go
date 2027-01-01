@@ -6,12 +6,18 @@ import (
 	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/license"
 )
 
 type SourcePkg struct {
 	PkgName, PkgVersion string
 	Path                string
 	Hash                [32]byte
+
+	// Component is the upstream license component, filled before Evaluate.
+	Component license.Component
+
+	licenseHints []license.Hint
 
 	Tar   build.Pkg
 	GZip  build.Pkg
@@ -29,6 +35,36 @@ func (s *SourcePkg) Version() string { return s.PkgVersion }
 
 // Category implements [build.Pkg].
 func (s *SourcePkg) Category() build.PkgCategory { return build.CategorySourceCode }
+
+// Components implements the optional license component declaration.
+func (s *SourcePkg) Components() []license.Component {
+	c := s.Component
+	c.Name = s.PkgName
+	c.Version = s.PkgVersion
+	return []license.Component{c}
+}
+
+// SetLicenseHint attaches a package-local license override. The reason is
+// recorded in license evidence and bundle metadata.
+func (s *SourcePkg) SetLicenseHint(expression, reason string) *SourcePkg {
+	s.licenseHints = append(s.licenseHints, license.Hint{Expression: expression, Reason: reason})
+	return s
+}
+
+// LicenseHint returns the effective local hint, rejecting conflicting hints
+// attached by different consumers of the same source package.
+func (s *SourcePkg) LicenseHint() (*license.Hint, error) {
+	if len(s.licenseHints) == 0 {
+		return nil, nil
+	}
+	h := s.licenseHints[0]
+	for _, other := range s.licenseHints[1:] {
+		if license.NormalizeExpression(other.Expression) != license.NormalizeExpression(h.Expression) {
+			return nil, fmt.Errorf("conflicting license hints for %s-%s: %q vs %q", s.PkgName, s.PkgVersion, h.Expression, other.Expression)
+		}
+	}
+	return &h, nil
+}
 
 // Evaluate implements [build.Pkg].
 func (s *SourcePkg) Evaluate(ctx build.BuildContext) error {

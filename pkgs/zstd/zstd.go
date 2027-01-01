@@ -39,6 +39,7 @@ func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManag
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for zstd: %w", err)
 	}
+	source.SetLicenseHint("BSD-3-Clause OR GPL-2.0-only", "zstd README declares dual licensing under LICENSE (BSD-3-Clause) or COPYING (GPLv2)")
 
 	var pkg ZstdPkg
 	pkg.Source = source

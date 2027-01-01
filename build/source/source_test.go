@@ -22,6 +22,9 @@ func TestFetchLatestFromIndex(t *testing.T) {
 	}
 
 	targetDir := t.TempDir()
+	if n := copyMatchingTarballs(t, filepath.Join(targetDir, "dl"), "bash-"); n == 0 {
+		t.Skip("target/dl bash tarball not present")
+	}
 	sm, err := source.NewSourceManager(targetDir, prebuilts, source.WithIndex(idxPath))
 	if err != nil {
 		t.Fatalf("NewSourceManager: %v", err)
@@ -31,7 +34,7 @@ func TestFetchLatestFromIndex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Fetch bash: %v", err)
 	}
-	if pkg.Name() != "bash" || pkg.Version() == "" {
+	if pkg.PkgName != "bash" || pkg.Version() == "" {
 		t.Fatalf("bad pkg: %+v", pkg)
 	}
 	t.Logf("bash -> %s", pkg.Path)

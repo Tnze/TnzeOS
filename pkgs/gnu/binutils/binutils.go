@@ -41,6 +41,7 @@ func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManag
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for binutils: %w", err)
 	}
+	source.SetLicenseHint("GPL-3.0-or-later AND LGPL-3.0-or-later", "root COPYING3/COPYING3.LIB cover GPLv3+ binutils and LGPLv3+ libraries")
 
 	var pkg BinutilsPkg
 	pkg.Source = source

@@ -146,12 +146,14 @@ func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager
 	if err != nil {
 		return nil, fmt.Errorf("base: fetch bc source: %w", err)
 	}
+	bcSrc.SetLicenseHint("GPL-3.0-or-later", "bc sources are GPLv3+; COPYING.LIB is the supplemental LGPLv3 text shipped alongside")
 	b.BC = &bc.BcPkg{Source: bcSrc, Base: b.Base}
 
 	elfutilsSrc, err := sourceManager.Fetch("elfutils")
 	if err != nil {
 		return nil, fmt.Errorf("base: fetch elfutils source: %w", err)
 	}
+	elfutilsSrc.SetLicenseHint("GPL-3.0-or-later OR LGPL-3.0-or-later", "elfutils source headers dual-license under GPLv3+ or LGPLv3+")
 	b.Elfutils = &elfutils.ElfutilsPkg{Source: elfutilsSrc, Base: b.Base}
 
 	cpioSrc, err := sourceManager.Fetch("cpio")

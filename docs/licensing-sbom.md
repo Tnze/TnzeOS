@@ -121,8 +121,9 @@ tarball 读取使用 Go 流式解压（gzip、bzip2 标准库；xz、zstd 通过
 1. **存在许可证文件（`LICENSE*` / `COPYING*` / `LICENCE*` / `UNLICENSE*` /
    `LICENSES/*.txt`）时直接采用文件作为证据**：
    - `LICENSES/<id>.txt`：文件名得到 SPDX ID；
-   - 其他许可证文件：与内置的 SPDX License List 标准文本做规范化匹配（忽略
-     行尾、空白差异、版权年份/人名占位）；
+   - 其他许可证文件：与内置的许可证文本语料做规范化匹配（忽略行尾、空白差异、
+     版权年份/人名占位）；SPDX ID / exception 合法性由内嵌的 SPDX license-list-data
+     快照校验，文本匹配使用 licenseclassifier 的嵌入语料；
    - 自定义文本（不能匹配任何标准许可证）：生成
      `LicenseRef-<内容哈希前若干位>`，完整文本随许可证文件保留，SBOM 中通过
      `hasExtractedLicensingInfos` 输出全文；
@@ -534,7 +535,7 @@ ${TARGET}/
 
 | 模块 | 变更 |
 |---|---|
-| `license/`（新增） | `Component` / `SourceRef` / `File` 类型、SPDX 表达式校验、SPDX License List 静态数据（embed）、tarball 候选文件收集与解压读取、文本匹配/REUSE/源码扫描、`LicenseRef-*` 生成、证据缓存、`ProjectComponent()`、hint/override 合并 |
+| `license/`（新增） | `Component` / `SourceRef` / `File` 类型、SPDX 表达式校验、SPDX license/exception ID 静态数据（embed）与文本匹配语料、tarball 候选文件收集与解压读取、文本匹配/REUSE/源码扫描、`LicenseRef-*` 生成、证据缓存、`ProjectComponent()`、hint/override 合并 |
 | `sbom/`（新增） | `Manifest` 内部模型、组件闭包辅助、`Exporter` 接口、SPDX 2.3 JSON 导出器（后续 CycloneDX） |
 | `build/build.go` | 增加可选接口 `ComponentPkg`、`PayloadPkg`；现有 `Pkg` 不变 |
 | `pkgs/source/source.go` | `SourcePkg` 增加 `Component license.Component` 字段并实现 `ComponentPkg`；`Evaluate` 不再改变；不改构建步骤/哈希 |

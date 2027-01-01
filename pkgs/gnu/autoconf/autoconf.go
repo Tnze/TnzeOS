@@ -42,6 +42,7 @@ func FromSource(hostPkgs, _ build.PkgProvider, sourceManager *source.SourceManag
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for autoconf: %w", err)
 	}
+	source.SetLicenseHint("GPL-3.0-or-later", "autoconf README declares GPLv3+ with a separate exception file for some generated scripts")
 
 	var pkg AutoconfPkg
 	pkg.Source = source
