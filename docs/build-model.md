@@ -81,7 +81,8 @@ InputPkg(pkg Pkg, target string) (string, error) // 先构建，再由 Input 显
   **运行时依赖声明**。原来 `sysroot` 和 `runtime` 中属于目标系统的依赖都归到这里。
 
 最终 rootfs 打包阶段再决定哪些文件需要保留，例如统一剥离头文件、静态库、调试信息，
-或未来拆分为 `libfoo` / `libfoo-dev` 变体。内核头文件这类纯头文件包使用 `InstallSysroot`，
+或未来拆分为 `libfoo` / `libfoo-dev` 变体（具体方案见
+[rootfs-strip.md](rootfs-strip.md)）。内核头文件这类纯头文件包使用 `InstallSysroot`，
 不再需要单独角色。
 
 ### 传递依赖规则
