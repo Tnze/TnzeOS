@@ -30,30 +30,27 @@ func (a *Analyzer) ensureSourceComponent(src *pkgsource.SourcePkg) error {
 	}
 
 	var det *license.Detection
-	var url string
+	url := a.sourceURL(src.PkgName, src.PkgVersion)
 	if a.bundleMeta != nil {
-		if p := findBundlePackage(a.bundleMeta, src.PkgName, src.PkgVersion); p != nil {
-			url = p.URL
-			if p.License != nil {
-				d, err := detectionFromBundleLicense(a.bundleDir, p.License)
-				if err != nil {
-					return err
-				}
-				if hint != nil {
-					hintExpr := license.NormalizeExpression(hint.Expression)
-					if d.Expression != "" {
-						if hintExpr != license.NormalizeExpression(d.Expression) {
-							return fmt.Errorf("license hint %q conflicts with bundle metadata %q", hintExpr, d.Expression)
-						}
-					} else {
-						d, err = license.ApplyHint(d, hint)
-						if err != nil {
-							return err
-						}
+		if p := findBundlePackage(a.bundleMeta, src.PkgName, src.PkgVersion); p != nil && p.License != nil {
+			d, err := detectionFromBundleLicense(a.bundleDir, p.License)
+			if err != nil {
+				return err
+			}
+			if hint != nil {
+				hintExpr := license.NormalizeExpression(hint.Expression)
+				if d.Expression != "" {
+					if hintExpr != license.NormalizeExpression(d.Expression) {
+						return fmt.Errorf("license hint %q conflicts with bundle metadata %q", hintExpr, d.Expression)
+					}
+				} else {
+					d, err = license.ApplyHint(d, hint)
+					if err != nil {
+						return err
 					}
 				}
-				det = d
 			}
+			det = d
 		}
 	}
 
@@ -90,4 +87,18 @@ func (a *Analyzer) ensureSourceComponent(src *pkgsource.SourcePkg) error {
 	}, det)
 	a.sourceResolved[src] = true
 	return nil
+}
+
+func (a *Analyzer) sourceURL(name, version string) string {
+	if p := findBundlePackage(a.bundleMeta, name, version); p != nil {
+		return p.URL
+	}
+	if a.index != nil {
+		if pkg, ok := a.index.Package(name); ok {
+			if v, ok := pkg.Version(version); ok {
+				return v.URL
+			}
+		}
+	}
+	return ""
 }

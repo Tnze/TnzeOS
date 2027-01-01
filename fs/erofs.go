@@ -33,6 +33,9 @@ func (e *EroFSImagePkg) Category() build.PkgCategory { return build.CategoryDefa
 // Payloads implements [build.PayloadPkg].
 func (e *EroFSImagePkg) Payloads() []build.Pkg { return e.Pkgs }
 
+// ArtifactKind implements [compliance.ArtifactKindPkg].
+func (e *EroFSImagePkg) ArtifactKind() string { return "filesystem-image" }
+
 // Evaluate implements [build.Pkg].
 func (e *EroFSImagePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(e.EroFSUtils)

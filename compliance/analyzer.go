@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/index"
 	"github.com/Tnze/TnzeOS/license"
 	pkgsource "github.com/Tnze/TnzeOS/pkgs/source"
 )
@@ -29,6 +30,9 @@ type Options struct {
 	TargetDir string
 	// BundleDir is the source bundle being consumed, if any.
 	BundleDir string
+	// IndexFile is the upstream index used to resolve source URLs in index
+	// mode. It is ignored when BundleDir is set.
+	IndexFile string
 	// Cache overrides the default license cache under TargetDir/meta/licenses.
 	Cache *license.Cache
 }
@@ -47,6 +51,7 @@ type Analyzer struct {
 	cache      *license.Cache
 	bundleDir  string
 	bundleMeta *BundleMetadata
+	index      *index.Index
 
 	resolved       map[build.Pkg]*packageState
 	resolving      map[build.Pkg]bool
@@ -78,12 +83,19 @@ func NewAnalyzer(opts Options) (*Analyzer, error) {
 		resolving:      make(map[build.Pkg]bool),
 		sourceResolved: make(map[*pkgsource.SourcePkg]bool),
 	}
-	if opts.BundleDir != "" {
+	switch {
+	case opts.BundleDir != "":
 		meta, err := ReadBundleMetadata(opts.BundleDir)
 		if err != nil {
 			return nil, err
 		}
 		a.bundleMeta = meta
+	case opts.IndexFile != "":
+		idx, err := index.Load(opts.IndexFile)
+		if err != nil {
+			return nil, err
+		}
+		a.index = idx
 	}
 	return a, nil
 }

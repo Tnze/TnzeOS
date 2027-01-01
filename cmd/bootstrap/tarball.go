@@ -6,6 +6,7 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/bundles/bootstrap"
+	"github.com/Tnze/TnzeOS/compliance"
 )
 
 type TarballPkg struct {
@@ -26,6 +27,13 @@ func (t *TarballPkg) Version() string { return "1.0.0" }
 
 // Category implements [build.Pkg].
 func (t *TarballPkg) Category() build.PkgCategory { return build.CategoryDefault }
+
+// ArtifactKind implements [compliance.ArtifactKindPkg].
+func (t *TarballPkg) ArtifactKind() string { return "bootstrap" }
+
+// LegalSidecar implements [compliance.LegalSidecarPkg]. The SBOM and license
+// files are placed next to bootstrap.tar.gz rather than packed into it.
+func (t *TarballPkg) LegalSidecar() bool { return true }
 
 // Evaluate implements [build.Pkg].
 func (t *TarballPkg) Evaluate(ctx build.BuildContext) error {
@@ -63,4 +71,8 @@ func (t *TarballPkg) Evaluate(ctx build.BuildContext) error {
 	return ctx.Run("pack-bundle", cmd...)
 }
 
-var _ build.Pkg = (*TarballPkg)(nil)
+var (
+	_ build.Pkg                  = (*TarballPkg)(nil)
+	_ compliance.ArtifactKindPkg = (*TarballPkg)(nil)
+	_ compliance.LegalSidecarPkg = (*TarballPkg)(nil)
+)

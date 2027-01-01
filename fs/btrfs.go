@@ -33,6 +33,9 @@ func (b *BtrFSImagePkg) Category() build.PkgCategory { return build.CategoryDefa
 // Payloads implements [build.PayloadPkg].
 func (b *BtrFSImagePkg) Payloads() []build.Pkg { return b.Pkgs }
 
+// ArtifactKind implements [compliance.ArtifactKindPkg].
+func (b *BtrFSImagePkg) ArtifactKind() string { return "filesystem-image" }
+
 // Evaluate implements [build.Pkg].
 func (b *BtrFSImagePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(b.BtrFSUtils)

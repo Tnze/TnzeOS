@@ -526,24 +526,28 @@ ${TARGET}/
 ### 7.2 生成流程
 
 1. `buildcmd` 调用 `executor.Build(ctx, targets...)` 成功；
-2. `compliance.Analyzer.PackageInfo(root)` 提供构建前已校验的组件闭包和许可证
-   证言；产物输出路径由现有 `executor.OutputPath(root)` 获取，不修改
+2. `compliance.Analyzer.ExportLegalInfo(root, outputPath)`（内部通过
+   `PackageInfo(root)` 取构建前已校验的组件闭包和许可证证言）生成
+   legal-info；产物输出路径由现有 `executor.OutputPath(root)` 获取，不修改
    build/exec；
 3. 对每个根目标：
    - 若为 source bundle（`-gen-bundle` 路径）已由 `GenerateBundle` 写入
      `sbom.spdx.json`；
    - 否则用 `artifactComponents` 构造 `sbom.Manifest`，写入
      `${TARGET}/legal/.../sbom.spdx.json`，并复制许可证文本到同目录
-     `licenses/`；
-4. 许可证解析结果全部来自构建前已校验的 bundle/tarball/缓存，不再联网。
+     `licenses/`；重新导出时整体替换目录，避免残留旧文件；
+4. 许可证解析结果全部来自构建前已校验的 bundle/tarball/缓存，不再联网；
+5. `buildcmd` 构建成功后打印产物输出路径及对应 legal-info 路径。
 
 ### 7.3 bootstrap 的特殊处理
 
 - `bootstrap.tar.gz` 内容保持纯 `<name>-<version>` 包目录，不打包许可证和
   SBOM；
-- `cmd/bootstrap` 在构建成功后的导出阶段，把 `sbom.spdx.json`（和
-  `licenses/` 旁侧目录）额外放到 `bootstrap.tar.gz` 同目录，便于分发时
-  直接取用；这是终端产物导出动作，不是包构建输出内容；
+- `cmd/bootstrap.TarballPkg` 通过 `LegalSidecar()` 标记自己的输出目录是
+  终端分发位置；`buildcmd` 在 legal-info 导出后调用
+  `compliance.InstallLegalSidecar`，把 `sbom.spdx.json` 和 `licenses/`
+  额外放到 `bootstrap.tar.gz` 同目录（覆盖旧的旁侧文件、保留 tarball 本身），
+  便于分发时直接取用；这是终端产物导出动作，不是包构建输出内容；
 - 下一轮 `bootstrap` 只需 tarball 中的包目录作为 prebuilt；不要求 prebuilt
   携带许可证元数据；无许可证 prebuilt 作为构建工具合法。
 
@@ -557,8 +561,8 @@ ${TARGET}/
 | `fs/*.go` | 镜像/initramfs 包实现 `PayloadPkg`（返回 `Pkgs`） |
 | `bundles/rpi/zero_w.go`、`bundles/fspack/testrootfs.go` | 实现 `ComponentPkg` 返回 `ProjectComponent()` |
 | `cmd/bootstrap/tarball.go` | 无需打包许可证/SBOM；导出阶段在 tarball 旁生成 SBOM/许可证旁侧文件 |
-| `compliance/`（新增） | 图录制/遍历、`ComponentPkg`/`PayloadPkg` 接口、组件闭包与校验、`SourcePkg` 许可证解析、source bundle metadata v2 读取与 `EnrichBundle`、`CollectHints`/`CollectSourcePackages`；不导入或修改 `build/exec` |
-| `cmd/internal/buildcmd/run.go` | 在 `GenerateBundle` 后调用 `EnrichBundle`；在 `Download` 后、执行构建前调用 `Analyzer.Validate`；后续 legal-info 导出也接线于此 |
+| `compliance/`（新增） | 图录制/遍历、`ComponentPkg`/`PayloadPkg` 接口、组件闭包与校验、`SourcePkg` 许可证解析、source bundle metadata v2 读取与 `EnrichBundle`、`CollectHints`/`CollectSourcePackages`、产物 legal-info 导出（`ExportLegalInfo`、`InstallLegalSidecar`）与 `ArtifactKindPkg`/`LegalSidecarPkg` 接口；不导入或修改 `build/exec` |
+| `cmd/internal/buildcmd/run.go` | 在 `GenerateBundle` 后调用 `EnrichBundle`；在 `Download` 后、执行构建前调用 `Analyzer.Validate`；构建成功后调用 `ExportLegalInfo`，对实现 `LegalSidecarPkg` 的根产物调用 `InstallLegalSidecar`，并打印 out/legal 路径 |
 | `registries/`、`index/` | 无需改动；上游 registry 的 license 提示仅未来可选参考，不参与本流程 |
 | `docs/` | 新增本文；更新 `docs/registries.md` 中 SBOM/LICENSE 待定项 |
 

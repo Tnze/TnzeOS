@@ -41,6 +41,9 @@ func (f *F2FSImagePkg) Category() build.PkgCategory { return build.CategoryDefau
 // Payloads implements [build.PayloadPkg].
 func (f *F2FSImagePkg) Payloads() []build.Pkg { return f.Pkgs }
 
+// ArtifactKind implements [compliance.ArtifactKindPkg].
+func (f *F2FSImagePkg) ArtifactKind() string { return "filesystem-image" }
+
 // Evaluate implements [build.Pkg].
 func (f *F2FSImagePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(f.CoreUtils)

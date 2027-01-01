@@ -41,6 +41,9 @@ func (e *Ext4ImagePkg) Category() build.PkgCategory { return build.CategoryDefau
 // Payloads implements [build.PayloadPkg].
 func (e *Ext4ImagePkg) Payloads() []build.Pkg { return e.Pkgs }
 
+// ArtifactKind implements [compliance.ArtifactKindPkg].
+func (e *Ext4ImagePkg) ArtifactKind() string { return "filesystem-image" }
+
 // Evaluate implements [build.Pkg].
 func (e *Ext4ImagePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(e.CoreUtils)

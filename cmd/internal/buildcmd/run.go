@@ -107,6 +107,7 @@ func run(opts *Options, command Command) error {
 	analyzer, err := compliance.NewAnalyzer(compliance.Options{
 		TargetDir: opts.Target,
 		BundleDir: opts.BundleDir,
+		IndexFile: opts.IndexFile,
 	})
 	if err != nil {
 		return fmt.Errorf("create compliance analyzer: %w", err)
@@ -115,10 +116,10 @@ func run(opts *Options, command Command) error {
 		return fmt.Errorf("license validation failed: %w", err)
 	}
 
-	return buildTargets(ctx, env, targets)
+	return buildTargets(ctx, env, analyzer, targets)
 }
 
-func buildTargets(ctx context.Context, env *Env, targets []build.Pkg) (err error) {
+func buildTargets(ctx context.Context, env *Env, analyzer *compliance.Analyzer, targets []build.Pkg) (err error) {
 	jobServer, err := exec.JobServerFromEnv()
 	if err != nil {
 		return fmt.Errorf("failed to connect to inherited jobserver: %w", err)
@@ -160,7 +161,16 @@ func buildTargets(ctx context.Context, env *Env, targets []build.Pkg) (err error
 		if err != nil {
 			return fmt.Errorf("failed to resolve output path for %s: %w", pkg.Name(), err)
 		}
-		slog.Info("Build success", "pkg", pkg.Name(), "out", out)
+		legalDir, err := analyzer.ExportLegalInfo(pkg, out)
+		if err != nil {
+			return fmt.Errorf("failed to export legal info for %s: %w", pkg.Name(), err)
+		}
+		if sidecar, ok := pkg.(compliance.LegalSidecarPkg); ok && sidecar.LegalSidecar() {
+			if err := compliance.InstallLegalSidecar(legalDir, out); err != nil {
+				return fmt.Errorf("failed to export legal sidecar for %s: %w", pkg.Name(), err)
+			}
+		}
+		slog.Info("Build success", "pkg", pkg.Name(), "out", out, "legal", legalDir)
 	}
 	return nil
 }

@@ -65,6 +65,9 @@ func (f *FATImagePkg) Category() build.PkgCategory { return build.CategoryDefaul
 // Payloads implements [build.PayloadPkg].
 func (f *FATImagePkg) Payloads() []build.Pkg { return f.Pkgs }
 
+// ArtifactKind implements [compliance.ArtifactKindPkg].
+func (f *FATImagePkg) ArtifactKind() string { return "filesystem-image" }
+
 // Evaluate implements [build.Pkg].
 func (f *FATImagePkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(f.Bash)

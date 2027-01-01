@@ -109,6 +109,9 @@ func (i *InitramfsPkg) Category() build.PkgCategory { return build.CategoryDefau
 // Payloads implements [build.PayloadPkg].
 func (i *InitramfsPkg) Payloads() []build.Pkg { return i.Pkgs }
 
+// ArtifactKind implements [compliance.ArtifactKindPkg].
+func (i *InitramfsPkg) ArtifactKind() string { return "initramfs" }
+
 // Evaluate implements [build.Pkg].
 func (i *InitramfsPkg) Evaluate(ctx build.BuildContext) error {
 	comp, err := initramfsCompressorFor(i.Compression)
