@@ -1,8 +1,9 @@
 package cpio
 
 import (
+	"path/filepath"
+
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/pkgs/build/autoconf"
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
@@ -35,7 +36,19 @@ func (p *CpioPkg) Evaluate(ctx build.BuildContext) error {
 	// such as `extern int (*xstat) ();`. GCC 16 defaults to C23 where `()`
 	// means `(void)`, so build it as C17.
 	ctx.SetEnv("CFLAGS", "-std=gnu17")
-	return autoconf.Build(ctx, p.Source, configureArgs, nil)
+	src, err := ctx.InputPkg(p.Source, "source")
+	if err != nil {
+		return err
+	}
+	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+	if err := ctx.Run("configure", append([]string{filepath.Join(src, "configure")}, configureArgs...)...); err != nil {
+		return err
+	}
+	if err := ctx.Run("make", "make"); err != nil {
+		return err
+	}
+	return ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*CpioPkg)(nil)

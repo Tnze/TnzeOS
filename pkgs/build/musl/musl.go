@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/pkgs/build/autoconf"
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
@@ -76,7 +75,8 @@ func (p *MuslPkg) Evaluate(ctx build.BuildContext) error {
 		return err
 	}
 
-	autoconf.Setup(ctx)
+	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 	args := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=" + p.prefix(),

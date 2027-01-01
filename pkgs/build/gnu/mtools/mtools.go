@@ -1,8 +1,9 @@
 package mtools
 
 import (
+	"path/filepath"
+
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/pkgs/build/autoconf"
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
@@ -32,7 +33,19 @@ func (p *MToolsPkg) Category() build.PkgCategory { return build.CategoryDefault 
 // Evaluate implements [build.Pkg].
 func (p *MToolsPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(p.Base)
-	return autoconf.Build(ctx, p.Source, configureArgs, nil)
+	src, err := ctx.InputPkg(p.Source, "source")
+	if err != nil {
+		return err
+	}
+	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+	if err := ctx.Run("configure", append([]string{filepath.Join(src, "configure")}, configureArgs...)...); err != nil {
+		return err
+	}
+	if err := ctx.Run("make", "make"); err != nil {
+		return err
+	}
+	return ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*MToolsPkg)(nil)
