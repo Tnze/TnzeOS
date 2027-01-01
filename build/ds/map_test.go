@@ -14,7 +14,7 @@ func ExampleBTreeMap() {
 	m.Put("/etc", struct{}{})
 	m.Put("/var", struct{}{})
 
-	for path, _ := range m.AscendAll() {
+	for path := range m.AscendAll() {
 		fmt.Println(path)
 	}
 

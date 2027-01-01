@@ -17,13 +17,13 @@ func TestDiscoverGitHub(t *testing.T) {
 			TagName: "v3.31.6",
 			Assets: []*github.ReleaseAsset{
 				{
-					Name:               ptr("cmake-3.31.6.tar.gz"),
-					BrowserDownloadURL: ptr("https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6.tar.gz"),
-					Digest:             ptr("sha256:abc123"),
+					Name:               new("cmake-3.31.6.tar.gz"),
+					BrowserDownloadURL: new("https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6.tar.gz"),
+					Digest:             new("sha256:abc123"),
 				},
 				{
-					Name:               ptr("cmake-3.31.6.zip"),
-					BrowserDownloadURL: ptr("https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6.zip"),
+					Name:               new("cmake-3.31.6.zip"),
+					BrowserDownloadURL: new("https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6.zip"),
 				},
 			},
 		},
@@ -31,14 +31,14 @@ func TestDiscoverGitHub(t *testing.T) {
 			TagName:    "v3.31.5",
 			Prerelease: true,
 			Assets: []*github.ReleaseAsset{
-				{Name: ptr("cmake-3.31.5.tar.gz"), BrowserDownloadURL: ptr("https://example.com/cmake-3.31.5.tar.gz")},
+				{Name: new("cmake-3.31.5.tar.gz"), BrowserDownloadURL: new("https://example.com/cmake-3.31.5.tar.gz")},
 			},
 		},
 		{
 			TagName: "v3.30.0",
 			Assets: []*github.ReleaseAsset{
-				{Name: ptr("cmake-3.30.0.tar.xz"), BrowserDownloadURL: ptr("https://github.com/Kitware/CMake/releases/download/v3.30.0/cmake-3.30.0.tar.xz")},
-				{Name: ptr("checksums.txt"), BrowserDownloadURL: ptr("https://example.com/checksums.txt")},
+				{Name: new("cmake-3.30.0.tar.xz"), BrowserDownloadURL: new("https://github.com/Kitware/CMake/releases/download/v3.30.0/cmake-3.30.0.tar.xz")},
+				{Name: new("checksums.txt"), BrowserDownloadURL: new("https://example.com/checksums.txt")},
 			},
 		},
 	}
@@ -95,8 +95,8 @@ func TestDiscoverGitHubWithPicker(t *testing.T) {
 		{
 			TagName: "v1.0.0",
 			Assets: []*github.ReleaseAsset{
-				{Name: ptr("foo-linux-x86_64.tar.gz"), BrowserDownloadURL: ptr("https://example.com/foo-linux-x86_64.tar.gz")},
-				{Name: ptr("foo-1.0.0.tar.gz"), BrowserDownloadURL: ptr("https://example.com/foo-1.0.0.tar.gz")},
+				{Name: new("foo-linux-x86_64.tar.gz"), BrowserDownloadURL: new("https://example.com/foo-linux-x86_64.tar.gz")},
+				{Name: new("foo-1.0.0.tar.gz"), BrowserDownloadURL: new("https://example.com/foo-1.0.0.tar.gz")},
 			},
 		},
 	}
@@ -202,5 +202,3 @@ func TestDiscoverGitHubArchive(t *testing.T) {
 		t.Errorf("Hash = %q, want empty", v.Hash)
 	}
 }
-
-func ptr[T any](v T) *T { return &v }

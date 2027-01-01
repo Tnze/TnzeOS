@@ -94,8 +94,7 @@ func runExitError(t *testing.T, code int) error {
 	if err == nil {
 		t.Fatal("helper process unexpectedly succeeded")
 	}
-	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) {
+	if _, ok := errors.AsType[*exec.ExitError](err); !ok {
 		t.Fatalf("helper error is not *exec.ExitError: %v", err)
 	}
 	return err

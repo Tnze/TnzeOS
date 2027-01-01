@@ -3,6 +3,7 @@ package exec
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"testing/fstest"
 
@@ -201,12 +202,7 @@ func TestBuildPathsUseRuntimeClosureNotBuildClosure(t *testing.T) {
 	toolRP := resolveForTest(t, tool)
 	buildPaths := collectBuildPaths(root)
 	has := func(p string) bool {
-		for _, got := range buildPaths {
-			if got == p {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(buildPaths, p)
 	}
 	if !has(toolRP.outputPath) {
 		t.Fatalf("build paths %v missing tool itself", buildPaths)

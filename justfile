@@ -8,6 +8,10 @@ vet:
     go vet ./...
     go vet -vettool=target/vet ./...
 
+# Run gopls check with hint-level diagnostics
+gopls-check:
+    find build cmd compliance index license pkgs registries sbom vet -name '*.go' -not -path '*/testdata/*' | xargs gopls check -severity=hint
+
 # Cleanup target directory
 clean:
     # overlayfs leaves mode 0000 work dirs behind; only directories need fixing up
