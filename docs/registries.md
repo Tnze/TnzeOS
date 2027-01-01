@@ -363,7 +363,7 @@ bundle 是**用户选定的版本集合的固化**：一旦发布/确定，里�
 bundle 应该包含哪些包，**不是**由 bundle 工具或任何静态清单独立推导
 的，而是**构建图自己推导出来的**：
 
-- `bundles/bootstrap.FromSource` 构建 root bundle 时，每个 `pkgs/*` 的
+- `pkgs/bundles/bootstrap.FromSource` 构建 root bundle 时，每个 `pkgs/build/*` 的
   `FromSource` 都会调用 `sourceManager.Fetch(name)`。也就是说，
   "构建图构建期间"天然就是"收集全部软件包集合"的过程；
 - `Fetch` 不需要专门的"发现模式"：它正常返回一个代表源码 tarball 的
@@ -482,7 +482,7 @@ FetchVersion(name, ver)  // 显式指定版本
    实例**（现状中 gcc 被 Fetch 三次、glibc/python/binutils 各两次都是
    同一 tarball，去重后只下载一次）。
 
-现有 `Fetch` 里从文件名反推版本的逻辑删除；各 `pkgs/*` 的
+现有 `Fetch` 里从文件名反推版本的逻辑删除；各 `pkgs/build/*` 的
 `sourceManager.Fetch(name)` 调用方式不变。
 
 ### 下载接口

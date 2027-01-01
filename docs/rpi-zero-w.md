@@ -32,26 +32,26 @@ Raspberry Pi 的 GPU 固件流程为：
 
 ### 1. 主机工具与镜像基础
 
-- [x] `pkgs/gnu/cpio`：GNU cpio，用于生成 cpio 格式 initramfs。
-- [x] `pkgs/gnu/mtools`：提供 `mcopy` 等工具，直接写 FAT 镜像，无需挂载。
-- [x] `pkgs/dosfstools`：提供 `mkfs.fat`。
-- [x] `fs.FATImagePkg`：把一组包的内容打成 FAT32 镜像。
-- [x] `fs.InitramfsPkg`：把一组包的内容打成 `initramfs.cpio*`，支持
+- [x] `pkgs/build/gnu/cpio`：GNU cpio，用于生成 cpio 格式 initramfs。
+- [x] `pkgs/build/gnu/mtools`：提供 `mcopy` 等工具，直接写 FAT 镜像，无需挂载。
+- [x] `pkgs/build/dosfstools`：提供 `mkfs.fat`。
+- [x] `images.FATImagePkg`：把一组包的内容打成 FAT32 镜像。
+- [x] `images.InitramfsPkg`：把一组包的内容打成 `initramfs.cpio*`，支持
   gzip、bzip2、xz、lzma、zstd、lzip 和不压缩，默认 gzip。
-- [x] `pkgs/linux.KernelDTBsPkg`（`KernelPkg.DTBs()`）：构建并安装内核设备树。
+- [x] `pkgs/build/linux.KernelDTBsPkg`（`KernelPkg.DTBs()`）：构建并安装内核设备树。
 
 ### 2. 板级启动文件
 
-- [x] `bundles/rpi.BootFilesPkg`：直接从 `raspi-firmware` 源码包拷贝 `boot/`
+- [x] `pkgs/bundles/rpi.BootFilesPkg`：直接从 `raspi-firmware` 源码包拷贝 `boot/`
   固件文件，并组合内核镜像、DTB、initramfs 和 `config.txt` / `cmdline.txt`，
   产出启动分区目录树。
-- [ ] 用 `fs.NewFATImage` 把 `BootFilesPkg` 包装成最终的 FAT 启动分区。
+- [ ] 用 `images.NewFATImage` 把 `BootFilesPkg` 包装成最终的 FAT 启动分区。
 
 ### 3. ARMv6 目标工具链与内核
 
 - [ ] 为 Raspberry Pi Zero W 准备 ARMv6 工具链。不需要使用
-  `bundles/bootstrap` 的交叉 GCC（那套只服务于 bootstrap 自身），而是两条路：
-  - 用 `pkgs/llvm.ClangPkg` 构建带 ARM backend 的 clang，目标包通过
+  `pkgs/bundles/bootstrap` 的交叉 GCC（那套只服务于 bootstrap 自身），而是两条路：
+  - 用 `pkgs/build/llvm.ClangPkg` 构建带 ARM backend 的 clang，目标包通过
     `--target=arm-linux-gnueabihf` 以及 `-march=armv6 -mfpu=vfp -mfloat-abi=hard`
     编译；
   - 或者为 RPi 单独构建一套 ARMv6 hard-float 交叉 GCC。
@@ -70,33 +70,33 @@ Raspberry Pi 的 GPU 固件流程为：
 - [ ] 生成设备树（`KernelPkg.DTBs()`）并确认包含
   `dtbs/bcm2835-rpi-zero-w.dtb`。
 - [ ] Clang backend 需要包含 ARM：使用 `cmd/linuxkernel -arch arm` 时
-  `pkgs/llvm` 会自动把 `LLVM_TARGETS_TO_BUILD` 设为 `X86;ARM`，因此首次
+  `pkgs/build/llvm` 会自动把 `LLVM_TARGETS_TO_BUILD` 设为 `X86;ARM`，因此首次
   需要重新编译 clang。
 
 ### 4. initramfs 与根文件系统
 
 - [ ] 编写最小 initramfs `/init`：挂载 `/proc`、`/sys`、`/dev`，等待
   root 分区，挂载 EROFS，`switch_root` 到 rootfs 的 `/sbin/init`。
-- [ ] 用 `fs.NewInitramfs` 打包 initramfs（可先用静态链接的 BusyBox 或一个
+- [ ] 用 `images.NewInitramfs` 打包 initramfs（可先用静态链接的 BusyBox 或一个
   极小的静态 C 程序作为 `/init`）。
 - [ ] 组装 rootfs：glibc/musl + `s6`、`s6-linux-init`、`execline`、
   `skalibs`，以及基础工具（coreutils、bash 等）。
 - [ ] 使用 `s6-linux-init-maker` 生成 `/etc/s6-linux-init/current` 和
   `/sbin/init`，并准备首批服务（getty、mount、日志等）。
-- [ ] 用 `fs.NewEroFSImage` 把 rootfs 打成 EROFS 镜像。
+- [ ] 用 `images.NewEroFSImage` 把 rootfs 打成 EROFS 镜像。
 
 ### 5. 板级装配与验证
 
-- [ ] `bundles/rpi` 提供完整的 Zero W 包集合，组装启动分区与 rootfs。
+- [ ] `pkgs/bundles/rpi` 提供完整的 Zero W 包集合，组装启动分区与 rootfs。
 - [ ] `cmd/rpizero` 作为构建入口，输出 FAT 和 EROFS 两个镜像。
 - [ ] 在设备上验证启动，记录串口日志并补齐缺失驱动、配置和服务。
 
 ## 当前已落地的基础模块说明
 
-- `fs.NewFATImage(hostPkgs, pkgs...)`：把 `pkgs` 挂载/合并到 `/sysroot`，
+- `images.NewFATImage(hostPkgs, pkgs...)`：把 `pkgs` 挂载/合并到 `/sysroot`，
   创建 `output.vfat.img`（默认 64M FAT32，卷标 `BOOT`），再用 `mcopy` 把
   `/sysroot` 下的文件复制到镜像根目录。
-- `fs.NewInitramfs(hostPkgs, compression, pkgs...)`：把 `pkgs` 合并到
+- `images.NewInitramfs(hostPkgs, compression, pkgs...)`：把 `pkgs` 合并到
   `/sysroot`，通过 `find | cpio --format=newc` 生成压缩或未压缩的
   initramfs，输出文件名根据压缩格式为 `initramfs.cpio.gz`、`.bz2`、
   `.xz`、`.lzma`、`.zst`、`.lz` 或 `.cpio`。Linux 内核 initramfs

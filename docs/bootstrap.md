@@ -10,7 +10,7 @@ bootstrap bundle 只包含重建自举工具链所必需的关键路径包（工
 
 ## 目录结构
 
-- `bundles/bootstrap`：bootstrap 的包定义。
+- `pkgs/bundles/bootstrap`：bootstrap 的包定义。
   - `bundle.go` 定义 `Bundle` 结构体（所有软件包字段）和 `FromPrebuilts`、
     `FromSource` 两个构造函数；
   - `cross.go` 定义 Canadian cross 的交叉 gcc；
@@ -27,7 +27,7 @@ bootstrap bundle 只包含重建自举工具链所必需的关键路径包（工
 ## 初始环境：prebuilts 集合
 
 `${TARGET}/prebuilts/` 下的每个目录对应一个 prebuilt 软件包，目录名格式为
-`<name>-<version>-<sha3-256>`（64 个十六进制字符）。`bundles/bootstrap` 的
+`<name>-<version>-<sha3-256>`（64 个十六进制字符）。`pkgs/bundles/bootstrap` 的
 `FromPrebuilts` 扫描该目录，用正则匹配目录名，为 `Bundle` 的每个字段填入
 `*prebuilt.PrebuiltPkg`；找不到必需包时报错，并手工修正包之间的运行时依赖
 （例如 `glibc` 依赖内核头文件、`gcc` 依赖 gmp/mpfr/mpc/binutils 等）。
@@ -36,7 +36,7 @@ bootstrap bundle 只包含重建自举工具链所必需的关键路径包（工
 
 ## 源码包
 
-`bundles/bootstrap.FromSource(prebuilts, sourceManager, options)` 用
+`pkgs/bundles/bootstrap.FromSource(prebuilts, sourceManager, options)` 用
 `source.SourceManager` 从 `${TARGET}/dl` 获取每个包的源码 tarball，然后按
 依赖顺序创建源码包：
 
@@ -48,7 +48,7 @@ bootstrap bundle 只包含重建自举工具链所必需的关键路径包（工
 4. 用交叉工具链构建目标工具链和库：glibc、binutils、coreutils、util-linux、
    bash、gawk、gmp/mpfr/mpc、grep、sed、bison、tar、gzip、xz、bzip2、make、m4。
 
-每个 `pkgs/*` 包的 `FromSource` 函数自己调用 `sourceManager.Fetch(name)`、
+每个 `pkgs/build/*` 包的 `FromSource` 函数自己调用 `sourceManager.Fetch(name)`、
 设置字段并调用 `build.FillDeps` 解析依赖。第一次 bootstrap 需要一个可用的
 prebuilt 集合；之后就可以用本次构建出的结果替换它。
 
@@ -128,5 +128,5 @@ aarch64 的 prebuilt 归档，反过来也一样。不同架构（或不同 buil
 
 对于依赖数量超过内核 overlay 层数上限的软件包（例如后续的 Python、systemd），
 可以把一组包合并进一个 bundle 类型，让 executor 只看到更少的挂载层；也可以
-参照 `bundles/bootstrap.Bundle` 的做法，用一个 provider 统一解析依赖。
+参照 `pkgs/bundles/bootstrap.Bundle` 的做法，用一个 provider 统一解析依赖。
 参见 [DESIGN.md](../DESIGN.md) 的 “Bundles” 一节。

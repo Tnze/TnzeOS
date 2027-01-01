@@ -1,6 +1,6 @@
 # Linux kernel
 
-`pkgs/linux` 提供以下软件包：
+`pkgs/build/linux` 提供以下软件包：
 
 - `linux.KernelPkg`：构建内核本体 `vmlinux` 和完整的 kernel objtree，支持
   native 和 cross 构建。

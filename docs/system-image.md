@@ -7,7 +7,7 @@
 ## 目标
 
 - 镜像的构建输入只有 **prebuilt bootstrap + source bundle**：
-  - prebuilt bootstrap（`bundles/bootstrap` 的 `FromPrebuilts`）提供初始的宿主机
+  - prebuilt bootstrap（`pkgs/bundles/bootstrap` 的 `FromPrebuilts`）提供初始的宿主机
     工具环境；
   - 其余宿主机工具、目标工具链、目标系统软件包和镜像本身全部由源码包编译得到。
 - prebuilt bootstrap 只作为构建工具，不作为目标系统内容的来源；目标系统内容一律
@@ -56,8 +56,8 @@ HostPkgs 与 TargetPkgs 不引入新的依赖角色，沿用 [build-model.md](bu
 
 ### 3. 镜像包显式选取 TargetPkgs 成员
 
-- 分区镜像由普通包生成：`fs.FATImagePkg` 生成 FAT 引导分区镜像，
-  `fs.EroFSImagePkg` 生成 EROFS 根文件系统镜像。它们与普通包一样输出到
+- 分区镜像由普通包生成：`images.FATImagePkg` 生成 FAT 引导分区镜像，
+  `images.EroFSImagePkg` 生成 EROFS 根文件系统镜像。它们与普通包一样输出到
   `${TARGET}/out/...`。
 - 镜像内容由板级定义从 TargetPkgs 中**显式选取**后传给镜像包，不存在"打包全部
   TargetPkgs 成员"的隐式规则。每个分区只包含自己需要的包，避免构建期内容或另一
@@ -84,7 +84,7 @@ HostPkgs 与 TargetPkgs 不引入新的依赖角色，沿用 [build-model.md](bu
 
 ### 5. 板级 bundle 只描述差异
 
-板级 bundle（例如 `bundles/rpi`）负责：
+板级 bundle（例如 `pkgs/bundles/rpi`）负责：
 
 - 选择目标 CPU 架构/三元组、内核配置/设备树等板级参数；
 - 列出目标系统所需的用户态包与板级组装包，构造 TargetPkgs；

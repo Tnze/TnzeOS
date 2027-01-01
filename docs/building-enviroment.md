@@ -92,4 +92,4 @@ ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
 Bundle（实现了 `build.PkgProvider` 的普通 `build.Pkg`）仍然有用：它能统一
 解析 `dep-name` 标签，减少包定义里需要逐个声明的字段，例如
-`bundles/bootstrap.Bundle`。参见 [DESIGN.md](../DESIGN.md) 的 “Bundles” 一节。
+`pkgs/bundles/bootstrap.Bundle`。参见 [DESIGN.md](../DESIGN.md) 的 “Bundles” 一节。

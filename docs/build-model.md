@@ -293,15 +293,15 @@ root 合并、sysroot 合并、JobServer、日志与 bwrap 参数拼装等实现
 
 - `build/build.go`、`build/desc.go`：删除 `PkgDesc`、`Descriptor`、`ExtraConfig`、`HashString`；
   `Pkg` 改为 `Name/Version/Category/Evaluate`；新增 `BuildContext` 的 `Install*` / `Input*` 系列方法。
-- 各 `pkgs/*`：增加 `Name/Version/Category`（可用 `PkgBase`）；`Evaluate` 中显式调用
+- 各 `pkgs/build/*`：增加 `Name/Version/Category`（可用 `PkgBase`）；`Evaluate` 中显式调用
   `InstallBuild` / `InstallSysroot` / `InputPkg` 等；去掉 `Descriptor()` 和 `build.HashString`。
-- `pkgs/gnu/gcc`：GMP/MPFR/MPC/libc/binutils 等运行时依赖使用 `InstallSysroot` 声明；
+- `pkgs/build/gnu/gcc`：GMP/MPFR/MPC/libc/binutils 等运行时依赖使用 `InstallSysroot` 声明；
   当 GCC 被 `InstallBuild` 作为构建工具时，其 `runtimeDepSet` 会一并放入 `/`。
 - `pkgs/prebuilt`：`RuntimeDeps` 只通过 `InstallSysroot` 声明，不再同时 `InstallBuild`。
 - `build/exec/`：实现录制 Context、内部计划与哈希、传递依赖集合计算、步骤解释执行、固定 JobServer 路径。
 - `pkgs/source`：源码 tarball 改为 `InputFile`（带内容摘要）。
-- `pkgs/gnu/diffutils`、`pkgs/python`：`config.site` 改为 `InputString`（或 `InputBlob`），删除 `os.CreateTemp`。
-- `pkgs/gnu/gcc/sysroot.go`：使用 `InputPkg` 暴露输入，不再使用 `build.FullName` 拼 target 名。
+- `pkgs/build/gnu/diffutils`、`pkgs/build/python`：`config.site` 改为 `InputString`（或 `InputBlob`），删除 `os.CreateTemp`。
+- `pkgs/build/gnu/gcc/sysroot.go`：使用 `InputPkg` 暴露输入，不再使用 `build.FullName` 拼 target 名。
 - `cmd/bootstrap/tarball.go`：bundle 成员使用 `InputPkg` 声明并挂载。
 - `cmd/bootstrap/main.go`、`cmd/clang/main.go`、`pkgs/prebuilt`：最终输出路径改从 Executor 获取或按
   prebuilt 规则计算。

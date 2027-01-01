@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/bundles/bootstrap"
 	"github.com/Tnze/TnzeOS/compliance"
+	"github.com/Tnze/TnzeOS/pkgs/bundles/bootstrap"
 )
 
 type TarballPkg struct {

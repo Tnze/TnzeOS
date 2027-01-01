@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/Tnze/TnzeOS/build/source"
-	"github.com/Tnze/TnzeOS/bundles/bootstrap"
+	"github.com/Tnze/TnzeOS/pkgs/bundles/bootstrap"
 )
 
 func TestBundleRoundTrip(t *testing.T) {

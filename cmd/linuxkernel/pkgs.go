@@ -8,11 +8,11 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
-	"github.com/Tnze/TnzeOS/bundles/base"
-	"github.com/Tnze/TnzeOS/bundles/bootstrap"
-	"github.com/Tnze/TnzeOS/pkgs/gnu"
-	"github.com/Tnze/TnzeOS/pkgs/linux"
-	"github.com/Tnze/TnzeOS/pkgs/llvm"
+	"github.com/Tnze/TnzeOS/pkgs/build/gnu"
+	"github.com/Tnze/TnzeOS/pkgs/build/linux"
+	"github.com/Tnze/TnzeOS/pkgs/build/llvm"
+	"github.com/Tnze/TnzeOS/pkgs/bundles/base"
+	"github.com/Tnze/TnzeOS/pkgs/bundles/bootstrap"
 )
 
 type kernelOptions struct {

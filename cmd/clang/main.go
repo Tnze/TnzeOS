@@ -1,4 +1,4 @@
-// Command clang builds the Clang toolchain bundle from pkgs/llvm, serving
+// Command clang builds the Clang toolchain bundle from pkgs/build/llvm, serving
 // as a harness to test that recipe.
 package main
 
@@ -9,10 +9,10 @@ import (
 	"runtime"
 
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/bundles/base"
 	"github.com/Tnze/TnzeOS/cmd/internal/buildcmd"
-	"github.com/Tnze/TnzeOS/pkgs/gnu"
-	"github.com/Tnze/TnzeOS/pkgs/llvm"
+	"github.com/Tnze/TnzeOS/pkgs/build/gnu"
+	"github.com/Tnze/TnzeOS/pkgs/build/llvm"
+	"github.com/Tnze/TnzeOS/pkgs/bundles/base"
 )
 
 type command struct {

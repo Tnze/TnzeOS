@@ -7,8 +7,8 @@ import (
 	"runtime"
 
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/bundles/bootstrap"
 	"github.com/Tnze/TnzeOS/cmd/internal/buildcmd"
+	"github.com/Tnze/TnzeOS/pkgs/bundles/bootstrap"
 )
 
 type command struct {

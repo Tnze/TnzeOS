@@ -1,4 +1,4 @@
-// Command rpi builds the Raspberry Pi Zero W filesystem images from bundles/rpi.
+// Command rpi builds the Raspberry Pi Zero W filesystem images from pkgs/bundles/rpi.
 package main
 
 import (
@@ -6,8 +6,8 @@ import (
 	"fmt"
 
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/bundles/rpi"
 	"github.com/Tnze/TnzeOS/cmd/internal/buildcmd"
+	"github.com/Tnze/TnzeOS/pkgs/bundles/rpi"
 )
 
 type command struct{}

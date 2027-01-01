@@ -13,9 +13,9 @@ import (
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/exec"
 	"github.com/Tnze/TnzeOS/build/source"
-	"github.com/Tnze/TnzeOS/bundles/bootstrap"
 	"github.com/Tnze/TnzeOS/compliance"
 	"github.com/Tnze/TnzeOS/license"
+	"github.com/Tnze/TnzeOS/pkgs/bundles/bootstrap"
 )
 
 // Env is the build environment passed to a command after common setup.

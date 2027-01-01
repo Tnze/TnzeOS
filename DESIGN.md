@@ -107,7 +107,7 @@ type MyPackage struct {
 dependencies against the target provider. A provider is anything implementing
 `build.PkgProvider` (`AllPkgs() iter.Seq[Pkg]`); `build.SimpleProvider` adapts
 a package list and `build.MultiProvider` merges providers. A bundle such as
-`bundles/bootstrap.Bundle` doubles as both host and target provider.
+`pkgs/bundles/bootstrap.Bundle` doubles as both host and target provider.
 
 The `PkgDesc` is the identity of a package. Its name, version, category,
 configuration and full dependency tree are hashed, so two packages with the
@@ -162,7 +162,7 @@ an individual package and mounts them as usual, but `build.FillDeps` can
 resolve `dep-name` tags against the whole bundle at once, so consumers only
 need a few fields instead of listing every tool in the tree.
 
-The bootstrap bundle (`bundles/bootstrap.Bundle`) plays both roles:
+The bootstrap bundle (`pkgs/bundles/bootstrap.Bundle`) plays both roles:
 `FromPrebuilts` fills it from an existing `${TARGET}/prebuilts` directory
 (producing `*prebuilt.PrebuiltPkg` placeholders), and `FromSource` fills it
 with source packages that rebuild the same set. See

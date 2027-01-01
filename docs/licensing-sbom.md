@@ -53,7 +53,7 @@
    一个源码包通常对应一个上游组件；同一 tarball 被多个包使用（如 `linux`
    与 `linux-headers`）时是同一个组件。
 2. **项目自有内容**：TnzeOS 配方中嵌入/生成的文件，例如
-   `bundles/rpi/config.txt`、`cmdline.txt`、`bundles/fspack` 的测试文件、
+   `pkgs/bundles/rpi/config.txt`、`cmdline.txt`、`pkgs/bundles/fspack` 的测试文件、
    配方内的脚本与补丁。它们不是 `SourcePkg`，由对应包通过
    `compliance.ComponentPkg` 显式声明为项目组件（组件名 `tnzeos`，Apache-2.0，
    许可证文本取仓库根目录 `LICENSE`，嵌入工具内）。
@@ -401,13 +401,13 @@ artifactComponents(a) =
 |---|---|
 | `pkgs/source.SourcePkg` | 增加 `Component` 字段与 hint API，实现 `compliance.ComponentPkg`；由 compliance 分析层在构建前填充组件 |
 | `cmd/bootstrap.TarballPkg` | 通过 `InputPkg` 遍历 bundle 成员已自动归属；如实现 `PayloadPkg` 显式返回 `AllPkgs()` 亦可，内容一致 |
-| `fs.EroFSImagePkg`、`fs.FATImagePkg`、ext4/f2fs/btrfs 镜像包、`fs.InitramfsPkg` | 实现 `PayloadPkg`，返回构造函数传入的 `Pkgs` |
-| `bundles/rpi.BootFilesPkg` | 实现 `ComponentPkg` 返回 `license.ProjectComponent()`（嵌入 `config.txt`/`cmdline.txt`）；其 firmware/kernel/dtbs/initramfs 已通过 `InputPkg` 自动归属 |
-| `bundles/rpi` 的 `TargetPkgs.Firmware`（直接使用 SourcePkg） | 源码组件自动归属 |
-| `bundles/fspack.TestRootfsPkg` | 实现 `ComponentPkg` 返回 `license.ProjectComponent()`（手写 rootfs 测试内容） |
-| `bundles/base.hostBasePkg` | 实现 `PayloadPkg` 返回空列表（元包本身无输出，成员通过 `InstallSysroot` 提供） |
-| `pkgs/linux` 的 kernel image/dtbs/modules | 源码组件自动归属（`InputPkg` SourcePkg / KernelPkg） |
-| `pkgs/gnu/gcc.LibGCCPkg` | 通过 `InputPkg(GCC)` 自动归属到 gcc 组件 |
+| `images.EroFSImagePkg`、`images.FATImagePkg`、ext4/f2fs/btrfs 镜像包、`images.InitramfsPkg` | 实现 `PayloadPkg`，返回构造函数传入的 `Pkgs` |
+| `pkgs/bundles/rpi.BootFilesPkg` | 实现 `ComponentPkg` 返回 `license.ProjectComponent()`（嵌入 `config.txt`/`cmdline.txt`）；其 firmware/kernel/dtbs/initramfs 已通过 `InputPkg` 自动归属 |
+| `pkgs/bundles/rpi` 的 `TargetPkgs.Firmware`（直接使用 SourcePkg） | 源码组件自动归属 |
+| `pkgs/bundles/fspack.TestRootfsPkg` | 实现 `ComponentPkg` 返回 `license.ProjectComponent()`（手写 rootfs 测试内容） |
+| `pkgs/bundles/base.hostBasePkg` | 实现 `PayloadPkg` 返回空列表（元包本身无输出，成员通过 `InstallSysroot` 提供） |
+| `pkgs/build/linux` 的 kernel image/dtbs/modules | 源码组件自动归属（`InputPkg` SourcePkg / KernelPkg） |
+| `pkgs/build/gnu/gcc.LibGCCPkg` | 通过 `InputPkg(GCC)` 自动归属到 gcc 组件 |
 | prebuilt 包 | 不增加声明；作为构建工具允许无许可证 |
 
 无其它许可证声明需要逐个 recipe 编写。
@@ -558,8 +558,8 @@ ${TARGET}/
 | `license/`（新增） | `Component` / `SourceRef` / `File` 类型、SPDX 表达式校验、SPDX license/exception ID 静态数据（embed）与文本匹配语料、tarball 候选文件收集与解压读取、文本匹配/REUSE/源码扫描、`LicenseRef-*` 生成、证据缓存、`ProjectComponent()`、hint/override 合并 |
 | `sbom/`（新增） | `Manifest` 内部模型、组件闭包辅助、`Exporter` 接口、SPDX 2.3 JSON 导出器（后续 CycloneDX） |
 
-| `fs/*.go` | 镜像/initramfs 包实现 `PayloadPkg`（返回 `Pkgs`） |
-| `bundles/rpi/zero_w.go`、`bundles/fspack/testrootfs.go` | 实现 `ComponentPkg` 返回 `ProjectComponent()` |
+| `pkgs/images/*.go` | 镜像/initramfs 包实现 `PayloadPkg`（返回 `Pkgs`） |
+| `pkgs/bundles/rpi/zero_w.go`、`pkgs/bundles/fspack/testrootfs.go` | 实现 `ComponentPkg` 返回 `ProjectComponent()` |
 | `cmd/bootstrap/tarball.go` | 无需打包许可证/SBOM；导出阶段在 tarball 旁生成 SBOM/许可证旁侧文件 |
 | `compliance/`（新增） | 图录制/遍历、`ComponentPkg`/`PayloadPkg` 接口、组件闭包与校验、`SourcePkg` 许可证解析、source bundle metadata v2 读取与 `EnrichBundle`、`CollectHints`/`CollectSourcePackages`、产物 legal-info 导出（`ExportLegalInfo`、`InstallLegalSidecar`）与 `ArtifactKindPkg`/`LegalSidecarPkg` 接口；不导入或修改 `build/exec` |
 | `cmd/internal/buildcmd/run.go` | 在 `GenerateBundle` 后调用 `EnrichBundle`；在 `Download` 后、执行构建前调用 `Analyzer.Validate`；构建成功后调用 `ExportLegalInfo`，对实现 `LegalSidecarPkg` 的根产物调用 `InstallLegalSidecar`，并打印 out/legal 路径 |
