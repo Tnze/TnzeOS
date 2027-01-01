@@ -1,4 +1,4 @@
-package s6linuxinit
+package skarnet
 
 import (
 	"path/filepath"
@@ -9,7 +9,7 @@ import (
 
 // https://skarnet.org/software/s6-linux-init/s6-linux-init-1.2.0.2.tar.gz
 
-var configureArgs = []string{
+var s6LinuxInitConfigureArgs = []string{
 	"--prefix=/usr",
 	"--sysconfdir=/etc",
 	"--skeldir=/etc/s6-linux-init/skel",
@@ -77,7 +77,7 @@ func (p *S6LinuxInitPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
+	args := append([]string{filepath.Join(src, "configure")}, s6LinuxInitConfigureArgs...)
 	if p.Target != "" {
 		args = append(args, "--host="+p.Target)
 	}

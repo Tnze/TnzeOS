@@ -1,4 +1,4 @@
-package skalibs
+package skarnet
 
 import (
 	"testing"
@@ -9,16 +9,16 @@ import (
 
 // Version is a test fixture: the production recipe derives the version from
 // the source tarball.
-const Version = "2.16.0.0"
+const skalibsVersion = "2.16.0.0"
 
-func TestIdentity(t *testing.T) {
-	src := &source.SourcePkg{PkgName: "skalibs", PkgVersion: Version}
+func TestSkalibsIdentity(t *testing.T) {
+	src := &source.SourcePkg{PkgName: "skalibs", PkgVersion: skalibsVersion}
 	p := &SkalibsPkg{Source: src}
 	if p.Name() != "skalibs" {
 		t.Fatalf("Name() = %q, want skalibs", p.Name())
 	}
-	if p.Version() != Version {
-		t.Fatalf("Version() = %q, want %q", p.Version(), Version)
+	if p.Version() != skalibsVersion {
+		t.Fatalf("Version() = %q, want %q", p.Version(), skalibsVersion)
 	}
 	if p.Category() != build.CategoryDefault {
 		t.Fatalf("Category() = %v, want default", p.Category())
@@ -32,11 +32,11 @@ func TestIdentity(t *testing.T) {
 
 func TestCrossArgs(t *testing.T) {
 	native := &SkalibsPkg{}
-	if len(native.args()) != len(configureArgs) {
-		t.Fatalf("native args = %v, want only configureArgs", native.args())
+	if len(native.args()) != len(skalibsConfigureArgs) {
+		t.Fatalf("native args = %v, want only skalibsConfigureArgs", native.args())
 	}
 	cross := &SkalibsPkg{Target: "aarch64-linux-gnu"}
-	if len(cross.args()) <= len(configureArgs) {
+	if len(cross.args()) <= len(skalibsConfigureArgs) {
 		t.Fatalf("cross args = %v, want extra sysdeps", cross.args())
 	}
 }

@@ -1,4 +1,4 @@
-package execline
+package skarnet
 
 import (
 	"path/filepath"
@@ -7,21 +7,22 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/source"
 )
 
-// https://skarnet.org/software/execline/execline-2.10.0.0.tar.gz
+// https://skarnet.org/software/s6/s6-2.15.1.1.tar.gz
 
-var configureArgs = []string{
+var s6ConfigureArgs = []string{
 	"--prefix=/usr",
 	"--with-include=/sysroot/usr/include",
 	"--with-lib=/sysroot/usr/lib",
 	"--with-sysdeps=/sysroot/usr/lib/skalibs/sysdeps",
 }
 
-// ExeclinePkg builds execline, the scripting language used by s6.
-type ExeclinePkg struct {
+// S6Pkg builds s6, the process supervision suite.
+type S6Pkg struct {
 	Source *source.SourcePkg
 	Base   build.Pkg
 
-	Skalibs build.Pkg
+	Skalibs  build.Pkg
+	Execline build.Pkg
 
 	// CC and TargetBinUtils are the compiler and binutils used to build. Set
 	// them explicitly, also for a native build.
@@ -39,23 +40,24 @@ type ExeclinePkg struct {
 }
 
 // Name implements [build.Pkg].
-func (p *ExeclinePkg) Name() string {
+func (p *S6Pkg) Name() string {
 	if p.PkgName != "" {
 		return p.PkgName
 	}
-	return "execline"
+	return "s6"
 }
 
 // Version implements [build.Pkg].
-func (p *ExeclinePkg) Version() string { return p.Source.Version() }
+func (p *S6Pkg) Version() string { return p.Source.Version() }
 
 // Category implements [build.Pkg].
-func (p *ExeclinePkg) Category() build.PkgCategory { return build.CategoryDefault }
+func (p *S6Pkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
-func (p *ExeclinePkg) Evaluate(ctx build.BuildContext) error {
+func (p *S6Pkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(p.Base)
 	ctx.InstallSysroot(p.Skalibs)
+	ctx.InstallSysroot(p.Execline)
 	ctx.InstallBuild(p.CC)
 	ctx.InstallBuild(p.TargetBinUtils)
 	ctx.InstallSysroot(p.LibC)
@@ -68,7 +70,7 @@ func (p *ExeclinePkg) Evaluate(ctx build.BuildContext) error {
 
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
-	args := append([]string{filepath.Join(src, "configure")}, configureArgs...)
+	args := append([]string{filepath.Join(src, "configure")}, s6ConfigureArgs...)
 	if p.Target != "" {
 		args = append(args, "--host="+p.Target)
 	}
@@ -81,4 +83,4 @@ func (p *ExeclinePkg) Evaluate(ctx build.BuildContext) error {
 	return ctx.Run("make-install", "make", "-C", src, "install", "DESTDIR="+ctx.Output())
 }
 
-var _ build.Pkg = (*ExeclinePkg)(nil)
+var _ build.Pkg = (*S6Pkg)(nil)
