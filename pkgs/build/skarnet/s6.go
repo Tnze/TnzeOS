@@ -9,13 +9,6 @@ import (
 
 // https://skarnet.org/software/s6/s6-2.15.1.1.tar.gz
 
-var s6ConfigureArgs = []string{
-	"--prefix=/usr",
-	"--with-include=/sysroot/usr/include",
-	"--with-lib=/sysroot/usr/lib",
-	"--with-sysdeps=/sysroot/usr/lib/skalibs/sysdeps",
-}
-
 // S6Pkg builds s6, the process supervision suite.
 type S6Pkg struct {
 	Source *source.SourcePkg
@@ -70,7 +63,13 @@ func (p *S6Pkg) Evaluate(ctx build.BuildContext) error {
 
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
-	args := append([]string{filepath.Join(src, "configure")}, s6ConfigureArgs...)
+	args := []string{
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--with-include=/sysroot/usr/include",
+		"--with-lib=/sysroot/usr/lib",
+		"--with-sysdeps=/sysroot/usr/lib/skalibs/sysdeps",
+	}
 	if p.Target != "" {
 		args = append(args, "--host="+p.Target)
 	}

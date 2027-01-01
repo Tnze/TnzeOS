@@ -9,17 +9,6 @@ import (
 
 // https://skarnet.org/software/skalibs/skalibs-2.16.0.0.tar.gz
 
-var skalibsConfigureArgs = []string{"--prefix=/usr"}
-
-// crossSysdeps are the runtime sysdeps that skalibs cannot autodetect when
-// cross-compiling. The values describe a modern Linux target.
-var skalibsCrossSysdeps = []string{
-	"--with-sysdep-devurandom=yes",
-	"--with-sysdep-posixspawnearlyreturn=no",
-	"--with-sysdep-procselfexe=/proc/self/exe",
-	"--with-sysdep-selectinfinite=yes",
-}
-
 // SkalibsPkg builds skalibs, the C library used by the skarnet.org software.
 type SkalibsPkg struct {
 	Source *source.SourcePkg
@@ -42,9 +31,16 @@ type SkalibsPkg struct {
 
 // args returns the configure arguments for the selected build mode.
 func (p *SkalibsPkg) args() []string {
-	args := append([]string{}, skalibsConfigureArgs...)
+	args := []string{"--prefix=/usr"}
 	if p.Target != "" {
-		args = append(args, skalibsCrossSysdeps...)
+		// Runtime sysdeps that skalibs cannot autodetect when cross-compiling.
+		// The values describe a modern Linux target.
+		args = append(args,
+			"--with-sysdep-devurandom=yes",
+			"--with-sysdep-posixspawnearlyreturn=no",
+			"--with-sysdep-procselfexe=/proc/self/exe",
+			"--with-sysdep-selectinfinite=yes",
+		)
 	}
 	return args
 }

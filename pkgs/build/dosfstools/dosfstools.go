@@ -9,11 +9,6 @@ import (
 
 // https://github.com/dosfstools/dosfstools/releases/download/v4.2/dosfstools-4.2.tar.gz
 
-var configureArgs = []string{
-	"--prefix=/usr",
-	"--enable-compat-symlinks",
-}
-
 // DosFSToolsPkg builds dosfstools, which provides mkfs.fat and fsck.fat.
 type DosFSToolsPkg struct {
 	Source *source.SourcePkg
@@ -38,7 +33,11 @@ func (p *DosFSToolsPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
-	if err := ctx.Run("configure", append([]string{filepath.Join(src, "configure")}, configureArgs...)...); err != nil {
+	if err := ctx.Run("configure",
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--enable-compat-symlinks",
+	); err != nil {
 		return err
 	}
 	if err := ctx.Run("make", "make"); err != nil {

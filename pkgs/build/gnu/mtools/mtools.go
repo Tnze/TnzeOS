@@ -9,11 +9,6 @@ import (
 
 // https://ftp.gnu.org/gnu/mtools/mtools-4.0.50.tar.bz2
 
-var configureArgs = []string{
-	"--prefix=/usr",
-	"--disable-nls",
-}
-
 // MToolsPkg builds mtools, which provides mformat, mcopy and mmd for
 // manipulating FAT filesystem images without mounting them.
 type MToolsPkg struct {
@@ -39,7 +34,11 @@ func (p *MToolsPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
-	if err := ctx.Run("configure", append([]string{filepath.Join(src, "configure")}, configureArgs...)...); err != nil {
+	if err := ctx.Run("configure",
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--disable-nls",
+	); err != nil {
 		return err
 	}
 	if err := ctx.Run("make", "make"); err != nil {

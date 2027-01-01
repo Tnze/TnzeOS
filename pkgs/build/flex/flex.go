@@ -9,8 +9,6 @@ import (
 
 // https://github.com/westes/flex/releases/download/v2.6.4/flex-2.6.4.tar.lz
 
-var configureArgs = []string{"--prefix=/usr"}
-
 // FlexPkg builds flex for the host platform.
 type FlexPkg struct {
 	Source *source.SourcePkg
@@ -35,7 +33,7 @@ func (p *FlexPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
-	if err := ctx.Run("configure", append([]string{filepath.Join(src, "configure")}, configureArgs...)...); err != nil {
+	if err := ctx.Run("configure", filepath.Join(src, "configure"), "--prefix=/usr"); err != nil {
 		return err
 	}
 	if err := ctx.Run("make", "make"); err != nil {

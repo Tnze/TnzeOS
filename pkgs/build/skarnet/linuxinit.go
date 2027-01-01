@@ -9,15 +9,6 @@ import (
 
 // https://skarnet.org/software/s6-linux-init/s6-linux-init-1.2.0.2.tar.gz
 
-var s6LinuxInitConfigureArgs = []string{
-	"--prefix=/usr",
-	"--sysconfdir=/etc",
-	"--skeldir=/etc/s6-linux-init/skel",
-	"--with-include=/sysroot/usr/include",
-	"--with-lib=/sysroot/usr/lib",
-	"--with-sysdeps=/sysroot/usr/lib/skalibs/sysdeps",
-}
-
 // S6LinuxInitPkg builds s6-linux-init, the s6-based init for Linux.
 type S6LinuxInitPkg struct {
 	Source *source.SourcePkg
@@ -77,7 +68,15 @@ func (p *S6LinuxInitPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 
-	args := append([]string{filepath.Join(src, "configure")}, s6LinuxInitConfigureArgs...)
+	args := []string{
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--sysconfdir=/etc",
+		"--skeldir=/etc/s6-linux-init/skel",
+		"--with-include=/sysroot/usr/include",
+		"--with-lib=/sysroot/usr/lib",
+		"--with-sysdeps=/sysroot/usr/lib/skalibs/sysdeps",
+	}
 	if p.Target != "" {
 		args = append(args, "--host="+p.Target)
 	}

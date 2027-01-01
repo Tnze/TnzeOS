@@ -9,13 +9,6 @@ import (
 
 // https://skarnet.org/software/execline/execline-2.10.0.0.tar.gz
 
-var execlineConfigureArgs = []string{
-	"--prefix=/usr",
-	"--with-include=/sysroot/usr/include",
-	"--with-lib=/sysroot/usr/lib",
-	"--with-sysdeps=/sysroot/usr/lib/skalibs/sysdeps",
-}
-
 // ExeclinePkg builds execline, the scripting language used by s6.
 type ExeclinePkg struct {
 	Source *source.SourcePkg
@@ -68,7 +61,13 @@ func (p *ExeclinePkg) Evaluate(ctx build.BuildContext) error {
 
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
-	args := append([]string{filepath.Join(src, "configure")}, execlineConfigureArgs...)
+	args := []string{
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--with-include=/sysroot/usr/include",
+		"--with-lib=/sysroot/usr/lib",
+		"--with-sysdeps=/sysroot/usr/lib/skalibs/sysdeps",
+	}
 	if p.Target != "" {
 		args = append(args, "--host="+p.Target)
 	}

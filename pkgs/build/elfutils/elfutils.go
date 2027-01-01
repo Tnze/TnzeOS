@@ -9,16 +9,6 @@ import (
 
 // https://sourceware.org/ftp/elfutils/0.197/elfutils-0.197.tar.bz2
 
-var configureArgs = []string{
-	"--prefix=/usr",
-	"--disable-demangler",
-	"--disable-nls",
-	// debuginfod needs libmicrohttpd and libcurl, which are not part of the
-	// base bundle. The kernel only needs libelf.
-	"--disable-debuginfod",
-	"--disable-libdebuginfod",
-}
-
 // ElfutilsPkg builds elfutils, which provides libelf and libdw, for the host
 // platform.
 type ElfutilsPkg struct {
@@ -49,7 +39,16 @@ func (p *ElfutilsPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
-	if err := ctx.Run("configure", append([]string{filepath.Join(src, "configure")}, configureArgs...)...); err != nil {
+	if err := ctx.Run("configure",
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--disable-demangler",
+		"--disable-nls",
+		// debuginfod needs libmicrohttpd and libcurl, which are not part of the
+		// base bundle. The kernel only needs libelf.
+		"--disable-debuginfod",
+		"--disable-libdebuginfod",
+	); err != nil {
 		return err
 	}
 	if err := ctx.Run("make", "make"); err != nil {

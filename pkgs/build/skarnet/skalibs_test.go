@@ -32,11 +32,11 @@ func TestSkalibsIdentity(t *testing.T) {
 
 func TestCrossArgs(t *testing.T) {
 	native := &SkalibsPkg{}
-	if len(native.args()) != len(skalibsConfigureArgs) {
-		t.Fatalf("native args = %v, want only skalibsConfigureArgs", native.args())
+	if args := native.args(); len(args) != 1 || args[0] != "--prefix=/usr" {
+		t.Fatalf("native args = %v, want only --prefix=/usr", args)
 	}
 	cross := &SkalibsPkg{Target: "aarch64-linux-gnu"}
-	if len(cross.args()) <= len(skalibsConfigureArgs) {
+	if len(cross.args()) <= len(native.args()) {
 		t.Fatalf("cross args = %v, want extra sysdeps", cross.args())
 	}
 }

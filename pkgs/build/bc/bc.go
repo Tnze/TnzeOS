@@ -9,14 +9,6 @@ import (
 
 // https://ftp.gnu.org/gnu/bc/bc-1.08.2.tar.gz
 
-var (
-	configureArgs = []string{"--prefix=/usr"}
-	// The out-of-tree build wants to regenerate the pre-built .info files,
-	// which needs makeinfo and writes to the read-only source tree. Leave the
-	// shipped .info files alone.
-	makeArgs = []string{"MAKEINFO=true"}
-)
-
 // BcPkg builds GNU bc for the host platform.
 type BcPkg struct {
 	Source *source.SourcePkg
@@ -41,13 +33,16 @@ func (p *BcPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
-	if err := ctx.Run("configure", append([]string{filepath.Join(src, "configure")}, configureArgs...)...); err != nil {
+	if err := ctx.Run("configure", filepath.Join(src, "configure"), "--prefix=/usr"); err != nil {
 		return err
 	}
-	if err := ctx.Run("make", append([]string{"make"}, makeArgs...)...); err != nil {
+	// The out-of-tree build wants to regenerate the pre-built .info files,
+	// which needs makeinfo and writes to the read-only source tree. Leave the
+	// shipped .info files alone.
+	if err := ctx.Run("make", "make", "MAKEINFO=true"); err != nil {
 		return err
 	}
-	return ctx.Run("make-install", append(append([]string{"make"}, makeArgs...), "install", "DESTDIR="+ctx.Output())...)
+	return ctx.Run("make-install", "make", "MAKEINFO=true", "install", "DESTDIR="+ctx.Output())
 }
 
 var _ build.Pkg = (*BcPkg)(nil)

@@ -9,11 +9,6 @@ import (
 
 // https://ftp.gnu.org/gnu/cpio/cpio-2.15.tar.bz2
 
-var configureArgs = []string{
-	"--prefix=/usr",
-	"--disable-nls",
-}
-
 // CpioPkg builds GNU cpio for the host platform.
 type CpioPkg struct {
 	Source *source.SourcePkg
@@ -42,7 +37,11 @@ func (p *CpioPkg) Evaluate(ctx build.BuildContext) error {
 	}
 	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
-	if err := ctx.Run("configure", append([]string{filepath.Join(src, "configure")}, configureArgs...)...); err != nil {
+	if err := ctx.Run("configure",
+		filepath.Join(src, "configure"),
+		"--prefix=/usr",
+		"--disable-nls",
+	); err != nil {
 		return err
 	}
 	if err := ctx.Run("make", "make"); err != nil {
