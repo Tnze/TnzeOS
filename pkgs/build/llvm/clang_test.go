@@ -14,7 +14,11 @@ type testPkg struct {
 func (p *testPkg) Evaluate(build.BuildContext) error { return nil }
 
 func newTestPkg(name string) *testPkg {
-	return &testPkg{PkgBase: build.PkgBase{PkgName: name, PkgVersion: "1", PkgCategory: build.CategoryDefault}}
+	pkg := &testPkg{}
+	pkg.PkgName = name
+	pkg.PkgVersion = "1"
+	pkg.PkgCategory = build.CategoryDefault
+	return pkg
 }
 
 func TestClangExplicitTargets(t *testing.T) {

@@ -2,6 +2,7 @@ package gcc
 
 import (
 	"fmt"
+	"runtime"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
@@ -16,10 +17,7 @@ import (
 //  3. the complete cross GCC, built against glibc-initial.
 //
 // buildPkgs supplies the host compiler and build tools used to build the
-// compilers themselves. hostPkgs provides the remaining host packages needed
-// by the builds (for example Python for glibc). crossBinUtilsPkg is the
-// binutils package targeting the cross target, and linuxHeadersPkg is mounted
-// in the target sysroot.
+// compilers themselves.
 //
 // extraConfigureArgs is appended to the configure arguments of both the
 // initial and the final GCC, for target options such as --with-arch.
@@ -27,25 +25,20 @@ import (
 // The returned GCCPkg is the complete cross compiler. Its target runtime
 // packages are available through TargetLibGCC and TargetLibStdCXX.
 func CrossFromSource(
-	buildPkgs, hostPkgs build.PkgProvider,
-	crossBinUtilsPkg build.BinUtilsPkg,
+	buildPkgs build.PkgProvider,
 	linuxHeadersPkg build.Pkg,
 	sourceManager *source.SourceManager,
-	crossTriplets, triplets gnu.PlatformTriplets,
+	targetTriplet string,
 	extraConfigureArgs []string,
 ) (*GCCPkg, error) {
-	crossHostPkgs := build.MultiProvider{
-		build.SimpleProvider{crossBinUtilsPkg},
-		hostPkgs,
-	}
-
+	buildTriplet := gnu.TargetTriplet(runtime.GOARCH)
 	// gcc-initial
 	gccInitialPkg, err := FromSourceInitial(
 		buildPkgs,
-		crossHostPkgs,
+		buildPkgs,
 		build.SimpleProvider{linuxHeadersPkg},
 		sourceManager,
-		crossTriplets,
+		gnu.PlatformTriplets{Build: buildTriplet, Host: buildTriplet, Target: targetTriplet},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gcc-initial pkg: %w", err)
@@ -58,12 +51,12 @@ func CrossFromSource(
 	// selected as the target binutils.
 	glibcInitial, err := glibc.FromSource(
 		build.MultiProvider{
-			build.SimpleProvider{gccInitialPkg, crossBinUtilsPkg},
-			hostPkgs,
+			build.SimpleProvider{gccInitialPkg},
+			buildPkgs,
 		},
 		build.SimpleProvider{linuxHeadersPkg},
 		sourceManager,
-		triplets,
+		gnu.PlatformTriplets{Build: buildTriplet, Host: buildTriplet, Target: targetTriplet},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create glibc-initial pkg: %w", err)
@@ -72,10 +65,10 @@ func CrossFromSource(
 	// cross-gcc
 	crossGCCPkg, err := FromSource(
 		buildPkgs,
-		crossHostPkgs,
+		buildPkgs,
 		build.SimpleProvider{linuxHeadersPkg, glibcInitial},
 		sourceManager,
-		crossTriplets,
+		gnu.PlatformTriplets{Build: buildTriplet, Host: buildTriplet, Target: targetTriplet},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create final cross gcc pkg: %w", err)

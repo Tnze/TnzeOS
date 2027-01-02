@@ -5,6 +5,8 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/build/linux"
+	"github.com/Tnze/TnzeOS/pkgs/bundles/base"
 	"github.com/Tnze/TnzeOS/pkgs/bundles/bootstrap"
 	"github.com/Tnze/TnzeOS/pkgs/images"
 )
@@ -29,12 +31,22 @@ func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager
 		return nil, err
 	}
 
-	hostPkgs, err := NewHostPkgs(prebuilts, sourceManager, variant)
+	baseHostTools, err := base.FromSource(prebuilts, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("rpi: resolve host tools: %w", err)
+	}
+
+	linuxHeaders, err := linux.HeadersFromSource(build.MultiProvider{prebuilts, baseHostTools}, sourceManager)
 	if err != nil {
 		return nil, err
 	}
 
-	targetPkgs, err := NewTargetPkgs(hostPkgs, sourceManager, variant)
+	hostPkgs, err := NewHostPkgs(prebuilts, baseHostTools, linuxHeaders, sourceManager, variant)
+	if err != nil {
+		return nil, err
+	}
+
+	targetPkgs, err := NewTargetPkgs(hostPkgs, linuxHeaders, sourceManager, variant)
 	if err != nil {
 		return nil, err
 	}

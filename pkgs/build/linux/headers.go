@@ -32,7 +32,7 @@ type HeaderPkg struct {
 	Arch string
 }
 
-func FromSource(hostPkgs build.PkgProvider, sourceManager *source.SourceManager) (*HeaderPkg, error) {
+func HeadersFromSource(hostPkgs build.PkgProvider, sourceManager *source.SourceManager) (*HeaderPkg, error) {
 	var pkg HeaderPkg
 	source, err := sourceManager.Fetch("linux")
 	if err != nil {

@@ -129,7 +129,7 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	var bundle Bundle
 
 	// linux-headers
-	linuxHeadersPkg, err := linux.FromSource(
+	linuxHeadersPkg, err := linux.HeadersFromSource(
 		build.MultiProvider{prebuilts, build.SimpleProvider{rsyncPkg}},
 		sourceManager,
 	)
@@ -147,17 +147,14 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 
 	// cross gcc
 	hostTools := build.MultiProvider{
-		build.SimpleProvider{hostPythonPkg},
+		build.SimpleProvider{hostPythonPkg, hostCrossBinUtilsPkg},
 		prebuilts,
 	}
 	hostCrossGCCPkg, err := gcc.CrossFromSource(
-		prebuilts,
 		hostTools,
-		hostCrossBinUtilsPkg,
 		linuxHeadersPkg,
 		sourceManager,
-		crossToolsTriplets,
-		triplets,
+		target,
 		nil,
 	)
 	if err != nil {

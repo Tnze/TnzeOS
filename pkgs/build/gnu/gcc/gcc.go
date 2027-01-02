@@ -33,7 +33,8 @@ type GCCPkg struct {
 	CC      build.Toolchain
 	// TargetCC is used to compile libc++ for target platform. This is required
 	// in case of Build != Host, the generated compiler could not run on build machine.
-	TargetCC build.Toolchain
+	TargetCC           build.Toolchain
+	BuildCrossBinUtils build.BinUtilsPkg
 
 	// Packages runs on host
 
@@ -41,10 +42,6 @@ type GCCPkg struct {
 	HostMPFR          build.Pkg
 	HostMPC           build.Pkg
 	HostCrossBinUtils build.BinUtilsPkg
-	// BuildCrossBinUtils is the target binutils that runs on the build
-	// machine. It differs from HostCrossBinUtils when the compiler's host is
-	// not the build machine (Canadian cross).
-	BuildCrossBinUtils build.BinUtilsPkg
 
 	// Packages runs on target
 
@@ -113,13 +110,11 @@ func FromSource(
 		return nil, fmt.Errorf("failed to fill dependencies for gcc: %w", err)
 	}
 
+	if err = build.SelectBinUtils(&pkg.BuildCrossBinUtils, buildPkgs, triplets.Target); err != nil {
+		return nil, fmt.Errorf("could not found a build-machine binutils targeting %s in provided buildPkgs", triplets.Target)
+	}
 	if err = build.SelectBinUtils(&pkg.HostCrossBinUtils, hostPkgs, triplets.Target); err != nil {
 		return nil, fmt.Errorf("could not found a binutils targeting %s in provided hostPkgs", triplets.Target)
-	}
-	if triplets.Build != triplets.Host {
-		if err = build.SelectBinUtils(&pkg.BuildCrossBinUtils, buildPkgs, triplets.Target); err != nil {
-			return nil, fmt.Errorf("could not found a build-machine binutils targeting %s in provided buildPkgs", triplets.Target)
-		}
 	}
 
 	// Set the target sysroot package before filling dependencies below.
@@ -185,13 +180,11 @@ func FromSourceInitial(
 		return nil, fmt.Errorf("failed to fill dependencies for gcc: %w", err)
 	}
 
+	if err = build.SelectBinUtils(&pkg.BuildCrossBinUtils, buildPkgs, triplets.Target); err != nil {
+		return nil, fmt.Errorf("could not found a build-machine binutils targeting %s in provided buildPkgs", triplets.Target)
+	}
 	if err = build.SelectBinUtils(&pkg.HostCrossBinUtils, hostPkgs, triplets.Target); err != nil {
 		return nil, fmt.Errorf("could not found a binutils targeting %s in provided hostPkgs", triplets.Target)
-	}
-	if triplets.Build != triplets.Host {
-		if err = build.SelectBinUtils(&pkg.BuildCrossBinUtils, buildPkgs, triplets.Target); err != nil {
-			return nil, fmt.Errorf("could not found a build-machine binutils targeting %s in provided buildPkgs", triplets.Target)
-		}
 	}
 
 	var sysrootPkgs sysrootPkg
@@ -353,6 +346,7 @@ func (g *GCCPkg) declareDependencies(ctx build.BuildContext) {
 	if g.TargetCC.ToolchainBundle != nil {
 		ctx.InstallBuild(g.TargetCC)
 	}
+	ctx.InstallBuild(g.BuildCrossBinUtils)
 
 	ctx.InstallSysroot(g.HostGMP)
 	ctx.InstallSysroot(g.HostMPFR)
@@ -360,12 +354,7 @@ func (g *GCCPkg) declareDependencies(ctx build.BuildContext) {
 	for _, dep := range g.CC.RuntimeDeps {
 		ctx.InstallSysroot(dep)
 	}
-	if g.BuildCrossBinUtils != nil {
-		ctx.InstallBuild(g.BuildCrossBinUtils)
-		ctx.InstallSysroot(g.HostCrossBinUtils)
-	} else {
-		ctx.InstallBuild(g.HostCrossBinUtils)
-	}
+	ctx.InstallSysroot(g.HostCrossBinUtils)
 }
 
 func (g *GCCPkg) setEnv(ctx build.BuildContext) {

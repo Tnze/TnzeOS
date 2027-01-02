@@ -23,13 +23,6 @@ type KernelPkg struct {
 	Source build.Pkg
 	Base   build.Pkg
 
-	// Flex and BC generate the Kconfig parser and the time conversion
-	// constants. The released source tarball already ships the generated
-	// kconfig parser, but timeconst.h is produced at build time from
-	// kernel/time/timeconst.bc by bc.
-	Flex build.Pkg
-	BC   build.Pkg
-
 	// CrossCC and CrossBinUtils are the target compiler and binutils used when
 	// Target is set. The host tools come from the common base bundle.
 	CrossCC       build.Pkg
@@ -170,8 +163,6 @@ func (k *KernelPkg) Evaluate(ctx build.BuildContext) error {
 
 func (k *KernelPkg) installBuildDeps(ctx build.BuildContext) {
 	ctx.InstallBuild(k.Base)
-	ctx.InstallBuild(k.Flex)
-	ctx.InstallBuild(k.BC)
 	if k.CrossCC != nil {
 		ctx.InstallBuild(k.CrossCC)
 	}

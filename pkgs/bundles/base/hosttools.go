@@ -27,6 +27,7 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/build/perl"
 	"github.com/Tnze/TnzeOS/pkgs/build/pkgconf"
 	"github.com/Tnze/TnzeOS/pkgs/build/python"
+	"github.com/Tnze/TnzeOS/pkgs/build/rsync"
 	"github.com/Tnze/TnzeOS/pkgs/build/zlib"
 	"github.com/Tnze/TnzeOS/pkgs/build/zstd"
 	"github.com/Tnze/TnzeOS/pkgs/bundles/bootstrap"
@@ -62,6 +63,7 @@ type HostToolsBundle struct {
 	Zstd     build.Pkg
 	ZLib     build.Pkg
 	NCurses  build.Pkg
+	Rsync    build.Pkg
 
 	Cpio       build.Pkg
 	DosFSTools build.Pkg
@@ -86,6 +88,9 @@ func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager
 	}
 	if b.NCurses, err = ncurses.FromSource(prebuilts, prebuilts, sourceManager, triplets); err != nil {
 		return nil, fmt.Errorf("base: resolve ncurses: %w", err)
+	}
+	if b.Rsync, err = rsync.FromSource(prebuilts, prebuilts, sourceManager, triplets); err != nil {
+		return nil, fmt.Errorf("base: resolve rsync: %w", err)
 	}
 
 	if b.CMake, err = cmake.FromSource(prebuilts, prebuilts, sourceManager, triplets); err != nil {
@@ -174,20 +179,14 @@ func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager
 	}
 	b.MTools = &mtools.MToolsPkg{Source: mtoolsSrc, Base: b.Base}
 
+	provider := build.MultiProvider{b.prebuilts, b}
 	if b.ErofsUtils, err = erofsutils.FromSource(
-		b.HostPkgs(), b.HostPkgs(), sourceManager, triplets,
+		provider, provider, sourceManager, triplets,
 	); err != nil {
 		return nil, fmt.Errorf("base: resolve erofs-utils: %w", err)
 	}
 
 	return b, nil
-}
-
-// HostPkgs returns a provider combining the prebuilt bootstrap bundle with the
-// source-built host tools in this bundle. Use it as a project's base HostPkgs
-// provider and add target-specific toolchains on top.
-func (b *HostToolsBundle) HostPkgs() build.PkgProvider {
-	return build.MultiProvider{b.prebuilts, b}
 }
 
 // NewHostBase returns a meta package describing a host build environment: the
@@ -243,6 +242,7 @@ func (b *HostToolsBundle) AllPkgs() iter.Seq[build.Pkg] {
 			b.Zstd,
 			b.ZLib,
 			b.NCurses,
+			b.Rsync,
 			b.Cpio,
 			b.DosFSTools,
 			b.MTools,

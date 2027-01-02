@@ -50,22 +50,13 @@ type TargetPkgs struct {
 
 // NewTargetPkgs resolves the Raspberry Pi target packages for the given image
 // variant using hostPkgs as build tools.
-func NewTargetPkgs(hostPkgs *HostPkgs, sourceManager *source.SourceManager, variant string) (*TargetPkgs, error) {
-	if hostPkgs == nil {
-		return nil, fmt.Errorf("rpi: hostPkgs is nil")
-	}
-	if hostPkgs.Clang == nil || hostPkgs.CrossBinUtils == nil || hostPkgs.CrossGCC == nil || hostPkgs.LinuxHeaders == nil {
-		return nil, fmt.Errorf("rpi: hostPkgs is not fully resolved")
-	}
+func NewTargetPkgs(hostPkgs *HostPkgs, linuxHeaders build.Pkg, sourceManager *source.SourceManager, variant string) (*TargetPkgs, error) {
 	variant, err := normalizeVariant(variant)
 	if err != nil {
 		return nil, err
 	}
 	target, _ := variantTarget(variant)
 
-	// Python is needed by kernel module code generators (for example DRM_MSM
-	// in multi_v7_defconfig/arm64 defconfig).
-	kernelBase := hostPkgs.NewHostBase("rpi-kernel-base", hostPkgs.Clang, hostPkgs.Elfutils, hostPkgs.OpenSSL, hostPkgs.Python)
 	linuxSrc, err := sourceManager.Fetch("linux")
 	if err != nil {
 		return nil, fmt.Errorf("rpi: fetch linux source: %w", err)
@@ -80,9 +71,7 @@ func NewTargetPkgs(hostPkgs *HostPkgs, sourceManager *source.SourceManager, vari
 		}
 		kernel := &linux.KernelPkg{
 			Source:        linuxSrc,
-			Base:          kernelBase,
-			Flex:          hostPkgs.Flex,
-			BC:            hostPkgs.BC,
+			Base:          hostPkgs.baseHostTools.NewHostBase("kernel-base"),
 			Arch:          arch,
 			Defconfig:     defconfig,
 			ConfigOptions: rootfsKernelConfigOptions(),
@@ -190,15 +179,14 @@ func NewTargetPkgs(hostPkgs *HostPkgs, sourceManager *source.SourceManager, vari
 		PkgVersion:    "1",
 	}
 
-	headers := hostPkgs.LinuxHeaders
-	targetPkgs.LinuxHeaders = headers
+	targetPkgs.LinuxHeaders = linuxHeaders
 	targetPkgs.LibGCC = hostPkgs.CrossGCC.TargetLibGCC()
 	targetPkgs.LibStdCXX = hostPkgs.CrossGCC.TargetLibStdCXX()
 
 	hostTriplet := gnu.TargetTriplet(runtime.GOARCH)
 	targetTriplets := gnu.PlatformTriplets{Build: hostTriplet, Host: target, Target: target}
 
-	libc, err := glibc.FromSource(hostPkgs, build.SimpleProvider{headers}, sourceManager, targetTriplets)
+	libc, err := glibc.FromSource(hostPkgs, build.SimpleProvider{linuxHeaders}, sourceManager, targetTriplets)
 	if err != nil {
 		return nil, fmt.Errorf("rpi: resolve glibc for %s: %w", target, err)
 	}
