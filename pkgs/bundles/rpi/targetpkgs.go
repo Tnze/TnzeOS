@@ -101,6 +101,7 @@ func NewTargetPkgs(hostPkgs *HostPkgs, sourceManager *source.SourceManager) (*Ta
 	if err != nil {
 		return nil, fmt.Errorf("rpi: resolve compiler-rt builtins: %w", err)
 	}
+	builtins.CompilerTarget = ZeroWCompilerTarget
 	clangPkg.AddTargetRuntimeDep(ZeroWTarget, builtins)
 
 	libc, err := glibc.FromSource(hostPkgs, build.SimpleProvider{headers}, sourceManager, targetTriplets)

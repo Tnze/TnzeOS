@@ -264,10 +264,6 @@ func (p *ClangPkg) Evaluate(ctx build.BuildContext) error {
 		// includes, so force <cstdint> into every C++ TU to compile LLVM with a
 		// current GCC.
 		"-DCMAKE_CXX_FLAGS=-include cstdint",
-		// Clang runs as a build tool; link its executables statically against
-		// libstdc++ and libgcc so it does not need the GCC package (or a
-		// separately packaged runtime copy) in consuming build roots.
-		"-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc",
 	}
 	configure = append(configure, p.ExtraCMakeArgs...)
 

@@ -16,6 +16,10 @@ const (
 	ZeroWArch = "arm"
 	// ZeroWTarget is the GNU triplet of the target toolchain.
 	ZeroWTarget = "arm-linux-gnueabihf"
+	// ZeroWCompilerTarget is the compiler triple used for compiler-rt builtins.
+	// The BCM2835 core is ARMv6, while compiler-rt's plain arm builtins use
+	// ARMv7 assembly.
+	ZeroWCompilerTarget = "armv6-linux-gnueabihf"
 	// ZeroWDefconfig is the kernel defconfig for BCM2835 boards.
 	ZeroWDefconfig = "bcm2835_defconfig"
 	// ZeroWDTB is the device tree path relative to the KernelDTBsPkg dtbs/

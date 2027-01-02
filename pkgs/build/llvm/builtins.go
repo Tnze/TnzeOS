@@ -50,11 +50,6 @@ func BuiltinsFromSource(hostPkgs build.PkgProvider, sourceManager *source.Source
 	pkg.Source = src
 	pkg.Target = triplets.Host
 	pkg.CompilerTarget = triplets.Host
-	if rest, ok := strings.CutPrefix(triplets.Host, "arm-"); ok {
-		// compiler-rt's plain arm builtins use ARMv7 assembly, which is not
-		// available on older cores. Build the portable C builtins for ARMv6.
-		pkg.CompilerTarget = "armv6-" + rest
-	}
 	if err := build.SelectToolchain(&pkg.CC, hostPkgs, triplets.Host); err != nil {
 		return nil, fmt.Errorf("failed to select toolchain for compiler-rt: %w", err)
 	}
