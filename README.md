@@ -27,7 +27,8 @@ go run ./cmd/bootstrap -arch aarch64 -target target-aarch64
 [docs/building-enviroment.md](docs/building-enviroment.md)，构建模型见
 [docs/build-model.md](docs/build-model.md)，rootfs 过滤与 strip 见
 [docs/rootfs-strip.md](docs/rootfs-strip.md)，许可证管理与 SBOM 见
-[docs/licensing-sbom.md](docs/licensing-sbom.md)，Raspberry Pi Zero W 系统构建计划见
+[docs/licensing-sbom.md](docs/licensing-sbom.md)，Raspberry Pi 镜像变体与统一镜像见
+[docs/rpi.md](docs/rpi.md)，Zero W 系统构建计划见
 [docs/rpi-zero-w.md](docs/rpi-zero-w.md)。
 
 ## 系统组成部分

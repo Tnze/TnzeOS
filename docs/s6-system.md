@@ -312,7 +312,7 @@ func (b *S6InitBundle) AddOneshot(name string) (*OneshotService, error)
 典型用法：
 
 ```go
-s6, err := s6init.NewS6Init(hostPkgs, targetPkgs, sourceManager, rpi.ZeroWTarget)
+s6, err := s6init.NewS6Init(hostPkgs, targetPkgs, sourceManager, "arm-linux-gnueabihf")
 if err != nil {
     return nil, err
 }

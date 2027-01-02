@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime"
+	"slices"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/cmd/internal/buildcmd"
@@ -26,7 +27,17 @@ func (c *command) Flags(fs *flag.FlagSet) {
 func (c *command) Resolve(env *buildcmd.Env) ([]build.Pkg, error) {
 	host := gnu.TargetTriplet(runtime.GOARCH)
 	targetTriplet := gnu.TargetTriplet(c.arch)
-	triplets := gnu.PlatformTriplets{Build: host, Host: host, Target: targetTriplet}
+
+	var targetsToBuild []string
+	for _, triple := range []string{host, targetTriplet} {
+		backend := llvm.BackendForTriplet(triple)
+		if backend == "" {
+			return nil, fmt.Errorf("unsupported target triplet %s", triple)
+		}
+		if !slices.Contains(targetsToBuild, backend) {
+			targetsToBuild = append(targetsToBuild, backend)
+		}
+	}
 
 	hostTools, err := base.FromSource(env.Prebuilts, env.Sources)
 	if err != nil {
@@ -34,7 +45,10 @@ func (c *command) Resolve(env *buildcmd.Env) ([]build.Pkg, error) {
 	}
 	hostPkgs := hostTools.HostPkgs()
 
-	clangPkg, err := llvm.FromSource(hostPkgs, hostPkgs, env.Sources, triplets)
+	clangPkg, err := llvm.FromSource(hostPkgs, hostPkgs, env.Sources, host, targetsToBuild, []llvm.Target{
+		{Triple: host},
+		{Triple: targetTriplet},
+	})
 	if err != nil {
 		return nil, fmt.Errorf("resolve clang: %w", err)
 	}

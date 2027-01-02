@@ -9,26 +9,32 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/images"
 )
 
-// Bundle is the Raspberry Pi Zero W package set: the host package collection,
-// the target package collection, and the two final filesystem image packages.
+// Bundle is the Raspberry Pi package set for one image variant: the host
+// package collection, the target package collection, and the two final
+// filesystem image packages.
 type Bundle struct {
-	HostPkgs   *HostPkgs
-	TargetPkgs *TargetPkgs
-
+	Variant     string
+	HostPkgs    *HostPkgs
+	TargetPkgs  *TargetPkgs
 	BootImage   build.Pkg
 	RootfsImage build.Pkg
 }
 
-// FromSource resolves all packages for the Raspberry Pi Zero W images using
-// prebuilt packages for bootstrap tools and sourceManager for upstream
-// sources.
-func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager) (*Bundle, error) {
-	hostPkgs, err := NewHostPkgs(prebuilts, sourceManager)
+// FromSource resolves all packages for the requested Raspberry Pi image
+// variant (VariantARMHF or VariantARM64) using prebuilt packages for bootstrap
+// tools and sourceManager for upstream sources.
+func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager, variant string) (*Bundle, error) {
+	variant, err := normalizeVariant(variant)
 	if err != nil {
 		return nil, err
 	}
 
-	targetPkgs, err := NewTargetPkgs(hostPkgs, sourceManager)
+	hostPkgs, err := NewHostPkgs(prebuilts, sourceManager, variant)
+	if err != nil {
+		return nil, err
+	}
+
+	targetPkgs, err := NewTargetPkgs(hostPkgs, sourceManager, variant)
 	if err != nil {
 		return nil, err
 	}
@@ -37,22 +43,27 @@ func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager
 	if err != nil {
 		return nil, fmt.Errorf("rpi: create boot image: %w", err)
 	}
-	bootImage.PkgName = "rpi-zero-w-boot"
+	bootImage.PkgName = variantPkgName(variant, "boot")
+	bootImage.Size = bootImageSize
 
-	rootfsImage, err := images.NewEroFSImage(
-		hostPkgs,
-		targetPkgs.KernelModules,
+	rootfsPkgs := make([]build.Pkg, 0, len(targetPkgs.Kernels)+4)
+	for _, k := range targetPkgs.Kernels {
+		rootfsPkgs = append(rootfsPkgs, k.Modules)
+	}
+	rootfsPkgs = append(rootfsPkgs,
 		targetPkgs.LibC,
 		targetPkgs.LibGCC,
 		targetPkgs.LibStdCXX,
 		targetPkgs.S6Init,
 	)
+	rootfsImage, err := images.NewEroFSImage(hostPkgs, rootfsPkgs...)
 	if err != nil {
 		return nil, fmt.Errorf("rpi: create rootfs image: %w", err)
 	}
-	rootfsImage.PkgName = "rpi-zero-w-rootfs"
+	rootfsImage.PkgName = variantPkgName(variant, "rootfs")
 
 	return &Bundle{
+		Variant:     variant,
 		HostPkgs:    hostPkgs,
 		TargetPkgs:  targetPkgs,
 		BootImage:   bootImage,
@@ -63,4 +74,8 @@ func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager
 // Images returns the final filesystem image packages submitted to the executor.
 func (b *Bundle) Images() []build.Pkg {
 	return []build.Pkg{b.BootImage, b.RootfsImage}
+}
+
+func variantPkgName(variant, suffix string) string {
+	return "rpi-" + variant + "-" + suffix
 }

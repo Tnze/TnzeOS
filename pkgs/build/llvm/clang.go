@@ -9,19 +9,28 @@ import (
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
-	"github.com/Tnze/TnzeOS/pkgs/build/gnu"
 )
 
 // https://github.com/llvm/llvm-project/releases/download/llvmorg-18.1.8/llvm-project-18.1.8.src.tar.xz
 
+// Target is one target triplet served by a Clang build. RuntimeDeps lists the
+// packages programs compiled for Triple need at runtime, such as the target C
+// library and compiler runtime libraries.
+type Target struct {
+	Triple      string
+	RuntimeDeps []build.Pkg
+}
+
 // ClangPkg builds Clang, LLD and llvm-ar into one self-contained toolchain
 // bundle with no GNU binutils.
 //
-// Unlike a GCC build, a single Clang serves every architecture listed in
-// TargetsToBuild: [LookupToolchain] aims the driver at a target per
-// invocation with --target=<triple> and links with LLD. PlatformTriplets
-// describes where the binaries run: Build/Host is that machine, and Target
-// only seeds the default [TargetsToBuild].
+// Unlike a GCC build, a single Clang serves every target listed in
+// [ClangPkg.Targets]: [LookupToolchain] aims the driver at a target per
+// invocation with --target=<triple> and links with LLD. Each target is listed
+// explicitly with its runtime dependencies; neither the LLVM backends in
+// TargetsToBuild nor the supported triplets in Targets are inferred from
+// HostTriplet. HostTriplet only configures the machine the compiler itself
+// runs on.
 //
 // The source is the upstream llvm-project monorepo: llvm/ is the CMake
 // tree root, and clang/ and lld/ sit beside it, so clang and lld are
@@ -52,22 +61,41 @@ type ClangPkg struct {
 	ZLib    build.Pkg
 	NCurses build.Pkg
 
-	PlatformTriplets gnu.PlatformTriplets
+	// HostTriplet is the GNU triplet of the machine the compiler runs on. It
+	// configures the compiler's host and default target; the LLVM backends and
+	// served triplets are configured explicitly below.
+	HostTriplet string
 
 	EnableProjects string // LLVM_ENABLE_PROJECTS
-	TargetsToBuild string // LLVM_TARGETS_TO_BUILD, ";"-separated backends
+	// TargetsToBuild lists the LLVM backends compiled into the toolchain, for
+	// example "AArch64" and "ARM". It is passed in explicitly and is not
+	// derived from HostTriplet or Targets.
+	TargetsToBuild []string
+	// Targets lists every target triplet this bundle serves, together with the
+	// runtime dependencies of programs compiled for that triplet.
+	Targets []Target
 
 	BuildTargets []string // ninja targets that produce the toolchain
 
 	ExtraCMakeArgs []string
-
-	// runtimeDeps maps a target triplet to the runtime dependencies of the
-	// toolchain serving that triplet, such as the target C library and the
-	// compiler runtime. It is filled after those packages have been built.
-	runtimeDeps map[string][]build.Pkg
 }
 
-func FromSource(buildPkgs, hostPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*ClangPkg, error) {
+// FromSource resolves a Clang package running on hostTriplet with the given
+// explicit LLVM backend list and target triplets. Each target is listed with
+// its runtime dependencies rather than being derived from triplets.
+func FromSource(buildPkgs, hostPkgs build.PkgProvider, sourceManager *source.SourceManager, hostTriplet string, targetsToBuild []string, targets []Target) (*ClangPkg, error) {
+	if hostTriplet == "" {
+		return nil, fmt.Errorf("clang: host triplet is empty")
+	}
+	normalizedTargetsToBuild, err := normalizeTargetsToBuild(targetsToBuild)
+	if err != nil {
+		return nil, err
+	}
+	normalizedTargets, err := normalizeTargets(targets)
+	if err != nil {
+		return nil, err
+	}
+
 	llvmSource, err := sourceManager.Fetch("llvm-project")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch source code for llvm-project: %w", err)
@@ -76,12 +104,13 @@ func FromSource(buildPkgs, hostPkgs build.PkgProvider, sourceManager *source.Sou
 	var pkg ClangPkg
 	pkg.PkgName = "clang"
 	pkg.LLVMSource = llvmSource
-	pkg.PlatformTriplets = triplets
+	pkg.HostTriplet = hostTriplet
 	pkg.EnableProjects = "clang;lld"
-	pkg.TargetsToBuild = defaultTargetsToBuild(triplets)
+	pkg.TargetsToBuild = normalizedTargetsToBuild
+	pkg.Targets = normalizedTargets
 	pkg.BuildTargets = []string{"clang", "lld", "llvm-ar"}
 
-	if err := build.SelectToolchain(&pkg.BuildCC, buildPkgs, triplets.Host); err != nil {
+	if err := build.SelectToolchain(&pkg.BuildCC, buildPkgs, hostTriplet); err != nil {
 		return nil, fmt.Errorf("failed to select build toolchain for clang: %w", err)
 	}
 
@@ -120,87 +149,60 @@ func (p *ClangPkg) Version() string { return p.LLVMSource.Version() }
 // Category implements [build.Pkg].
 func (p *ClangPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
-// LookupToolchain implements [build.ToolchainBundle]. It serves any triplet
-// whose backend is enabled in [ClangPkg.TargetsToBuild]; the returned
-// commands are the unprefixed drivers and the per-target selection lives
-// in the flags. RuntimeDeps is empty unless SetTargetLibC attached a target
-// runtime for the requested triplet.
+// LookupToolchain implements [build.ToolchainBundle]. It serves only triplets
+// explicitly listed in [ClangPkg.Targets]; the returned commands are the
+// unprefixed drivers and the per-target selection lives in the flags. The
+// returned RuntimeDeps are the dependencies configured for that target.
 func (p *ClangPkg) LookupToolchain(triple string) (build.Toolchain, bool) {
-	if !p.supportsTriplet(triple) {
-		return build.Toolchain{}, false
-	}
-	target := "--target=" + triple
-	var runtimeDeps []build.Pkg
-	if deps := p.runtimeDeps[triple]; len(deps) > 0 {
-		runtimeDeps = slices.Clone(deps)
-	}
-	return build.Toolchain{
-		ToolchainBundle: p,
-		Triple:          triple,
-		CC:              "clang",
-		CXX:             "clang++",
-		CPP:             "clang-cpp",
-		AR:              "llvm-ar",
-		RANLIB:          "llvm-ranlib",
-		CFLAGS:          []string{target},
-		CXXFLAGS:        []string{target},
-		LDFLAGS:         []string{target, "-fuse-ld=lld"},
-		RuntimeDeps:     runtimeDeps,
-	}, true
-}
-
-// SetTargetLibC sets the target C library as a runtime dependency of the
-// toolchain serving triple. Call it after building the target libc and before
-// selecting the toolchain for target packages.
-func (p *ClangPkg) SetTargetLibC(triple string, libc build.Pkg) {
-	if p.runtimeDeps == nil {
-		p.runtimeDeps = make(map[string][]build.Pkg)
-	}
-	deps := p.runtimeDeps[triple]
-	if libc == nil {
-		if len(deps) == 0 {
-			delete(p.runtimeDeps, triple)
+	for _, target := range p.Targets {
+		if target.Triple != triple {
+			continue
 		}
-		return
-	}
-	if !slices.Contains(deps, libc) {
-		p.runtimeDeps[triple] = append(deps, libc)
-	}
-}
-
-// AddTargetRuntimeDep adds a runtime dependency for software built with the
-// toolchain serving triple.
-func (p *ClangPkg) AddTargetRuntimeDep(triple string, dep build.Pkg) {
-	if dep == nil {
-		return
-	}
-	if p.runtimeDeps == nil {
-		p.runtimeDeps = make(map[string][]build.Pkg)
-	}
-	if !slices.Contains(p.runtimeDeps[triple], dep) {
-		p.runtimeDeps[triple] = append(p.runtimeDeps[triple], dep)
-	}
-}
-
-func (p *ClangPkg) supportsTriplet(triple string) bool {
-	backend := backendForTriplet(triple)
-	if backend == "" {
-		return false
-	}
-	for t := range strings.SplitSeq(p.TargetsToBuild, ";") {
-		t = strings.TrimSpace(t)
-		switch {
-		case strings.EqualFold(t, "All"), strings.EqualFold(t, backend):
-			return true
-		case strings.EqualFold(t, "Native") && triple == p.PlatformTriplets.Host:
-			return true
+		var runtimeDeps []build.Pkg
+		if len(target.RuntimeDeps) > 0 {
+			runtimeDeps = slices.Clone(target.RuntimeDeps)
 		}
+		targetFlag := "--target=" + triple
+		return build.Toolchain{
+			ToolchainBundle: p,
+			Triple:          triple,
+			CC:              "clang",
+			CXX:             "clang++",
+			CPP:             "clang-cpp",
+			AR:              "llvm-ar",
+			RANLIB:          "llvm-ranlib",
+			CFLAGS:          []string{targetFlag},
+			CXXFLAGS:        []string{targetFlag},
+			LDFLAGS:         []string{targetFlag, "-fuse-ld=lld"},
+			RuntimeDeps:     runtimeDeps,
+		}, true
 	}
-	return false
+	return build.Toolchain{}, false
+}
+
+// SetTargetLibC appends the final target C library to the runtime dependencies
+// of the target serving triple. Call it after building the target libc and
+// before selecting the toolchain for target packages. It returns an error when
+// triple is not one of the explicitly configured targets.
+func (p *ClangPkg) SetTargetLibC(triple string, libc build.Pkg) error {
+	for i := range p.Targets {
+		if p.Targets[i].Triple != triple {
+			continue
+		}
+		if libc != nil && !slices.Contains(p.Targets[i].RuntimeDeps, libc) {
+			p.Targets[i].RuntimeDeps = append(p.Targets[i].RuntimeDeps, libc)
+		}
+		return nil
+	}
+	return fmt.Errorf("clang: target %s is not configured", triple)
 }
 
 // Evaluate implements [build.Pkg].
 func (p *ClangPkg) Evaluate(ctx build.BuildContext) error {
+	if len(p.TargetsToBuild) == 0 {
+		return fmt.Errorf("clang: no LLVM targets configured")
+	}
+	targetsToBuild := strings.Join(p.TargetsToBuild, ";")
 	ctx.InstallBuild(p.Bash)
 	ctx.InstallBuild(p.CoreUtils)
 	ctx.InstallBuild(p.DiffUtils)
@@ -251,14 +253,14 @@ func (p *ClangPkg) Evaluate(ctx build.BuildContext) error {
 		"-DCMAKE_C_COMPILER=" + p.BuildCC.CC,
 		"-DCMAKE_CXX_COMPILER=" + p.BuildCC.CXX,
 		"-DLLVM_ENABLE_PROJECTS=" + p.EnableProjects,
-		"-DLLVM_TARGETS_TO_BUILD=" + p.TargetsToBuild,
+		"-DLLVM_TARGETS_TO_BUILD=" + targetsToBuild,
 		// The release tarballs ship neither gtest nor benchmark deps.
 		"-DLLVM_INCLUDE_TESTS=OFF",
 		"-DLLVM_INCLUDE_BENCHMARKS=OFF",
-		"-DLLVM_HOST_TRIPLE=" + p.PlatformTriplets.Host,
+		"-DLLVM_HOST_TRIPLE=" + p.HostTriplet,
 		// Bare invocations target the host; consumers select the target
 		// through the flags from [LookupToolchain].
-		"-DLLVM_DEFAULT_TARGET_TRIPLE=" + p.PlatformTriplets.Host,
+		"-DLLVM_DEFAULT_TARGET_TRIPLE=" + p.HostTriplet,
 		// LLVM 18 headers use uint*_t without including <cstdint>, relying on
 		// libstdc++ to pull it in transitively. GCC 15+ dropped those implicit
 		// includes, so force <cstdint> into every C++ TU to compile LLVM with a
@@ -286,26 +288,61 @@ func (p *ClangPkg) Evaluate(ctx build.BuildContext) error {
 	return nil
 }
 
-// defaultTargetsToBuild returns backends covering the host and target
-// architectures, or "Native" when either is unknown.
-func defaultTargetsToBuild(triplets gnu.PlatformTriplets) string {
-	var backends []string
-	for _, triple := range []string{triplets.Host, triplets.Target} {
-		b := backendForTriplet(triple)
-		if b == "" {
-			return "Native"
+// normalizeTargetsToBuild validates and deduplicates the explicit LLVM
+// backend list.
+func normalizeTargetsToBuild(targets []string) ([]string, error) {
+	var out []string
+	for _, target := range targets {
+		target = strings.TrimSpace(target)
+		if target == "" {
+			return nil, fmt.Errorf("clang: LLVM target is empty")
 		}
-		dup := slices.Contains(backends, b)
-		if !dup {
-			backends = append(backends, b)
+		if !slices.Contains(out, target) {
+			out = append(out, target)
 		}
 	}
-	return strings.Join(backends, ";")
+	if len(out) == 0 {
+		return nil, fmt.Errorf("clang: at least one LLVM target is required")
+	}
+	return out, nil
 }
 
-// backendForTriplet maps a GNU triplet's architecture to its LLVM backend,
-// or "" when unknown.
-func backendForTriplet(triplet string) string {
+// normalizeTargets validates an explicit target list and merges duplicate
+// triplets.
+func normalizeTargets(targets []Target) ([]Target, error) {
+	if len(targets) == 0 {
+		return nil, fmt.Errorf("clang: at least one target is required")
+	}
+	out := make([]Target, 0, len(targets))
+	for _, target := range targets {
+		triple := strings.TrimSpace(target.Triple)
+		if triple == "" {
+			return nil, fmt.Errorf("clang: target triplet is empty")
+		}
+		var deps []build.Pkg
+		for _, dep := range target.RuntimeDeps {
+			if dep != nil && !slices.Contains(deps, dep) {
+				deps = append(deps, dep)
+			}
+		}
+		idx := slices.IndexFunc(out, func(t Target) bool { return t.Triple == triple })
+		if idx < 0 {
+			out = append(out, Target{Triple: triple, RuntimeDeps: deps})
+			continue
+		}
+		for _, dep := range deps {
+			if !slices.Contains(out[idx].RuntimeDeps, dep) {
+				out[idx].RuntimeDeps = append(out[idx].RuntimeDeps, dep)
+			}
+		}
+	}
+	return out, nil
+}
+
+// BackendForTriplet maps a GNU triplet's architecture to its LLVM backend, or
+// "" when unknown. Callers use it to build the explicit [ClangPkg.TargetsToBuild]
+// list for a Clang package.
+func BackendForTriplet(triplet string) string {
 	arch := triplet
 	if before, _, ok := strings.Cut(triplet, "-"); ok {
 		arch = before

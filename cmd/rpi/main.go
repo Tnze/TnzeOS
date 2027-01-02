@@ -1,4 +1,4 @@
-// Command rpi builds the Raspberry Pi Zero W filesystem images from pkgs/bundles/rpi.
+// Command rpi builds Raspberry Pi filesystem images from pkgs/bundles/rpi.
 package main
 
 import (
@@ -10,12 +10,17 @@ import (
 	"github.com/Tnze/TnzeOS/pkgs/bundles/rpi"
 )
 
-type command struct{}
+type command struct {
+	variant string
+}
 
-func (command) Flags(*flag.FlagSet) {}
+func (c *command) Flags(fs *flag.FlagSet) {
+	fs.StringVar(&c.variant, "variant", rpi.VariantARMHF,
+		"The target variant ("+rpi.VariantARMHF+", "+rpi.VariantARM64+")")
+}
 
-func (command) Resolve(env *buildcmd.Env) ([]build.Pkg, error) {
-	bundle, err := rpi.FromSource(env.Prebuilts, env.Sources)
+func (c *command) Resolve(env *buildcmd.Env) ([]build.Pkg, error) {
+	bundle, err := rpi.FromSource(env.Prebuilts, env.Sources, c.variant)
 	if err != nil {
 		return nil, fmt.Errorf("rpi: resolve packages: %w", err)
 	}
@@ -23,5 +28,5 @@ func (command) Resolve(env *buildcmd.Env) ([]build.Pkg, error) {
 }
 
 func main() {
-	buildcmd.Main("rpi", command{})
+	buildcmd.Main("rpi", &command{})
 }

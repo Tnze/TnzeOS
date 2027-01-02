@@ -5,7 +5,8 @@
 设备上联调和查漏补缺。
 
 本文只记录 Zero W 的板级启动链、包清单与实施进度；通用的系统镜像分层与打包
-设计见 [system-image.md](system-image.md)。
+设计见 [system-image.md](system-image.md)，多板型 profile 与统一镜像设计见
+[rpi.md](rpi.md)。
 
 ## 启动链与产物
 
@@ -42,9 +43,9 @@ Raspberry Pi 的 GPU 固件流程为：
 
 ### 2. 板级启动文件
 
-- [x] `pkgs/bundles/rpi.BootFilesPkg`：直接从 `raspi-firmware` 源码包拷贝 `boot/`
-  固件文件，并组合内核镜像、DTB、initramfs 和 `config.txt` / `cmdline.txt`，
-  产出启动分区目录树。
+- [x] `pkgs/bundles/rpi.BootFilesPkg`：与板型无关的启动分区组装包，从
+  `raspi-firmware` 源码包拷贝固件文件，并组合板型配置给出的内核镜像、DTB、
+  initramfs 和 `config.txt` / `cmdline.txt`，产出启动分区目录树。
 - [ ] 用 `images.NewFATImage` 把 `BootFilesPkg` 包装成最终的 FAT 启动分区。
 
 ### 3. ARMv6 目标工具链与内核
@@ -105,9 +106,11 @@ Raspberry Pi 的 GPU 固件流程为：
   支持 gzip、bzip2、lzma、xz、zstd；lzip 仅保留输出能力，不用于内核引导。
 - `KernelPkg.DTBs()`：在 kernel objtree 上执行 `dtbs` 和 `dtbs_install`，
   输出到 `dtbs/` 子目录。
-- `rpi.NewZeroWBootFiles(...)`：固定 Zero W 的启动文件布局，从
-  `raspi-firmware` 源码包直接拷贝 `boot/` 固件文件，将内核 `zImage`
-  安装为 `kernel.img`，并安装内嵌的 `config.txt` / `cmdline.txt`。
+- `rpi.BootFilesPkg`：通用的启动文件组装包。Zero W 由 `armhf` 变体覆盖：
+  从 `raspi-firmware` 源码包拷贝固件文件，将内核 `zImage` 安装为
+  `kernel.img`，安装 `bcm2835-rpi-zero-w.dtb` 与启动配置。
+  `rpi.FromSource(prebuilts, sourceManager, variant)` 接受变体参数；
+  `cmd/rpi` 通过 `-variant` 选择 `armhf` 或 `arm64`（默认 `armhf`）。
 
 ## 已知待确认项
 

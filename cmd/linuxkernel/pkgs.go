@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
@@ -45,7 +46,17 @@ var _ build.Pkg = (*localDirPkg)(nil)
 func newKernelPkg(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager, arch string, opts kernelOptions) (*linux.KernelPkg, error) {
 	host := gnu.TargetTriplet(runtime.GOARCH)
 	targetTriplet := gnu.TargetTriplet(arch)
-	triplets := gnu.PlatformTriplets{Build: host, Host: host, Target: targetTriplet}
+
+	var targetsToBuild []string
+	for _, triple := range []string{host, targetTriplet} {
+		backend := llvm.BackendForTriplet(triple)
+		if backend == "" {
+			return nil, fmt.Errorf("unsupported target triplet %s", triple)
+		}
+		if !slices.Contains(targetsToBuild, backend) {
+			targetsToBuild = append(targetsToBuild, backend)
+		}
+	}
 
 	hostTools, err := base.FromSource(prebuilts, sourceManager)
 	if err != nil {
@@ -53,7 +64,10 @@ func newKernelPkg(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManag
 	}
 	hostPkgs := hostTools.HostPkgs()
 
-	clangPkg, err := llvm.FromSource(hostPkgs, hostPkgs, sourceManager, triplets)
+	clangPkg, err := llvm.FromSource(hostPkgs, hostPkgs, sourceManager, host, targetsToBuild, []llvm.Target{
+		{Triple: host},
+		{Triple: targetTriplet},
+	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve clang: %w", err)
 	}
