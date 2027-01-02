@@ -41,6 +41,10 @@ type GCCPkg struct {
 	HostMPFR          build.Pkg
 	HostMPC           build.Pkg
 	HostCrossBinUtils build.BinUtilsPkg
+	// BuildCrossBinUtils is the target binutils that runs on the build
+	// machine. It differs from HostCrossBinUtils when the compiler's host is
+	// not the build machine (Canadian cross).
+	BuildCrossBinUtils build.BinUtilsPkg
 
 	// Packages runs on target
 
@@ -112,6 +116,11 @@ func FromSource(
 	if err = build.SelectBinUtils(&pkg.HostCrossBinUtils, hostPkgs, triplets.Target); err != nil {
 		return nil, fmt.Errorf("could not found a binutils targeting %s in provided hostPkgs", triplets.Target)
 	}
+	if triplets.Build != triplets.Host {
+		if err = build.SelectBinUtils(&pkg.BuildCrossBinUtils, buildPkgs, triplets.Target); err != nil {
+			return nil, fmt.Errorf("could not found a build-machine binutils targeting %s in provided buildPkgs", triplets.Target)
+		}
+	}
 
 	// Set the target sysroot package before filling dependencies below.
 	var sysrootPkgs sysrootPkg
@@ -178,6 +187,11 @@ func FromSourceInitial(
 
 	if err = build.SelectBinUtils(&pkg.HostCrossBinUtils, hostPkgs, triplets.Target); err != nil {
 		return nil, fmt.Errorf("could not found a binutils targeting %s in provided hostPkgs", triplets.Target)
+	}
+	if triplets.Build != triplets.Host {
+		if err = build.SelectBinUtils(&pkg.BuildCrossBinUtils, buildPkgs, triplets.Target); err != nil {
+			return nil, fmt.Errorf("could not found a build-machine binutils targeting %s in provided buildPkgs", triplets.Target)
+		}
 	}
 
 	var sysrootPkgs sysrootPkg
@@ -346,7 +360,12 @@ func (g *GCCPkg) declareDependencies(ctx build.BuildContext) {
 	for _, dep := range g.CC.RuntimeDeps {
 		ctx.InstallSysroot(dep)
 	}
-	ctx.InstallSysroot(g.HostCrossBinUtils)
+	if g.BuildCrossBinUtils != nil {
+		ctx.InstallBuild(g.BuildCrossBinUtils)
+		ctx.InstallSysroot(g.HostCrossBinUtils)
+	} else {
+		ctx.InstallBuild(g.HostCrossBinUtils)
+	}
 }
 
 func (g *GCCPkg) setEnv(ctx build.BuildContext) {
@@ -410,7 +429,7 @@ func (g *GCCPkg) LookupToolchain(triple string) (build.Toolchain, bool) {
 		CXX:             prefix + "g++",
 		CPP:             cppPrefix + "cpp",
 		AR:              prefix + "gcc-ar",
-		AS:              g.HostCrossBinUtils.ToolPrefix() + "as", // Provided by runtime dependency: binutils
+		AS:              g.HostCrossBinUtils.ToolPrefix() + "as", // Provided by the binutils build dependency
 		RANLIB:          prefix + "gcc-ranlib",
 		RuntimeDeps:     runtimeDeps,
 	}, true

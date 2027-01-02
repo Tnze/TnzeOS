@@ -8,6 +8,8 @@ import (
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
 	"github.com/Tnze/TnzeOS/pkgs/build/gnu"
+	"github.com/Tnze/TnzeOS/pkgs/build/gnu/binutils"
+	"github.com/Tnze/TnzeOS/pkgs/build/gnu/gcc"
 	"github.com/Tnze/TnzeOS/pkgs/build/gnu/glibc"
 	"github.com/Tnze/TnzeOS/pkgs/build/linux"
 	"github.com/Tnze/TnzeOS/pkgs/build/llvm"
@@ -29,6 +31,8 @@ type TargetPkgs struct {
 
 	LinuxHeaders build.Pkg
 	LibC         build.Pkg
+	LibGCC       build.Pkg
+	LibStdCXX    build.Pkg
 	S6Init       *s6init.S6InitBundle
 }
 
@@ -92,24 +96,42 @@ func NewTargetPkgs(hostPkgs *HostPkgs, sourceManager *source.SourceManager) (*Ta
 	targetPkgs.LinuxHeaders = headers
 
 	hostTriplet := gnu.TargetTriplet(runtime.GOARCH)
+	crossTriplets := gnu.PlatformTriplets{Build: hostTriplet, Host: hostTriplet, Target: ZeroWTarget}
 	targetTriplets := gnu.PlatformTriplets{Build: hostTriplet, Host: ZeroWTarget, Target: ZeroWTarget}
 	clangPkg, ok := hostPkgs.Clang.(*llvm.ClangPkg)
 	if !ok {
 		return nil, fmt.Errorf("rpi: clang toolchain is %T, want *llvm.ClangPkg", hostPkgs.Clang)
 	}
-	builtins, err := llvm.BuiltinsFromSource(hostPkgs, sourceManager, targetTriplets)
+
+	// Build the cross GCC toolchain. gcc-initial and glibc-initial bootstrap
+	// the compiler; the final cross GCC supplies the target compiler runtime
+	// (libgcc and libstdc++) needed by clang to build glibc and userland.
+	crossBinutils, err := binutils.FromSource(hostPkgs, hostPkgs, sourceManager, crossTriplets)
 	if err != nil {
-		return nil, fmt.Errorf("rpi: resolve compiler-rt builtins: %w", err)
+		return nil, fmt.Errorf("rpi: resolve cross binutils: %w", err)
 	}
-	builtins.CompilerTarget = ZeroWCompilerTarget
-	clangPkg.AddTargetRuntimeDep(ZeroWTarget, builtins)
+	crossGCC, err := gcc.CrossFromSource(
+		hostPkgs,
+		hostPkgs,
+		crossBinutils,
+		headers,
+		sourceManager,
+		crossTriplets,
+		targetTriplets,
+		zeroWGCCConfigureArgs,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("rpi: resolve cross gcc: %w", err)
+	}
+	targetPkgs.LibGCC = crossGCC.TargetLibGCC()
+	targetPkgs.LibStdCXX = crossGCC.TargetLibStdCXX()
+	clangPkg.AddTargetRuntimeDep(ZeroWTarget, targetPkgs.LibGCC)
+	clangPkg.AddTargetRuntimeDep(ZeroWTarget, targetPkgs.LibStdCXX)
 
 	libc, err := glibc.FromSource(hostPkgs, build.SimpleProvider{headers}, sourceManager, targetTriplets)
 	if err != nil {
 		return nil, fmt.Errorf("rpi: resolve glibc: %w", err)
 	}
-	// glibc enables -Werror by default, which clang trips on some glibc
-	// constructs; build it with warnings only.
 	libc.ExtraConfigureArgs = append(libc.ExtraConfigureArgs, "--disable-werror")
 	targetPkgs.LibC = libc
 	clangPkg.SetTargetLibC(ZeroWTarget, libc)
@@ -136,6 +158,8 @@ func (t *TargetPkgs) AllPkgs() iter.Seq[build.Pkg] {
 			t.BootFiles,
 			t.LinuxHeaders,
 			t.LibC,
+			t.LibGCC,
+			t.LibStdCXX,
 			t.S6Init,
 		} {
 			if pkg != nil && !yield(pkg) {

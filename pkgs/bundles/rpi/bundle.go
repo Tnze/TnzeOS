@@ -43,6 +43,8 @@ func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager
 		hostPkgs,
 		targetPkgs.KernelModules,
 		targetPkgs.LibC,
+		targetPkgs.LibGCC,
+		targetPkgs.LibStdCXX,
 		targetPkgs.S6Init,
 	)
 	if err != nil {

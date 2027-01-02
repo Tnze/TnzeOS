@@ -13,7 +13,6 @@ bootstrap bundle 只包含重建自举工具链所必需的关键路径包（工
 - `pkgs/bundles/bootstrap`：bootstrap 的包定义。
   - `bundle.go` 定义 `Bundle` 结构体（所有软件包字段）和 `FromPrebuilts`、
     `FromSource` 两个构造函数；
-  - `cross.go` 定义 Canadian cross 的交叉 gcc；
   - `tarball.go` 定义 `TarballPkg`，把整个 bundle 打包成归档；
   - `specialpkg.go` 提供 `NewCCPkg`、`NewPythonPkg` 等包装，让包实现
     `build.CCPkg`、`build.PythonPkg` 接口。
@@ -44,9 +43,10 @@ bootstrap bundle 只包含重建自举工具链所必需的关键路径包（工
    bootstrap 工具链从 Python 源码构建，是中间工具，不属于 bundle 输出。
 2. 内核头文件（`linux-headers`，架构由 `options.Arch` 决定）。
 3. Canadian cross 工具链：交叉 binutils → gcc-initial（只支持 C）→
-   交叉 gcc（`cross.go`）。
-4. 用交叉工具链构建目标工具链和库：glibc、binutils、coreutils、util-linux、
-   bash、gawk、gmp/mpfr/mpc、grep、sed、bison、tar、gzip、xz、bzip2、make、m4。
+   glibc-initial → 交叉 gcc（`pkgs/build/gnu/gcc/cross.go` 的 `CrossFromSource`）。
+4. 用交叉工具链构建目标工具链和库：glibc、binutils、gcc（同时派生出 target
+   `libgcc` / `libstdcxx` 运行时包）、coreutils、util-linux、bash、gawk、
+   gmp/mpfr/mpc、grep、sed、bison、tar、gzip、xz、bzip2、make、m4。
 
 每个 `pkgs/build/*` 包的 `FromSource` 函数自己调用 `sourceManager.Fetch(name)`、
 设置字段并调用 `build.FillDeps` 解析依赖。第一次 bootstrap 需要一个可用的

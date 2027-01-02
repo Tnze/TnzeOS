@@ -146,7 +146,20 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 	}
 
 	// cross gcc
-	hostCrossGCCPkg, err := crossGCC(prebuilts, hostPythonPkg, hostCrossBinUtilsPkg, linuxHeadersPkg, sourceManager, crossToolsTriplets, triplets)
+	hostTools := build.MultiProvider{
+		build.SimpleProvider{hostPythonPkg},
+		prebuilts,
+	}
+	hostCrossGCCPkg, err := gcc.CrossFromSource(
+		prebuilts,
+		hostTools,
+		hostCrossBinUtilsPkg,
+		linuxHeadersPkg,
+		sourceManager,
+		crossToolsTriplets,
+		triplets,
+		nil,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create cross gcc pkg: %w", err)
 	}

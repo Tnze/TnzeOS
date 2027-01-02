@@ -24,6 +24,8 @@ func TestFromSource(t *testing.T) {
 		name    string
 		version string
 	}{
+		{"binutils", "2.47"},
+		{"gcc", "16.2.0"},
 		{"cmake", "4.5.1"},
 		{"ninja", "1.13.2"},
 		{"llvm-project", "21.1.0"},
@@ -117,6 +119,8 @@ func TestFromSource(t *testing.T) {
 		"rpi-zero-w-boot-files",
 		"linux-headers",
 		"glibc",
+		"libgcc",
+		"libstdcxx",
 		"s6init",
 	} {
 		if !targetNames[want] {

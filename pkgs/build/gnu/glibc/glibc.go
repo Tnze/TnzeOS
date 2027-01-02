@@ -129,14 +129,18 @@ func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
 		g.PlatformTriplets.HostArg(),
 		g.PlatformTriplets.TargetArg(),
 	}
-	// glibc invokes $(CC) directly for some build and link steps that do
-	// not carry CFLAGS or LDFLAGS, so the toolchain's own flags must be part
-	// of the CC command. For toolchains without flags this is just g.CC.CC.
-	cc := strings.Join(slices.Concat(
-		[]string{g.CC.CC},
-		g.CC.CFLAGS,
-		g.CC.LDFLAGS,
-	), " ")
+	// glibc invokes $(CC) directly for preprocessing and assembly steps that
+	// do not carry CFLAGS, so the toolchain's compiling flags must be part of
+	// the CC command. A toolchain that selects its target through driver
+	// flags (instead of a configured sysroot) also needs the sysroot there for
+	// direct probes such as --print-file-name=crtbeginS.o. Linker flags stay
+	// in LDFLAGS: glibc also runs compile-only probes with -Werror, which
+	// reject unused linker options such as -fuse-ld=lld.
+	ccFlags := slices.Concat([]string{g.CC.CC}, g.CC.CFLAGS)
+	if len(g.CC.CFLAGS) > 0 {
+		ccFlags = append(ccFlags, "--sysroot=/sysroot")
+	}
+	cc := strings.Join(ccFlags, " ")
 
 	args = append(args, g.ExtraConfigureArgs...)
 	args = append(args, "CC="+cc)

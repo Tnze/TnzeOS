@@ -66,10 +66,12 @@ func S6RCFromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *sourc
 - 构建工具、编译器和 binutils 从 `hostPkgs` 获取（沿用现有 recipe 的
   `build.Assign` / `build.SelectToolchain` 风格）。
 - 目标 sysroot 依赖从 `targetPkgs` 获取：
-  - `LibC`：按名字匹配 `glibc|musl`；
   - `KernelHeaders`：`linux-headers`；
   - skarnet 链式依赖（`skalibs`、`execline`、`s6`）同样按包名从 `targetPkgs`
     获取，调用方通过 `build.MultiProvider` 把前序构建出的包加入 provider。
+- 目标 libc 及 libgcc/libstdc++ 等不单独声明：recipe 遍历 `CC.RuntimeDeps` 并
+  逐个 `InstallSysroot`（见 [build-model.md](build-model.md)）。板级 bundle 负责把
+  `targetPkgs` 中的 libc 等填入工具链的 `RuntimeDeps`。
 - `Target` 从 `triplets` 推导：宿主版本使用宿主 triplet（native，`Target` 为空），
   目标版本使用目标 triplet。
 - 目标版本与宿主版本最终都以独立 `build.Pkg` 节点存在于图中；它们的包名保持
@@ -96,8 +98,9 @@ func NewS6Init(
 ```
 
 - `hostPkgs`：构建机上运行的宿主机工具和工具链（来自板级 HostPkgs）。
-- `targetPkgs`：目标侧已有的包集合，提供 `glibc|musl`、`linux-headers` 等
-  构建 skarnet 目标包所需的 sysroot 依赖；s6init 不自行构造 libc 等基础包。
+- `targetPkgs`：目标侧已有的包集合，提供 `linux-headers`、libc 等构建 skarnet
+  目标包所需的 sysroot 依赖；s6init 不自行构造 libc 等基础包，目标 libc 等运行时
+  依赖经 `CC.RuntimeDeps` 带入。
 - 调用方不传入 skel 目录；传给宿主版 `s6-linux-init-maker` 的 `-f` 目录由框架
   内部生成（见第 6 节）。
 - `sourceManager`：用于获取 skarnet 源码。
@@ -230,8 +233,10 @@ s6 和 s6-rc 本身按上游设计都不挂载文件系统：s6 负责进程监�
   调用 `s6-linux-init-maker` 时固定传入 `-d /dev`，由 `s6-linux-init` 负责
   挂载 devtmpfs，不依赖内核的自动挂载配置。
 - `/proc`、`/sys`、`/tmp`：不由 s6 或 s6-rc 挂载。框架生成的默认 `rc.init`
-  在 stage 2 初始化中挂载 `/proc`、`/sys` 和 tmpfs 的 `/tmp`（已挂载则跳过，
-  保持幂等），然后初始化 s6-rc 并启动 `default` bundle。
+  在 stage 2 初始化中通过 `foreground { mount ... }` 挂载 `/proc`、`/sys` 和
+  tmpfs 的 `/tmp`；`foreground` 不会因命令失败而终止脚本，因此已挂载时保留原有
+  挂载并继续执行，随后初始化 s6-rc 并启动 `default` bundle。`mount` 命令由板级
+  rootfs 的基础用户态提供，不属于 skarnet 包。
 - `/var`（特别是 `/var/log`）：属于板级/产品存储策略，不由 s6 或 s6-rc 挂载。
   当前 EROFS rootfs 下是否提供可写 `/var`、用 tmpfs 还是 overlay，由产品定义
   决定（参见 `docs/rpi-zero-w.md` 的待确认项）。框架默认不依赖 `/var` 可写；

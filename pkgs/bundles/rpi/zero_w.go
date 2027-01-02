@@ -16,10 +16,6 @@ const (
 	ZeroWArch = "arm"
 	// ZeroWTarget is the GNU triplet of the target toolchain.
 	ZeroWTarget = "arm-linux-gnueabihf"
-	// ZeroWCompilerTarget is the compiler triple used for compiler-rt builtins.
-	// The BCM2835 core is ARMv6, while compiler-rt's plain arm builtins use
-	// ARMv7 assembly.
-	ZeroWCompilerTarget = "armv6-linux-gnueabihf"
 	// ZeroWDefconfig is the kernel defconfig for BCM2835 boards.
 	ZeroWDefconfig = "bcm2835_defconfig"
 	// ZeroWDTB is the device tree path relative to the KernelDTBsPkg dtbs/
@@ -27,6 +23,15 @@ const (
 	// installs the files without their vendor subdirectory.
 	ZeroWDTB = "bcm2835-rpi-zero-w.dtb"
 )
+
+// zeroWGCCConfigureArgs configures GCC for a BCM2835 target: ARMv6 with VFPv2
+// and the hard-float ABI. It applies to code generation and to the target
+// runtime libraries built by GCC.
+var zeroWGCCConfigureArgs = []string{
+	"--with-arch=armv6",
+	"--with-fpu=vfp",
+	"--with-float=hard",
+}
 
 // ZeroWConfigOptions returns the extra Kconfig lines needed by the Zero W
 // rootfs. bcm2835_defconfig disables MISC_FILESYSTEMS by default, so enabling

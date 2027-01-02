@@ -105,12 +105,17 @@ runtimeDepSet(p) = p 加上 p 的 Evaluate 中递归 InstallSysroot 的所有包
 - `InstallBuild` 和 `InstallSysroot` 不再形成两条独立递归闭包：`InstallBuild` 只取直接
   声明的工具包，其运行时依赖统一来自 `InstallSysroot` 边；`InputPkg` 边两者都不进入。
 
-GCC 的运行时库（GMP/MPFR/MPC/libc/binutils）通过 `InstallSysroot` 声明：
+GCC 的运行时库（GMP/MPFR/MPC/libc）通过 `InstallSysroot` 声明：
 
 - 构建 GCC 自身时，它们被挂到 `/sysroot` 供配置和链接使用；
 - 当 GCC 作为构建工具被其他包 `InstallBuild` 时，executor 会把
   `runtimeDepSet(GCC)` 一起放入 `/`，因此运行 GCC 所需的库仍然可用。
 - 这些依赖不需要再额外用 `InstallBuild` 声明，`InstallBuild` 的依赖不会作为运行时依赖传播。
+
+构建 GCC 时需要调用目标 binutils（`as`/`ld`/`ar` 等）；这些工具运行在构建机上，
+因此通过 `InstallBuild` 进入构建根 `/` 并从 `PATH` 调用，`/sysroot` 中的目标文件
+不会在构建阶段执行。使用编译工具链的配方需要目标 binutils 时，也通过各自的
+`BinUtils` 字段 `InstallBuild` 对应的 binutils。
 
 编译器工具链通过 `build.Toolchain.RuntimeDeps` 携带“用它编译出的软件还需要什么
 运行时依赖”（目标 libc、libgcc_s 等）。recipe 在 `Evaluate` 里遍历

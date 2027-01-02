@@ -49,12 +49,14 @@ Raspberry Pi 的 GPU 固件流程为：
 
 ### 3. ARMv6 目标工具链与内核
 
-- [ ] 为 Raspberry Pi Zero W 准备 ARMv6 工具链。不需要使用
-  `pkgs/bundles/bootstrap` 的交叉 GCC（那套只服务于 bootstrap 自身），而是两条路：
-  - 用 `pkgs/build/llvm.ClangPkg` 构建带 ARM backend 的 clang，目标包通过
-    `--target=arm-linux-gnueabihf` 以及 `-march=armv6 -mfpu=vfp -mfloat-abi=hard`
-    编译；
-  - 或者为 RPi 单独构建一套 ARMv6 hard-float 交叉 GCC。
+- [ ] 为 Raspberry Pi Zero W 准备 ARMv6 工具链。目标包使用
+  `pkgs/build/llvm.ClangPkg` 构建的带 ARM backend 的 clang 编译（包括 glibc）；
+  同时通过 `pkgs/build/gnu/gcc.CrossFromSource` 复用 bootstrap 的交叉工具链
+  流程（交叉 binutils → gcc-initial → glibc-initial → 交叉 GCC），
+  configure 时指定 `--with-arch=armv6 --with-fpu=vfp --with-float=hard`，
+  把最终交叉 GCC 产出的 target `libgcc` / `libstdc++` 作为 clang 工具链的
+  `RuntimeDeps` 并安装进根文件系统。glibc-initial 只用于构建交叉 GCC，
+  最终 rootfs 中的 glibc 仍由 clang 构建。
   内核目前可以直接走 clang 路径：`KernelPkg{Arch: "arm", LLVM: true}`，
   Kbuild 在 `LLVM=1 ARCH=arm` 下会自动加上 `--target=arm-linux-gnueabi`，
   并按 `bcm2835_defconfig` 的 `CONFIG_CPU_ARM1176` 使用 `-march=armv6k -msoft-float`，
@@ -79,8 +81,8 @@ Raspberry Pi 的 GPU 固件流程为：
   root 分区，挂载 EROFS，`switch_root` 到 rootfs 的 `/sbin/init`。
 - [ ] 用 `images.NewInitramfs` 打包 initramfs（可先用静态链接的 BusyBox 或一个
   极小的静态 C 程序作为 `/init`）。
-- [ ] 组装 rootfs：glibc/musl + `s6`、`s6-linux-init`、`execline`、
-  `skalibs`，以及基础工具（coreutils、bash 等）。
+- [ ] 组装 rootfs：glibc、`libgcc`、`libstdc++` 与 `s6`、`s6-linux-init`、
+  `s6-rc`、`execline`、`skalibs`，以及基础工具（coreutils、bash 等）。
 - [ ] 使用 `s6-linux-init-maker` 生成 `/etc/s6-linux-init/current` 和
   `/sbin/init`，并准备首批服务（getty、mount、日志等）。
 - [ ] 用 `images.NewEroFSImage` 把 rootfs 打成 EROFS 镜像。
@@ -88,7 +90,7 @@ Raspberry Pi 的 GPU 固件流程为：
 ### 5. 板级装配与验证
 
 - [ ] `pkgs/bundles/rpi` 提供完整的 Zero W 包集合，组装启动分区与 rootfs。
-- [ ] `cmd/rpizero` 作为构建入口，输出 FAT 和 EROFS 两个镜像。
+- [ ] `cmd/rpi` 作为构建入口，输出 FAT 和 EROFS 两个镜像。
 - [ ] 在设备上验证启动，记录串口日志并补齐缺失驱动、配置和服务。
 
 ## 当前已落地的基础模块说明
@@ -110,8 +112,8 @@ Raspberry Pi 的 GPU 固件流程为：
 ## 已知待确认项
 
 1. 内核 clang 路径需要实际跑一次 `-arch arm -defconfig bcm2835_defconfig`
-   验证 ARM backend、`zImage` 和 DTB 产物；用户态（s6/glibc）使用 clang 还是
-   单独交叉 GCC 还未确定。
+   验证 ARM backend、`zImage` 和 DTB 产物；用户态（s6/glibc）使用 clang
+   构建，交叉 GCC 只用于提供 target 运行时（libgcc/libstdc++）。
 2. `config.txt` 中的 `device_tree` / `initramfs` 指令与固件版本相关，上机
    验证时确认。
 3. initramfs `/init` 的实现方式（静态 BusyBox 或独立静态程序）待定。
