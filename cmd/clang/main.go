@@ -43,9 +43,8 @@ func (c *command) Resolve(env *buildcmd.Env) ([]build.Pkg, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve host tools: %w", err)
 	}
-	hostPkgs := hostTools.HostPkgs()
 
-	clangPkg, err := llvm.FromSource(hostPkgs, hostPkgs, env.Sources, host, targetsToBuild, []llvm.Target{
+	clangPkg, err := llvm.FromSource(hostTools, hostTools, env.Sources, host, targetsToBuild, []llvm.Target{
 		{Triple: host},
 		{Triple: targetTriplet},
 	})
