@@ -17,15 +17,12 @@
 `KernelImagePkg`、`KernelModulesPkg` 和 `KernelOutOfTreeModulesPkg` 是同级包，
 都通过 `InputPkg` 使用 `KernelPkg` 的输出。
 
-`cmd/linuxkernel` 是一个用于验证内核 recipe 的独立构建命令，例如：
-
-```sh
-go run ./cmd/linuxkernel -arch amd64 -defconfig x86_64_defconfig
-```
-
-默认使用 `target` 目录和 `<target>/index.json`，可通过 `-target` 覆盖目标目录。
-加 `-modules` 时会同时构建 `KernelModulesPkg`。它会自动准备 Clang、flex、bc、
-elfutils、perl、pkgconf 等构建依赖。
+`linux.FromSource(hostPkgs, sourceManager, linux.KernelOptions{...})` 获取内核源码，
+并从 `hostPkgs` 解析内核构建所需的全部依赖与工具链：`bash`、`coreutils`、
+`diffutils`、`findutils`、`util-linux`、`gawk`、`grep`、`sed`、`make`、`bison`、
+`m4`、`flex`、`bc`、`perl`、`python`、`pkgconf`、`zlib`、`openssl`、`elfutils`、
+`tar`、`gzip`、`xz`、`bzip2` 以及编译器。调用方只需要填写 `KernelOptions`，不需要手动
+构造 `KernelPkg` 或逐个填写依赖字段。
 
 ## 输出布局
 
@@ -67,13 +64,14 @@ usr/lib/modules/<release>/<INSTALL_MOD_DIR>/
 | 字段 | 说明 |
 |------|------|
 | `Arch` | 内核架构名，例如 `x86`、`arm64`、`riscv`。默认为宿主架构。 |
-| `Target` | 交叉编译时的 GNU triplet，同时用作 `CROSS_COMPILE` 前缀。留空表示本地编译。 |
-| `CrossCC` / `CrossBinUtils` | 交叉编译器的目标编译器和 binutils；设置 `Target` 时必须填写。 |
+| `Target` | 交叉编译时的 GNU triplet，同时用作 `CROSS_COMPILE` 前缀。留空表示本地编译；GNU 交叉构建时 `FromSource` 会根据工具链的目标三元组自动填写。 |
+| `HostCC` / `CC` | GNU 构建使用的宿主编译器和目标编译器；`LLVM` 构建只需要 `CC`，且必须是 Clang 工具链。通常由 `FromSource` 自动选择。 |
+| `BinUtils` | GNU 构建使用的目标 binutils；`LLVM` 构建使用 Clang 工具链内的 LLVM 工具，不需要该字段。 |
 | `Defconfig` | 配置名称或 make 目标，例如 `x86_64`、`x86_64_defconfig`、`defconfig`、`tinyconfig`。不以 `config` 结尾的名称会自动补上 `_defconfig`。为空且未设置 `ConfigFile` 时默认 `defconfig`。 |
 | `ConfigFile` | 可选：相对于 `${TARGET}` 的完整 `.config` 文件路径。与 `Defconfig` 互斥；设置后会复制到 objtree 并运行 `olddefconfig`。 |
 | `ConfigOptions` | 可选：追加到配置中的 Kconfig 行列表，例如 `CONFIG_KERNEL_XZ=y`、`# CONFIG_MODULES is not set`。设置后会运行 `olddefconfig` 规范化配置。 |
 | `MakeArgs` | 传给每次 make 调用的额外参数，例如 `LOCALVERSION=-tnze`。 |
-| `LLVM` | 为 true 时向 make 传入 `LLVM=1 LLVM_IAS=1`，使用 clang 和 LLVM 工具链；需要 clang 工具链位于构建环境的 `PATH` 中（例如通过 `Base` 提供）。 |
+| `LLVM` | 为 true 时向 make 传入 `LLVM=1 LLVM_IAS=1`，使用 `CC` 提供的 Clang 工具链构建内核和主机工具。 |
 | `PkgName` | 输出路径中使用的包名，默认 `linux`。 |
 | `Flex` / `BC` | 生成 Kconfig 解析器和时间转换常量所需的 `flex` 和 `bc`。内核源码 tarball 不包含 Kconfig 生成的解析器，也不包含 `include/generated/timeconst.h`，因此构建环境需要它们。 |
 
@@ -82,32 +80,32 @@ usr/lib/modules/<release>/<INSTALL_MOD_DIR>/
 使用 defconfig 名称：
 
 ```go
-kernel := &linux.KernelPkg{
+kernel, err := linux.FromSource(hostPkgs, sourceManager, linux.KernelOptions{
     Arch:      "x86",
     Defconfig: "x86_64", // 等价于 x86_64_defconfig
-}
+})
 ```
 
 使用完整配置文件（路径相对于 `${TARGET}`）：
 
 ```go
-kernel := &linux.KernelPkg{
+kernel, err := linux.FromSource(hostPkgs, sourceManager, linux.KernelOptions{
     Arch:       "arm64",
     ConfigFile: "configs/my-kernel.config",
-}
+})
 ```
 
 在任一配置基础上追加 Kconfig 选项：
 
 ```go
-kernel := &linux.KernelPkg{
+kernel, err := linux.FromSource(hostPkgs, sourceManager, linux.KernelOptions{
     Arch:      "x86",
     Defconfig: "x86_64_defconfig",
     ConfigOptions: []string{
         "CONFIG_KERNEL_XZ=y",
         "# CONFIG_MODULES is not set",
     },
-}
+})
 ```
 
 追加选项后会执行 `make olddefconfig`，由内核 Kconfig 自动处理依赖和新增符号。
@@ -115,10 +113,10 @@ kernel := &linux.KernelPkg{
 ## 构建镜像和模块
 
 ```go
-kernel := &linux.KernelPkg{
+kernel, err := linux.FromSource(hostPkgs, sourceManager, linux.KernelOptions{
     Arch:      "x86",
     Defconfig: "x86_64_defconfig",
-}
+})
 
 image := kernel.Image()
 modules := kernel.Modules()
@@ -147,5 +145,5 @@ outOfTreeModules.InstallModDir = "extra" // 可选，默认 updates
 `bc-1.08.2.tar.gz`）同样放在 `${TARGET}/dl`，由使用它们的构建流程获取。
 
 x86_64 内核构建会启用 objtool，它需要 `libelf`（由 `elfutils` 提供）；内核的
-生成脚本需要 `perl`；从源码构建 `elfutils` 还需要 `pkgconf`。`cmd/linuxkernel`
-会自动把这些工具加入主机构建环境。
+生成脚本需要 `perl` 和 `python`；`linux.FromSource` 会从 `hostPkgs` 自动解析这些
+工具。

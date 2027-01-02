@@ -40,6 +40,7 @@ func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager
 	if err != nil {
 		return nil, err
 	}
+	linuxHeaders.Arch = variantKernelArch(variant)
 
 	hostPkgs, err := NewHostPkgs(prebuilts, baseHostTools, linuxHeaders, sourceManager, variant)
 	if err != nil {

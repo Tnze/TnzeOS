@@ -35,8 +35,8 @@ func (m *KernelImagePkg) Evaluate(ctx build.BuildContext) error {
 		return fmt.Errorf("linux: KernelImagePkg has no KernelPkg")
 	}
 	k := m.Kernel
-	if k.Target != "" && (k.CrossCC == nil || k.CrossBinUtils == nil) {
-		return fmt.Errorf("linux: Target is %q but CrossCC/CrossBinUtils are not set", k.Target)
+	if err := k.validate(); err != nil {
+		return err
 	}
 	imageTarget, imagePath, err := defaultImage(k.arch())
 	if err != nil {
@@ -53,14 +53,7 @@ func (m *KernelImagePkg) Evaluate(ctx build.BuildContext) error {
 		return err
 	}
 	k.setupEnv(ctx)
-	makeArgs := []string{"make", "-C", src, "O=" + obj, "ARCH=" + k.arch()}
-	if k.Target != "" {
-		makeArgs = append(makeArgs, "CROSS_COMPILE="+k.Target+"-")
-	}
-	if k.LLVM {
-		makeArgs = append(makeArgs, "LLVM=1", "LLVM_IAS=1")
-	}
-	makeArgs = append(makeArgs, k.MakeArgs...)
+	makeArgs := k.makeArgs(src, obj)
 	if err := ctx.Run("make", slices.Concat(makeArgs, []string{imageTarget})...); err != nil {
 		return fmt.Errorf("linux: build image: %w", err)
 	}

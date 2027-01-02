@@ -56,7 +56,7 @@ func CrossFromSource(
 		},
 		build.SimpleProvider{linuxHeadersPkg},
 		sourceManager,
-		gnu.PlatformTriplets{Build: buildTriplet, Host: buildTriplet, Target: targetTriplet},
+		gnu.PlatformTriplets{Build: buildTriplet, Host: targetTriplet, Target: targetTriplet},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create glibc-initial pkg: %w", err)

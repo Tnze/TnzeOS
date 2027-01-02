@@ -106,10 +106,10 @@ func (h *HostPkgs) AllPkgs() iter.Seq[build.Pkg] {
 		if h.Clang != nil && !yield(h.Clang) {
 			return
 		}
-		if h.CrossBinUtils != nil && !yield(h.Clang) {
+		if h.CrossBinUtils != nil && !yield(h.CrossBinUtils) {
 			return
 		}
-		if h.CrossGCC != nil && !yield(h.Clang) {
+		if h.CrossGCC != nil && !yield(h.CrossGCC) {
 			return
 		}
 		for pkg := range h.prebuilts.AllPkgs() {

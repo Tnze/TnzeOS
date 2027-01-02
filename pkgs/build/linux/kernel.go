@@ -1,12 +1,16 @@
 package linux
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
+	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/build/gnu"
 )
 
 // KernelPkg builds the Linux kernel core (vmlinux) and keeps the prepared
@@ -14,19 +18,61 @@ import (
 // the separate packages returned by [KernelPkg.Image], [KernelPkg.Modules]
 // and [KernelPkg.OutOfTreeModules].
 //
-// The package supports native and cross builds. For a native build leave
-// Target, CrossCC and CrossBinUtils empty; the kernel is built with the host
-// compiler found on PATH, which the common base bundle provides. For a cross
-// build set Target to the GNU triplet and fill CrossCC and CrossBinUtils with
-// the target compiler and binutils.
+// Use [FromSource] to fetch the kernel source and resolve all build
+// dependencies. The package supports native and cross builds: a GNU build
+// uses HostCC for host tools, CC for the kernel and BinUtils for the target
+// tools; an LLVM build uses the Clang toolchain in CC for both host and
+// target code.
 type KernelPkg struct {
 	Source build.Pkg
-	Base   build.Pkg
 
-	// CrossCC and CrossBinUtils are the target compiler and binutils used when
-	// Target is set. The host tools come from the common base bundle.
-	CrossCC       build.Pkg
-	CrossBinUtils build.Pkg
+	// Host build tools used by Kbuild and its scripts.
+	Bash      build.Pkg
+	CoreUtils build.Pkg
+	DiffUtils build.Pkg
+	FindUtils build.Pkg
+	UtilLinux build.Pkg
+
+	GAwk build.Pkg
+	Grep build.Pkg
+	Sed  build.Pkg
+
+	Make  build.Pkg
+	Bison build.Pkg
+	M4    build.Pkg
+	// Flex and BC generate the Kconfig parser, the DTC lexer/parser and the
+	// time conversion constants.
+	Flex build.Pkg
+	BC   build.Pkg
+
+	// Perl and Python run kernel build scripts and code generators.
+	Perl   build.Pkg
+	Python build.Pkg
+	// Pkgconf is invoked by Kbuild as HOSTPKG_CONFIG.
+	Pkgconf build.Pkg
+
+	// ZLib, XZ and BZip2 provide the shared libraries that host tools such as
+	// objtool's libelf dependency link against. OpenSSL signs kernel modules,
+	// and Elfutils provides libelf for objtool.
+	ZLib     build.Pkg
+	OpenSSL  build.Pkg
+	Elfutils build.Pkg
+
+	// Tar, GZip, XZ and BZip2 compress kernel images and modules.
+	Tar   build.Pkg
+	GZip  build.Pkg
+	XZ    build.Pkg
+	BZip2 build.Pkg
+
+	// HostCC compiles the host tools Kbuild builds and runs during the build.
+	// LLVM builds use Clang for host tools as well and leave it empty.
+	HostCC build.Toolchain
+	// CC compiles the kernel itself. For LLVM builds it must be a Clang
+	// toolchain; for GNU builds it is the (cross) GCC toolchain.
+	CC build.Toolchain
+	// BinUtils provides the target assembler, linker and binutils for GNU
+	// builds. LLVM builds use the tools from the Clang toolchain instead.
+	BinUtils build.BinUtilsPkg
 
 	// Arch is the kernel architecture name, for example "x86", "arm64" or
 	// "riscv". It defaults to the host architecture.
@@ -55,12 +101,98 @@ type KernelPkg struct {
 	// example "LOCALVERSION=-tnze".
 	MakeArgs []string
 	// LLVM builds the kernel with clang and the LLVM tools by passing LLVM=1
-	// and LLVM_IAS=1 to make. The clang toolchain must be available in the
-	// build environment, for example through Base.
+	// and LLVM_IAS=1 to make. CC must provide a Clang toolchain.
 	LLVM bool
 	// PkgName overrides the package name used in the output path. It defaults
 	// to "linux".
 	PkgName string
+}
+
+// KernelOptions configures the kernel package returned by [FromSource].
+type KernelOptions struct {
+	Arch          string
+	Target        string
+	Defconfig     string
+	ConfigFile    string
+	ConfigOptions []string
+	MakeArgs      []string
+	LLVM          bool
+	PkgName       string
+}
+
+// FromSource fetches the Linux source tree and resolves the kernel package
+// together with all of its build dependencies from hostPkgs.
+func FromSource(hostPkgs build.PkgProvider, sourceManager *source.SourceManager, opts KernelOptions) (*KernelPkg, error) {
+	source, err := sourceManager.Fetch("linux")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch source code for linux: %w", err)
+	}
+
+	pkg := &KernelPkg{
+		Source:        source,
+		Arch:          opts.Arch,
+		Target:        opts.Target,
+		Defconfig:     opts.Defconfig,
+		ConfigFile:    opts.ConfigFile,
+		ConfigOptions: slices.Clone(opts.ConfigOptions),
+		MakeArgs:      slices.Clone(opts.MakeArgs),
+		LLVM:          opts.LLVM,
+		PkgName:       opts.PkgName,
+	}
+
+	if err := errors.Join(
+		build.Assign(&pkg.Bash, hostPkgs, "bash"),
+		build.Assign(&pkg.CoreUtils, hostPkgs, "coreutils"),
+		build.Assign(&pkg.DiffUtils, hostPkgs, "diffutils"),
+		build.Assign(&pkg.FindUtils, hostPkgs, "findutils"),
+		build.Assign(&pkg.UtilLinux, hostPkgs, "util-linux"),
+		build.Assign(&pkg.GAwk, hostPkgs, "gawk"),
+		build.Assign(&pkg.Grep, hostPkgs, "grep"),
+		build.Assign(&pkg.Sed, hostPkgs, "sed"),
+		build.Assign(&pkg.Make, hostPkgs, "make"),
+		build.Assign(&pkg.Bison, hostPkgs, "bison"),
+		build.Assign(&pkg.M4, hostPkgs, "m4"),
+		build.Assign(&pkg.Flex, hostPkgs, "flex"),
+		build.Assign(&pkg.BC, hostPkgs, "bc"),
+		build.Assign(&pkg.Perl, hostPkgs, "perl"),
+		build.Assign(&pkg.Python, hostPkgs, "python"),
+		build.Assign(&pkg.Pkgconf, hostPkgs, "pkgconf"),
+		build.Assign(&pkg.ZLib, hostPkgs, "zlib"),
+		build.Assign(&pkg.OpenSSL, hostPkgs, "openssl"),
+		build.Assign(&pkg.Elfutils, hostPkgs, "elfutils"),
+		build.Assign(&pkg.Tar, hostPkgs, "tar"),
+		build.Assign(&pkg.GZip, hostPkgs, "gzip"),
+		build.Assign(&pkg.XZ, hostPkgs, "xz"),
+		build.Assign(&pkg.BZip2, hostPkgs, "bzip2"),
+	); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for linux: %w", err)
+	}
+
+	target := opts.Target
+	if target == "" {
+		target = gnu.TargetTriplet(opts.Arch)
+	}
+	if opts.LLVM {
+		if err := build.SelectToolchain(&pkg.CC, hostPkgs, target); err != nil {
+			return nil, fmt.Errorf("failed to select clang toolchain for linux: %w", err)
+		}
+	} else {
+		hostTriplet := gnu.TargetTriplet(runtime.GOARCH)
+		if err := errors.Join(
+			build.SelectToolchain(&pkg.HostCC, hostPkgs, hostTriplet),
+			build.SelectToolchain(&pkg.CC, hostPkgs, target),
+			build.SelectBinUtils(&pkg.BinUtils, hostPkgs, target),
+		); err != nil {
+			return nil, fmt.Errorf("failed to select toolchain for linux: %w", err)
+		}
+		if pkg.Target == "" && pkg.CC.Triple != pkg.HostCC.Triple {
+			pkg.Target = pkg.CC.Triple
+		}
+	}
+	if err := pkg.validate(); err != nil {
+		return nil, err
+	}
+	return pkg, nil
 }
 
 // Name implements [build.Pkg].
@@ -79,8 +211,8 @@ func (k *KernelPkg) Category() build.PkgCategory { return build.CategoryDefault 
 
 // Evaluate implements [build.Pkg].
 func (k *KernelPkg) Evaluate(ctx build.BuildContext) error {
-	if k.Target != "" && (k.CrossCC == nil || k.CrossBinUtils == nil) {
-		return fmt.Errorf("linux: Target is %q but CrossCC/CrossBinUtils are not set", k.Target)
+	if err := k.validate(); err != nil {
+		return err
 	}
 	if k.Defconfig != "" && k.ConfigFile != "" {
 		return fmt.Errorf("linux: Defconfig and ConfigFile are mutually exclusive")
@@ -101,14 +233,7 @@ func (k *KernelPkg) Evaluate(ctx build.BuildContext) error {
 
 	obj := filepath.Join(ctx.WorkDir(), "linux")
 	configPath := filepath.Join(obj, ".config")
-	makeArgs := []string{"make", "-C", src, "O=" + obj, "ARCH=" + k.arch()}
-	if k.Target != "" {
-		makeArgs = append(makeArgs, "CROSS_COMPILE="+k.Target+"-")
-	}
-	if k.LLVM {
-		makeArgs = append(makeArgs, "LLVM=1", "LLVM_IAS=1")
-	}
-	makeArgs = append(makeArgs, k.MakeArgs...)
+	makeArgs := k.makeArgs(src, obj)
 
 	if k.ConfigFile != "" {
 		inputConfig, err := ctx.InputFile(k.ConfigFile, "kernel.config")
@@ -161,13 +286,80 @@ func (k *KernelPkg) Evaluate(ctx build.BuildContext) error {
 	return nil
 }
 
-func (k *KernelPkg) installBuildDeps(ctx build.BuildContext) {
-	ctx.InstallBuild(k.Base)
-	if k.CrossCC != nil {
-		ctx.InstallBuild(k.CrossCC)
+func (k *KernelPkg) validate() error {
+	if k.CC.ToolchainBundle == nil {
+		return fmt.Errorf("linux: KernelPkg has no CC toolchain")
 	}
-	if k.CrossBinUtils != nil {
-		ctx.InstallBuild(k.CrossBinUtils)
+	if k.LLVM && !isClangToolchain(k.CC) {
+		return fmt.Errorf("linux: LLVM build requires a clang toolchain, got %q", k.CC.CC)
+	}
+	if !k.LLVM {
+		if k.HostCC.ToolchainBundle == nil {
+			return fmt.Errorf("linux: KernelPkg has no HostCC toolchain")
+		}
+		if k.BinUtils == nil {
+			return fmt.Errorf("linux: KernelPkg has no BinUtils")
+		}
+		if isClangToolchain(k.CC) {
+			return fmt.Errorf("linux: clang toolchain %q requires LLVM builds", k.CC.CC)
+		}
+	}
+	return nil
+}
+
+func isClangToolchain(tc build.Toolchain) bool {
+	return strings.Contains(filepath.Base(tc.CC), "clang")
+}
+
+func (k *KernelPkg) makeArgs(src, obj string) []string {
+	args := []string{"make", "-C", src, "O=" + obj, "ARCH=" + k.arch()}
+	if k.Target != "" {
+		args = append(args, "CROSS_COMPILE="+k.Target+"-")
+	}
+	if k.LLVM {
+		args = append(args, "LLVM=1", "LLVM_IAS=1")
+	}
+	return append(args, k.MakeArgs...)
+}
+
+func (k *KernelPkg) installBuildDeps(ctx build.BuildContext) {
+	for _, pkg := range [...]build.Pkg{
+		k.Bash,
+		k.CoreUtils,
+		k.DiffUtils,
+		k.FindUtils,
+		k.UtilLinux,
+		k.GAwk,
+		k.Grep,
+		k.Sed,
+		k.Make,
+		k.Bison,
+		k.M4,
+		k.Flex,
+		k.BC,
+		k.Perl,
+		k.Python,
+		k.Pkgconf,
+		k.ZLib,
+		k.OpenSSL,
+		k.Elfutils,
+		k.Tar,
+		k.GZip,
+		k.XZ,
+		k.BZip2,
+	} {
+		if pkg != nil {
+			ctx.InstallBuild(pkg)
+		}
+	}
+	if k.HostCC.ToolchainBundle != nil {
+		ctx.InstallBuild(k.HostCC)
+	}
+	if k.CC.ToolchainBundle != nil {
+		ctx.InstallBuild(k.CC)
+	}
+	if k.BinUtils != nil {
+		ctx.InstallBuild(k.BinUtils)
 	}
 }
 

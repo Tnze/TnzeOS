@@ -57,11 +57,6 @@ func NewTargetPkgs(hostPkgs *HostPkgs, linuxHeaders build.Pkg, sourceManager *so
 	}
 	target, _ := variantTarget(variant)
 
-	linuxSrc, err := sourceManager.Fetch("linux")
-	if err != nil {
-		return nil, fmt.Errorf("rpi: fetch linux source: %w", err)
-	}
-
 	targetPkgs := &TargetPkgs{}
 	var bootFiles []BootFile
 	addKernel := func(pkgName, arch, defconfig string, makeArgs, bootNames, dtbs []string) error {
@@ -69,15 +64,16 @@ func NewTargetPkgs(hostPkgs *HostPkgs, linuxHeaders build.Pkg, sourceManager *so
 		if err != nil {
 			return err
 		}
-		kernel := &linux.KernelPkg{
-			Source:        linuxSrc,
-			Base:          hostPkgs.baseHostTools.NewHostBase("kernel-base"),
+		kernel, err := linux.FromSource(hostPkgs, sourceManager, linux.KernelOptions{
 			Arch:          arch,
 			Defconfig:     defconfig,
 			ConfigOptions: rootfsKernelConfigOptions(),
 			MakeArgs:      makeArgs,
 			LLVM:          true,
 			PkgName:       pkgName,
+		})
+		if err != nil {
+			return err
 		}
 		kernels := &KernelPkgs{
 			Kernel:  kernel,
