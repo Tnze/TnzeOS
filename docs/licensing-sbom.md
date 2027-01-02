@@ -64,10 +64,9 @@
    prebuilt 仅作为构建工具使用；若它出现在产物 payload/内容闭包中则视为
    未解析许可证并失败。未来若引入带元数据的 prebuilt，可从 prebuilt 元数据
    获取组件，但仍不属于 `SourcePkg`。
-5. **派生/聚合包**：`kernel-image`、`libgcc`、initramfs、文件系统镜像、
-   bootstrap tarball 等没有独立许可证，它们的组件由源码输入、`InputPkg`
-   派生输入和打包内容闭包聚合而来。例如 `libgcc` 的许可证来自其
-   `InputPkg` 的 GCC 组件。
+5. **派生/聚合包**：`kernel-image`、initramfs、文件系统镜像、bootstrap tarball
+   等没有独立许可证，它们的组件由源码输入、`InputPkg` 派生输入和打包内容闭包
+   聚合而来。
 
 因此：**许可证事实的载体是 Component；大多数 Component 由 SourcePkg 自动生成，
 但项目自有内容、额外组件声明和（未来的）prebuilt 元数据是另外的来源。**
@@ -357,13 +356,12 @@ artifactComponents(a) =
 
 - `InstallBuild` 依赖不参与上述闭包，构建工具不进入产物 SBOM；
 - `InputPkg` 把依赖输出纳入当前包输出内容（源码 tarball、打包进 tarball 的
-  包、boot files、libgcc 从 gcc 提取等），因此递归计入；
+  包、boot files 等），因此递归计入；
 - `PayloadPkg` 用于输出合并了 `InstallSysroot` 内容的聚合包（镜像、initramfs、
   未来的 rootfs 组装包）；其 payload 的运行时依赖也随 sysroot 进入产物；
 - `SourcePkg` 的 `contentComponents` 即其上游组件本身；
-- 派生包无需手写许可证：例如 `libgcc` 通过 `InputPkg(gcc)` 归属到 `gcc`
-  组件，`bootstrap.TarballPkg` 通过 `InputPkg` 每个 bundle 成员归属到所有
-  打包组件。
+- 派生包无需手写许可证：例如 `bootstrap.TarballPkg` 通过 `InputPkg` 每个
+  bundle 成员归属到所有打包组件，内核镜像通过 `InputPkg` 归属到内核组件。
 
 ### 5.3 校验时机与错误
 
@@ -384,11 +382,10 @@ artifactComponents(a) =
    纯聚合器可返回空 `Payloads()`。
 4. **Prebuilt 豁免**：无许可证的 prebuilt 作为 `InstallBuild` 构建工具使用时
    不检查许可证；其 `PrebuiltPkg.Evaluate` 只声明运行时依赖，不触发失败。
-   构建过程中从 prebuilt 输出派生的工具包（例如 prebuilt bootstrap 的
-   `libgcc`）同样允许作为构建环境使用；但 prebuilt 占位组件一旦出现在
-   `PayloadPkg` 的 `content` 闭包或根产物的 `installed` 闭包中，就会在
-   `Analyzer.resolve` 或 `Analyzer.Validate` 阶段失败（符合"产物必须完全来自
-   有授权组件"）。
+   构建过程中从 prebuilt 输出派生的工具包同样允许作为构建环境使用；但
+   prebuilt 占位组件一旦出现在 `PayloadPkg` 的 `content` 闭包或根产物的
+   `installed` 闭包中，就会在 `Analyzer.resolve` 或 `Analyzer.Validate` 阶段
+   失败（符合"产物必须完全来自有授权组件"）。
 5. **根产物校验**：`Analyzer.Validate(roots...)` 严格校验根目标
    `installedComponents` 闭包，所有进入最终产物的组件必须已解析；构建工具
    和 prebuilt 派生工具不在此闭包中。
@@ -406,7 +403,6 @@ artifactComponents(a) =
 | `pkgs/bundles/rpi` 的 `TargetPkgs.Firmware`（直接使用 SourcePkg） | 源码组件自动归属 |
 | `pkgs/bundles/base.hostBasePkg` | 实现 `PayloadPkg` 返回空列表（元包本身无输出，成员通过 `InstallSysroot` 提供） |
 | `pkgs/build/linux` 的 kernel image/dtbs/modules | 源码组件自动归属（`InputPkg` SourcePkg / KernelPkg） |
-| `pkgs/build/gnu/gcc.LibGCCPkg` | 通过 `InputPkg(GCC)` 自动归属到 gcc 组件 |
 | prebuilt 包 | 不增加声明；作为构建工具允许无许可证 |
 
 无其它许可证声明需要逐个 recipe 编写。

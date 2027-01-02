@@ -49,6 +49,7 @@ type ClangPkg struct {
 	BuildCC build.Toolchain
 
 	Zstd    build.Pkg
+	ZLib    build.Pkg
 	NCurses build.Pkg
 
 	PlatformTriplets gnu.PlatformTriplets
@@ -59,6 +60,11 @@ type ClangPkg struct {
 	BuildTargets []string // ninja targets that produce the toolchain
 
 	ExtraCMakeArgs []string
+
+	// runtimeDeps maps a target triplet to the runtime dependencies of the
+	// toolchain serving that triplet, such as the target C library and the
+	// compiler runtime. It is filled after those packages have been built.
+	runtimeDeps map[string][]build.Pkg
 }
 
 func FromSource(buildPkgs, hostPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*ClangPkg, error) {
@@ -92,6 +98,7 @@ func FromSource(buildPkgs, hostPkgs build.PkgProvider, sourceManager *source.Sou
 		build.Assign(&pkg.CMake, buildPkgs, "cmake"),
 		build.Assign(&pkg.Ninja, buildPkgs, "ninja"),
 		build.Assign(&pkg.Zstd, hostPkgs, "zstd"),
+		build.Assign(&pkg.ZLib, hostPkgs, "zlib"),
 		build.Assign(&pkg.NCurses, hostPkgs, "ncurses"),
 	); err != nil {
 		return nil, fmt.Errorf("failed to fill dependencies for clang: %w", err)
@@ -116,13 +123,17 @@ func (p *ClangPkg) Category() build.PkgCategory { return build.CategoryDefault }
 // LookupToolchain implements [build.ToolchainBundle]. It serves any triplet
 // whose backend is enabled in [ClangPkg.TargetsToBuild]; the returned
 // commands are the unprefixed drivers and the per-target selection lives
-// in the flags. The Clang bundle ships no target runtime (kernel builds are
-// freestanding), so RuntimeDeps is empty.
+// in the flags. RuntimeDeps is empty unless SetTargetLibC attached a target
+// runtime for the requested triplet.
 func (p *ClangPkg) LookupToolchain(triple string) (build.Toolchain, bool) {
 	if !p.supportsTriplet(triple) {
 		return build.Toolchain{}, false
 	}
 	target := "--target=" + triple
+	var runtimeDeps []build.Pkg
+	if deps := p.runtimeDeps[triple]; len(deps) > 0 {
+		runtimeDeps = slices.Clone(deps)
+	}
 	return build.Toolchain{
 		ToolchainBundle: p,
 		Triple:          triple,
@@ -130,10 +141,45 @@ func (p *ClangPkg) LookupToolchain(triple string) (build.Toolchain, bool) {
 		CXX:             "clang++",
 		CPP:             "clang-cpp",
 		AR:              "llvm-ar",
+		RANLIB:          "llvm-ranlib",
 		CFLAGS:          []string{target},
 		CXXFLAGS:        []string{target},
 		LDFLAGS:         []string{target, "-fuse-ld=lld"},
+		RuntimeDeps:     runtimeDeps,
 	}, true
+}
+
+// SetTargetLibC sets the target C library as a runtime dependency of the
+// toolchain serving triple. Call it after building the target libc and before
+// selecting the toolchain for target packages.
+func (p *ClangPkg) SetTargetLibC(triple string, libc build.Pkg) {
+	if p.runtimeDeps == nil {
+		p.runtimeDeps = make(map[string][]build.Pkg)
+	}
+	deps := p.runtimeDeps[triple]
+	if libc == nil {
+		if len(deps) == 0 {
+			delete(p.runtimeDeps, triple)
+		}
+		return
+	}
+	if !slices.Contains(deps, libc) {
+		p.runtimeDeps[triple] = append(deps, libc)
+	}
+}
+
+// AddTargetRuntimeDep adds a runtime dependency for software built with the
+// toolchain serving triple.
+func (p *ClangPkg) AddTargetRuntimeDep(triple string, dep build.Pkg) {
+	if dep == nil {
+		return
+	}
+	if p.runtimeDeps == nil {
+		p.runtimeDeps = make(map[string][]build.Pkg)
+	}
+	if !slices.Contains(p.runtimeDeps[triple], dep) {
+		p.runtimeDeps[triple] = append(p.runtimeDeps[triple], dep)
+	}
 }
 
 func (p *ClangPkg) supportsTriplet(triple string) bool {
@@ -171,6 +217,7 @@ func (p *ClangPkg) Evaluate(ctx build.BuildContext) error {
 		ctx.InstallSysroot(dep)
 	}
 	ctx.InstallSysroot(p.Zstd)
+	ctx.InstallSysroot(p.ZLib)
 	ctx.InstallSysroot(p.NCurses)
 
 	src, err := ctx.WritableInputPkg(p.LLVMSource, "source")
@@ -217,6 +264,10 @@ func (p *ClangPkg) Evaluate(ctx build.BuildContext) error {
 		// includes, so force <cstdint> into every C++ TU to compile LLVM with a
 		// current GCC.
 		"-DCMAKE_CXX_FLAGS=-include cstdint",
+		// Clang runs as a build tool; link its executables statically against
+		// libstdc++ and libgcc so it does not need the GCC package (or a
+		// separately packaged runtime copy) in consuming build roots.
+		"-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc",
 	}
 	configure = append(configure, p.ExtraCMakeArgs...)
 

@@ -94,6 +94,15 @@
             ]
         },
         {
+            "name": "s6-rc",
+            "versions": [
+                {
+                    "version": "0.8.0.0",
+                    "url": "https://skarnet.org/software/s6-rc/s6-rc-0.8.0.0.tar.gz"
+                }
+            ]
+        },
+        {
             "name": "skalibs",
             "versions": [
                 {

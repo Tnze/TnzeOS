@@ -1,18 +1,20 @@
 package skarnet
 
 import (
+	"fmt"
 	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/pkgs/source"
+	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/build/gnu"
 )
 
 // https://skarnet.org/software/s6-linux-init/s6-linux-init-1.2.0.2.tar.gz
 
 // S6LinuxInitPkg builds s6-linux-init, the s6-based init for Linux.
 type S6LinuxInitPkg struct {
-	Source *source.SourcePkg
-	Base   build.Pkg
+	Source build.Pkg
+	skarnetTools
 
 	// Skalibs, Execline and S6 provide the headers, static libraries and
 	// runtime programs used by s6-linux-init and its init scripts.
@@ -20,19 +22,42 @@ type S6LinuxInitPkg struct {
 	Execline build.Pkg
 	S6       build.Pkg
 
-	// CC and TargetBinUtils are the compiler and binutils used to build. Set
-	// them explicitly, also for a native build.
-	CC             build.Pkg
-	TargetBinUtils build.Pkg
-	// LibC and KernelHeaders provide the target sysroot for cross builds.
-	LibC          build.Pkg
-	KernelHeaders build.Pkg
-
 	// Target is the GNU triplet of the target for cross builds. Empty means a
 	// native build.
 	Target string
 	// PkgName overrides the package name used in the output path.
 	PkgName string
+}
+
+// S6LinuxInitFromSource fetches the s6-linux-init source and resolves its
+// build dependencies.
+func S6LinuxInitFromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*S6LinuxInitPkg, error) {
+	src, err := sourceManager.Fetch("s6-linux-init")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch source code for s6-linux-init: %w", err)
+	}
+	tools, err := loadSkarnetTools(hostPkgs, targetPkgs, triplets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for s6-linux-init: %w", err)
+	}
+	var skalibs, execline, s6 build.Pkg
+	if err := build.Assign(&skalibs, targetPkgs, "skalibs"); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for s6-linux-init: %w", err)
+	}
+	if err := build.Assign(&execline, targetPkgs, "execline"); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for s6-linux-init: %w", err)
+	}
+	if err := build.Assign(&s6, targetPkgs, "s6"); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for s6-linux-init: %w", err)
+	}
+	return &S6LinuxInitPkg{
+		Source:       src,
+		skarnetTools: tools,
+		Skalibs:      skalibs,
+		Execline:     execline,
+		S6:           s6,
+		Target:       crossTarget(triplets),
+	}, nil
 }
 
 // Name implements [build.Pkg].
@@ -51,23 +76,18 @@ func (p *S6LinuxInitPkg) Category() build.PkgCategory { return build.CategoryDef
 
 // Evaluate implements [build.Pkg].
 func (p *S6LinuxInitPkg) Evaluate(ctx build.BuildContext) error {
-	ctx.InstallBuild(p.Base)
+	p.installBuild(ctx)
 	ctx.InstallSysroot(p.Skalibs)
 	ctx.InstallSysroot(p.Execline)
 	ctx.InstallSysroot(p.S6)
-	ctx.InstallBuild(p.CC)
-	ctx.InstallBuild(p.TargetBinUtils)
-	ctx.InstallSysroot(p.LibC)
-	ctx.InstallSysroot(p.KernelHeaders)
+	p.installRuntime(ctx)
 
 	src, err := ctx.WritableInputPkg(p.Source, "source")
 	if err != nil {
 		return err
 	}
 
-	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
-	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
-
+	p.setEnv(ctx)
 	args := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
@@ -83,10 +103,11 @@ func (p *S6LinuxInitPkg) Evaluate(ctx build.BuildContext) error {
 	if err := ctx.Run("configure", args...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make", "make", "-C", src); err != nil {
+	makeArgs := append([]string{"make", "-C", src}, p.makeToolArgs()...)
+	if err := ctx.Run("make", makeArgs...); err != nil {
 		return err
 	}
-	return ctx.Run("make-install", "make", "-C", src, "install", "DESTDIR="+ctx.Output())
+	return ctx.Run("make-install", append(makeArgs, "install", "DESTDIR="+ctx.Output())...)
 }
 
 var _ build.Pkg = (*S6LinuxInitPkg)(nil)

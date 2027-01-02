@@ -62,12 +62,13 @@ func (m *KernelModulesPkg) Evaluate(ctx build.BuildContext) error {
 	if err := ctx.Run("make-modules", slices.Concat(makeArgs, []string{"modules"})...); err != nil {
 		return fmt.Errorf("linux: build modules: %w", err)
 	}
-	if err := ctx.Run("make-install", slices.Concat(makeArgs, []string{"INSTALL_MOD_PATH=" + ctx.Output(), "modules_install"})...); err != nil {
+	installRoot := filepath.Join(ctx.Output(), "usr")
+	if err := ctx.Run("make-install", slices.Concat(makeArgs, []string{"INSTALL_MOD_PATH=" + installRoot, "modules_install"})...); err != nil {
 		return fmt.Errorf("linux: install modules: %w", err)
 	}
 	// modules_install links <release>/build and <release>/source back to the
 	// kernel object tree. The links do not belong in the modules output.
-	modulesDir := filepath.Join(ctx.Output(), "lib", "modules")
+	modulesDir := filepath.Join(installRoot, "lib", "modules")
 	if err := ctx.Run("clean-module-links", "find", modulesDir,
 		"-type", "l", "(", "-name", "build", "-o", "-name", "source", ")", "-delete",
 	); err != nil {

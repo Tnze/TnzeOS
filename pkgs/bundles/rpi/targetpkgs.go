@@ -3,10 +3,15 @@ package rpi
 import (
 	"fmt"
 	"iter"
+	"runtime"
 
 	"github.com/Tnze/TnzeOS/build"
 	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/build/gnu"
+	"github.com/Tnze/TnzeOS/pkgs/build/gnu/glibc"
 	"github.com/Tnze/TnzeOS/pkgs/build/linux"
+	"github.com/Tnze/TnzeOS/pkgs/build/llvm"
+	"github.com/Tnze/TnzeOS/pkgs/bundles/s6init"
 	"github.com/Tnze/TnzeOS/pkgs/images"
 )
 
@@ -21,6 +26,10 @@ type TargetPkgs struct {
 	KernelModules build.Pkg
 	Initramfs     build.Pkg
 	BootFiles     *BootFilesPkg
+
+	LinuxHeaders build.Pkg
+	LibC         build.Pkg
+	S6Init       *s6init.S6InitBundle
 }
 
 // NewTargetPkgs resolves the Raspberry Pi Zero W target packages using hostPkgs
@@ -75,6 +84,41 @@ func NewTargetPkgs(hostPkgs *HostPkgs, sourceManager *source.SourceManager) (*Ta
 		coreutils,
 	)
 
+	headers, err := linux.FromSource(hostPkgs, sourceManager)
+	if err != nil {
+		return nil, fmt.Errorf("rpi: resolve linux headers: %w", err)
+	}
+	headers.Arch = ZeroWArch
+	targetPkgs.LinuxHeaders = headers
+
+	hostTriplet := gnu.TargetTriplet(runtime.GOARCH)
+	targetTriplets := gnu.PlatformTriplets{Build: hostTriplet, Host: ZeroWTarget, Target: ZeroWTarget}
+	clangPkg, ok := hostPkgs.Clang.(*llvm.ClangPkg)
+	if !ok {
+		return nil, fmt.Errorf("rpi: clang toolchain is %T, want *llvm.ClangPkg", hostPkgs.Clang)
+	}
+	builtins, err := llvm.BuiltinsFromSource(hostPkgs, sourceManager, targetTriplets)
+	if err != nil {
+		return nil, fmt.Errorf("rpi: resolve compiler-rt builtins: %w", err)
+	}
+	clangPkg.AddTargetRuntimeDep(ZeroWTarget, builtins)
+
+	libc, err := glibc.FromSource(hostPkgs, build.SimpleProvider{headers}, sourceManager, targetTriplets)
+	if err != nil {
+		return nil, fmt.Errorf("rpi: resolve glibc: %w", err)
+	}
+	// glibc enables -Werror by default, which clang trips on some glibc
+	// constructs; build it with warnings only.
+	libc.ExtraConfigureArgs = append(libc.ExtraConfigureArgs, "--disable-werror")
+	targetPkgs.LibC = libc
+	clangPkg.SetTargetLibC(ZeroWTarget, libc)
+
+	s6Init, err := s6init.NewS6Init(hostPkgs, targetPkgs, sourceManager, ZeroWTarget)
+	if err != nil {
+		return nil, fmt.Errorf("rpi: resolve s6 system: %w", err)
+	}
+	targetPkgs.S6Init = s6Init
+
 	return targetPkgs, nil
 }
 
@@ -89,6 +133,9 @@ func (t *TargetPkgs) AllPkgs() iter.Seq[build.Pkg] {
 			t.KernelModules,
 			t.Initramfs,
 			t.BootFiles,
+			t.LinuxHeaders,
+			t.LibC,
+			t.S6Init,
 		} {
 			if pkg != nil && !yield(pkg) {
 				return

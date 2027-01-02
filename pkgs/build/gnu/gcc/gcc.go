@@ -49,8 +49,12 @@ type GCCPkg struct {
 	// need at runtime. It is nil for gcc-initial, which produces no runtime
 	// libraries.
 	TargetLibC build.Pkg
-	// TargetLibGCC packages this GCC's target libgcc_s.so.1 for runtime use.
-	TargetLibGCC *LibGCCPkg
+
+	// Target runtime libraries built from the same build tree. They are
+	// separate packages exposed through [Toolchain.RuntimeDeps] instead of
+	// being part of the gcc output.
+	libGCC    build.Pkg
+	libStdCXX build.Pkg
 
 	// Additional options
 
@@ -125,14 +129,8 @@ func FromSource(
 	pkg.TargetSysroot = &sysrootPkgs
 	pkg.TargetLibC = sysrootPkgs.Inputs.LibC
 
-	// The libgcc package runs on the build machine, so its tools come from
-	// buildPkgs, while the library it extracts and the libc it links against
-	// belong to the target.
-	libGCCPkg, err := NewLibGCC(&pkg, pkg.TargetLibC, buildPkgs)
-	if err != nil {
-		return nil, fmt.Errorf("failed to resolve libgcc for gcc: %w", err)
-	}
-	pkg.TargetLibGCC = libGCCPkg
+	pkg.libGCC = &libGCCPkg{gcc: &pkg}
+	pkg.libStdCXX = &libStdCXXPkg{gcc: &pkg}
 
 	return &pkg, nil
 }
@@ -195,8 +193,8 @@ func FromSourceInitial(
 	}
 
 	pkg.TargetSysroot = &sysrootPkgs
-	// gcc-initial produces no runtime libraries, so TargetLibC and
-	// TargetLibGCC stay nil and its Toolchain.RuntimeDeps stays empty.
+	// gcc-initial produces no runtime libraries, so TargetLibC,
+	// TargetRuntimeLibs and its Toolchain.RuntimeDeps stay empty.
 
 	pkg.ExtraConfigureArgs = []string{
 		"--without-headers",
@@ -231,37 +229,11 @@ func (g *GCCPkg) Version() string { return g.Source.Version() }
 // Category implements [build.Pkg].
 func (g *GCCPkg) Category() build.PkgCategory { return build.CategoryDefault }
 
-// Evaluate implements [build.Pkg].
+// Evaluate implements [build.Pkg]. It builds and installs gcc from source,
+// then stages the target runtime libraries for the libgcc and libstdcxx
+// packages.
 func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
-	ctx.InstallBuild(g.Bash)
-	ctx.InstallBuild(g.CoreUtils)
-	ctx.InstallBuild(g.DiffUtils)
-	ctx.InstallBuild(g.FindUtils)
-	ctx.InstallBuild(g.UtilLinux)
-	ctx.InstallBuild(g.GAwk)
-	ctx.InstallBuild(g.Grep)
-	ctx.InstallBuild(g.Sed)
-	ctx.InstallBuild(g.M4)
-	ctx.InstallBuild(g.Make)
-	ctx.InstallBuild(g.Tar)
-
-	if g.BuildCC.ToolchainBundle != nil {
-		ctx.InstallBuild(g.BuildCC)
-	}
-	if g.CC.ToolchainBundle != nil {
-		ctx.InstallBuild(g.CC)
-	}
-	if g.TargetCC.ToolchainBundle != nil {
-		ctx.InstallBuild(g.TargetCC)
-	}
-
-	ctx.InstallSysroot(g.HostGMP)
-	ctx.InstallSysroot(g.HostMPFR)
-	ctx.InstallSysroot(g.HostMPC)
-	for _, dep := range g.CC.RuntimeDeps {
-		ctx.InstallSysroot(dep)
-	}
-	ctx.InstallSysroot(g.HostCrossBinUtils)
+	g.declareDependencies(ctx)
 
 	src, err := ctx.InputPkg(g.Source, "/source")
 	if err != nil {
@@ -273,8 +245,7 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 		return err
 	}
 
-	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
-	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+	g.setEnv(ctx)
 
 	if err := ctx.Run("configure-help", filepath.Join(src, "configure"), "--help"); err != nil {
 		return err
@@ -337,7 +308,50 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 	if err := ctx.Run("make", "make"); err != nil {
 		return err
 	}
-	return ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output())
+	if err := ctx.Run("make-install", "make", "install", "DESTDIR="+ctx.Output()); err != nil {
+		return err
+	}
+	return g.stageTargetRuntime(ctx)
+}
+
+// declareDependencies records the build tools, compilers and target sysroot
+// packages needed by configure, make and the install targets derived from the
+// build tree.
+func (g *GCCPkg) declareDependencies(ctx build.BuildContext) {
+	ctx.InstallBuild(g.Bash)
+	ctx.InstallBuild(g.CoreUtils)
+	ctx.InstallBuild(g.DiffUtils)
+	ctx.InstallBuild(g.FindUtils)
+	ctx.InstallBuild(g.UtilLinux)
+	ctx.InstallBuild(g.GAwk)
+	ctx.InstallBuild(g.Grep)
+	ctx.InstallBuild(g.Sed)
+	ctx.InstallBuild(g.M4)
+	ctx.InstallBuild(g.Make)
+	ctx.InstallBuild(g.Tar)
+
+	if g.BuildCC.ToolchainBundle != nil {
+		ctx.InstallBuild(g.BuildCC)
+	}
+	if g.CC.ToolchainBundle != nil {
+		ctx.InstallBuild(g.CC)
+	}
+	if g.TargetCC.ToolchainBundle != nil {
+		ctx.InstallBuild(g.TargetCC)
+	}
+
+	ctx.InstallSysroot(g.HostGMP)
+	ctx.InstallSysroot(g.HostMPFR)
+	ctx.InstallSysroot(g.HostMPC)
+	for _, dep := range g.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
+	ctx.InstallSysroot(g.HostCrossBinUtils)
+}
+
+func (g *GCCPkg) setEnv(ctx build.BuildContext) {
+	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
 }
 
 // SetTargetLibC replaces the target C library needed by programs compiled
@@ -346,9 +360,29 @@ func (g *GCCPkg) Evaluate(ctx build.BuildContext) error {
 // afterwards must depend on the real libc instead.
 func (g *GCCPkg) SetTargetLibC(libc build.Pkg) {
 	g.TargetLibC = libc
-	if g.TargetLibGCC != nil {
-		g.TargetLibGCC.LibC = libc
+}
+
+// TargetLibGCC returns the target libgcc package built alongside g, or nil
+// when g builds no target runtime libraries (gcc-initial).
+func (g *GCCPkg) TargetLibGCC() build.Pkg { return g.libGCC }
+
+// TargetLibStdCXX returns the target libstdc++ package built alongside g, or
+// nil when C++ or target runtime libraries are disabled.
+func (g *GCCPkg) TargetLibStdCXX() build.Pkg { return g.libStdCXX }
+
+// TargetRuntimeLibs returns the target runtime libraries built alongside g.
+// They are separate packages from g and are normally consumed through
+// [Toolchain.RuntimeDeps]; another toolchain such as Clang can attach them to
+// its own RuntimeDeps.
+func (g *GCCPkg) TargetRuntimeLibs() []build.Pkg {
+	var libs []build.Pkg
+	if g.libGCC != nil {
+		libs = append(libs, g.libGCC)
 	}
+	if g.libStdCXX != nil {
+		libs = append(libs, g.libStdCXX)
+	}
+	return libs
 }
 
 // LookupToolchain implements [build.ToolchainBundle]. A GCC build serves
@@ -368,9 +402,7 @@ func (g *GCCPkg) LookupToolchain(triple string) (build.Toolchain, bool) {
 	if g.TargetLibC != nil {
 		runtimeDeps = append(runtimeDeps, g.TargetLibC)
 	}
-	if g.TargetLibGCC != nil {
-		runtimeDeps = append(runtimeDeps, g.TargetLibGCC)
-	}
+	runtimeDeps = append(runtimeDeps, g.TargetRuntimeLibs()...)
 	return build.Toolchain{
 		ToolchainBundle: g,
 		Triple:          triple,
@@ -379,6 +411,7 @@ func (g *GCCPkg) LookupToolchain(triple string) (build.Toolchain, bool) {
 		CPP:             cppPrefix + "cpp",
 		AR:              prefix + "gcc-ar",
 		AS:              g.HostCrossBinUtils.ToolPrefix() + "as", // Provided by runtime dependency: binutils
+		RANLIB:          prefix + "gcc-ranlib",
 		RuntimeDeps:     runtimeDeps,
 	}, true
 }

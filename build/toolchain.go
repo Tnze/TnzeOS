@@ -48,11 +48,12 @@ type Toolchain struct {
 
 	Triple string
 
-	CC  string
-	CXX string
-	CPP string
-	AR  string
-	AS  string
+	CC     string
+	CXX    string
+	CPP    string
+	AR     string
+	AS     string
+	RANLIB string
 
 	CFLAGS   []string
 	CXXFLAGS []string

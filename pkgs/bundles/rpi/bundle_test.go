@@ -46,6 +46,13 @@ func TestFromSource(t *testing.T) {
 		{"libtool", "2.5.4"},
 		{"openssl", "4.1.1"},
 		{"erofs-utils", "1.9.4"},
+		{"rsync", "3.5.3"},
+		{"glibc", "2.44"},
+		{"skalibs", "2.16.0.0"},
+		{"execline", "2.10.0.0"},
+		{"s6", "2.15.1.1"},
+		{"s6-linux-init", "1.2.0.2"},
+		{"s6-rc", "0.8.0.0"},
 	}
 	idx := index.Index{SchemaVersion: index.SchemaVersion}
 	for _, pkg := range pkgs {
@@ -108,6 +115,9 @@ func TestFromSource(t *testing.T) {
 		"linux-modules",
 		"rpi-zero-w-initramfs",
 		"rpi-zero-w-boot-files",
+		"linux-headers",
+		"glibc",
+		"s6init",
 	} {
 		if !targetNames[want] {
 			t.Errorf("TargetPkgs missing %q", want)

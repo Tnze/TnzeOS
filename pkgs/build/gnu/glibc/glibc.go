@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Tnze/TnzeOS/build"
@@ -107,6 +108,9 @@ func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
 	ctx.InstallBuild(g.GZip)
 	ctx.InstallBuild(g.Python)
 	ctx.InstallBuild(g.CC)
+	for _, dep := range g.CC.RuntimeDeps {
+		ctx.InstallSysroot(dep)
+	}
 	ctx.InstallBuild(g.BinUtils)
 	ctx.InstallSysroot(g.KernelHeaders)
 
@@ -125,19 +129,39 @@ func (g *GLibCPkg) Evaluate(ctx build.BuildContext) error {
 		g.PlatformTriplets.HostArg(),
 		g.PlatformTriplets.TargetArg(),
 	}
+	// glibc invokes $(CC) directly for some build and link steps that do
+	// not carry CFLAGS or LDFLAGS, so the toolchain's own flags must be part
+	// of the CC command. For toolchains without flags this is just g.CC.CC.
+	cc := strings.Join(slices.Concat(
+		[]string{g.CC.CC},
+		g.CC.CFLAGS,
+		g.CC.LDFLAGS,
+	), " ")
+
 	args = append(args, g.ExtraConfigureArgs...)
-	args = append(args, "CC="+g.CC.CC)
+	args = append(args, "CC="+cc)
 	args = append(args, "CPP="+g.CC.CPP)
 
-	ctx.SetEnv("CPPFLAGS", "--sysroot=/sysroot")
+	// The preprocessor is invoked separately by autoconf probes, so it needs
+	// the targeting flags as well as the compiler.
+	ctx.SetEnv("CPPFLAGS", strings.Join(slices.Concat([]string{"--sysroot=/sysroot"}, g.CC.CFLAGS), " "))
+	if len(g.CC.CFLAGS) > 0 {
+		// glibc takes CFLAGS from the environment in place of its own
+		// default (-g -O2), so keep the default optimization flags.
+		cflags := slices.Concat([]string{"-g", "-O2"}, g.CC.CFLAGS)
+		ctx.SetEnv("CFLAGS", strings.Join(cflags, " "))
+	}
 	if s := strings.Join(g.CC.CFLAGS, " "); s != "" {
-		ctx.SetEnv("CFLAGS", s)
+		// glibc's ASFLAGS only keeps -g* and -m* from CFLAGS, dropping
+		// targeting flags such as --target=.
+		ctx.SetEnv("ASFLAGS", s)
 	}
 	if s := strings.Join(g.CC.CXXFLAGS, " "); s != "" {
 		ctx.SetEnv("CXXFLAGS", s)
 	}
-	if s := strings.Join(g.CC.LDFLAGS, " "); s != "" {
-		ctx.SetEnv("LDFLAGS", s)
+	if len(g.CC.LDFLAGS) > 0 {
+		ldflags := slices.Concat(g.CC.LDFLAGS, []string{"--sysroot=/sysroot"})
+		ctx.SetEnv("LDFLAGS", strings.Join(ldflags, " "))
 	}
 
 	if err := ctx.Run("configure", args...); err != nil {

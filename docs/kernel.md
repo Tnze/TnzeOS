@@ -47,7 +47,7 @@ boot/config
 `KernelModulesPkg` 的输出：
 
 ```
-lib/modules/<release>/
+usr/lib/modules/<release>/
 ```
 
 安装模块后，`modules_install` 创建的 `<release>/build` 和 `<release>/source`
@@ -56,7 +56,7 @@ lib/modules/<release>/
 `KernelOutOfTreeModulesPkg` 的输出：
 
 ```
-lib/modules/<release>/<INSTALL_MOD_DIR>/
+usr/lib/modules/<release>/<INSTALL_MOD_DIR>/
 ```
 
 `INSTALL_MOD_DIR` 默认由内核决定（`updates`），可通过

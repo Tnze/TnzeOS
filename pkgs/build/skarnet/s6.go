@@ -1,35 +1,55 @@
 package skarnet
 
 import (
+	"fmt"
 	"path/filepath"
 
 	"github.com/Tnze/TnzeOS/build"
-	"github.com/Tnze/TnzeOS/pkgs/source"
+	"github.com/Tnze/TnzeOS/build/source"
+	"github.com/Tnze/TnzeOS/pkgs/build/gnu"
 )
 
 // https://skarnet.org/software/s6/s6-2.15.1.1.tar.gz
 
 // S6Pkg builds s6, the process supervision suite.
 type S6Pkg struct {
-	Source *source.SourcePkg
-	Base   build.Pkg
+	Source build.Pkg
+	skarnetTools
 
 	Skalibs  build.Pkg
 	Execline build.Pkg
-
-	// CC and TargetBinUtils are the compiler and binutils used to build. Set
-	// them explicitly, also for a native build.
-	CC             build.Pkg
-	TargetBinUtils build.Pkg
-	// LibC and KernelHeaders provide the target sysroot for cross builds.
-	LibC          build.Pkg
-	KernelHeaders build.Pkg
 
 	// Target is the GNU triplet of the target for cross builds. Empty means a
 	// native build.
 	Target string
 	// PkgName overrides the package name used in the output path.
 	PkgName string
+}
+
+// S6FromSource fetches the s6 source and resolves its build dependencies.
+func S6FromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *source.SourceManager, triplets gnu.PlatformTriplets) (*S6Pkg, error) {
+	src, err := sourceManager.Fetch("s6")
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch source code for s6: %w", err)
+	}
+	tools, err := loadSkarnetTools(hostPkgs, targetPkgs, triplets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for s6: %w", err)
+	}
+	var skalibs, execline build.Pkg
+	if err := build.Assign(&skalibs, targetPkgs, "skalibs"); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for s6: %w", err)
+	}
+	if err := build.Assign(&execline, targetPkgs, "execline"); err != nil {
+		return nil, fmt.Errorf("failed to fill dependencies for s6: %w", err)
+	}
+	return &S6Pkg{
+		Source:       src,
+		skarnetTools: tools,
+		Skalibs:      skalibs,
+		Execline:     execline,
+		Target:       crossTarget(triplets),
+	}, nil
 }
 
 // Name implements [build.Pkg].
@@ -48,21 +68,17 @@ func (p *S6Pkg) Category() build.PkgCategory { return build.CategoryDefault }
 
 // Evaluate implements [build.Pkg].
 func (p *S6Pkg) Evaluate(ctx build.BuildContext) error {
-	ctx.InstallBuild(p.Base)
+	p.installBuild(ctx)
 	ctx.InstallSysroot(p.Skalibs)
 	ctx.InstallSysroot(p.Execline)
-	ctx.InstallBuild(p.CC)
-	ctx.InstallBuild(p.TargetBinUtils)
-	ctx.InstallSysroot(p.LibC)
-	ctx.InstallSysroot(p.KernelHeaders)
+	p.installRuntime(ctx)
 
 	src, err := ctx.WritableInputPkg(p.Source, "source")
 	if err != nil {
 		return err
 	}
 
-	ctx.SetEnv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
-	ctx.SetEnv("MAKEFLAGS", "--jobserver-auth=fifo:"+ctx.JobServer())
+	p.setEnv(ctx)
 	args := []string{
 		filepath.Join(src, "configure"),
 		"--prefix=/usr",
@@ -76,10 +92,11 @@ func (p *S6Pkg) Evaluate(ctx build.BuildContext) error {
 	if err := ctx.Run("configure", args...); err != nil {
 		return err
 	}
-	if err := ctx.Run("make", "make", "-C", src); err != nil {
+	makeArgs := append([]string{"make", "-C", src}, p.makeToolArgs()...)
+	if err := ctx.Run("make", makeArgs...); err != nil {
 		return err
 	}
-	return ctx.Run("make-install", "make", "-C", src, "install", "DESTDIR="+ctx.Output())
+	return ctx.Run("make-install", append(makeArgs, "install", "DESTDIR="+ctx.Output())...)
 }
 
 var _ build.Pkg = (*S6Pkg)(nil)

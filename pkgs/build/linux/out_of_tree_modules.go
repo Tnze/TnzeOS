@@ -2,6 +2,7 @@ package linux
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 
 	"github.com/Tnze/TnzeOS/build"
@@ -82,7 +83,7 @@ func (m *KernelOutOfTreeModulesPkg) Evaluate(ctx build.BuildContext) error {
 	if err := ctx.Run("make-modules", slices.Concat(makeArgs, []string{"M=" + moduleSrc, "modules"})...); err != nil {
 		return fmt.Errorf("linux: build out-of-tree modules: %w", err)
 	}
-	installArgs := []string{"M=" + moduleSrc, "INSTALL_MOD_PATH=" + ctx.Output()}
+	installArgs := []string{"M=" + moduleSrc, "INSTALL_MOD_PATH=" + filepath.Join(ctx.Output(), "usr")}
 	if m.InstallModDir != "" {
 		installArgs = append(installArgs, "INSTALL_MOD_DIR="+m.InstallModDir)
 	}

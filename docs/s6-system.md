@@ -78,9 +78,9 @@ func S6RCFromSource(hostPkgs, targetPkgs build.PkgProvider, sourceManager *sourc
 
 ### 3.1 `s6-rc` 的 `s6-rc-update` 开关
 
-`s6-rc` recipe 需要支持控制是否安装 `s6-rc-update`（例如通过 `S6RCPkg` 上的
-布尔字段，或在安装步骤中按该字段过滤）。`S6InitBundle.InstallSources` 默认
-`false` 时同时关闭 `s6-rc-update`；设为 `true` 时开启，并在输出中额外保留
+`S6RCPkg` 通过 `ExcludeUpdate` 字段控制是否在安装后删除 `s6-rc-update`。
+`S6InitBundle.InstallSources` 默认 `false` 时选用带 `ExcludeUpdate` 的目标
+`s6-rc` 包变体；设为 `true` 时选用完整变体，并在输出中额外保留
 `/etc/s6-rc/source`。
 
 ## 4. `NewS6Init` 与 `S6InitBundle`
@@ -158,21 +158,23 @@ rootfs 不需要目标架构的 `s6-linux-init-maker` / `s6-rc-compile`，由后
    `s6-rc-compile` 等）。
 2. `InstallSysroot` 目标架构 skarnet 包（`skalibs`、`execline`、`s6`、
    `s6-linux-init`、`s6-rc`）。
-3. 生成框架默认 skel 目录（内含生成的 `rc.init` / `rc.shutdown` 及用户插入的
-   自定义命令），调用宿主版 `s6-linux-init-maker`（`-f <skel>`）生成
-   `/etc/s6-linux-init/current`，并创建 `/sbin/init` 链接。
-   实现时需保证 maker 生成的脚本里记录的实例路径是最终的
-   `/etc/s6-linux-init/current`，再把结果放入 `ctx.Output()`。
+3. 生成框架默认 skel 目录（内含生成的 `rc.init`、`rc.shutdown`、`runlevel`、
+   `rc.shutdown.final` 及用户插入的自定义命令），调用宿主版
+   `s6-linux-init-maker`（`-f <skel>`、`-d /dev`）生成
+   `/etc/s6-linux-init/current`，并把其 `bin/` 下的启动器拷贝到 `/usr/sbin`
+   （合并 `/usr` 布局下 `/sbin -> usr/sbin`，因此 rootfs 中即 `/sbin/init`）。
+   实现时使用 maker 默认的 `-c /etc/s6-linux-init/current`，保证生成的脚本里
+   记录的实例路径是最终 rootfs 路径。
 4. 按服务定义确定性地生成 s6-rc source 树，调用宿主版 `s6-rc-compile` 编译到
-   输出目录的 `/etc/s6-rc/compiled`。
+   输出目录的 `/etc/s6-rc/compiled/current`。
 5. 默认只把 `/etc/s6-rc/compiled` 放入输出；当 `InstallSources` 为 `true` 时，
    同时把 source 树安装到 `/etc/s6-rc/source`。
 
 输出路径（固定标准路径）：
 
-- `/sbin/init`
+- `/usr/sbin/init`（经 `/sbin -> usr/sbin` 可见为 `/sbin/init`）
 - `/etc/s6-linux-init/current/...`
-- `/etc/s6-rc/compiled/...`
+- `/etc/s6-rc/compiled/current/...`
 - 可选：`/etc/s6-rc/source/...`
 
 `/run/service`、`/run/s6-rc` 等运行期目录由 s6 运行时程序创建/使用，不放入包输出。
@@ -224,10 +226,9 @@ s6 和 s6-rc 本身按上游设计都不挂载文件系统：s6 负责进程监�
   `-n` 改为直接 remount，`-N` 完全不处理。框架使用默认行为（不传 `-n` /
   `-N`），不要求 initramfs 提前挂载 `/run`；如果产品 initramfs 预先挂载了
   `/run`，需要自行改用 `-n` 才能保留其中的数据。
-- `/dev`：`s6-linux-init` 默认假设内核在启动时已经自动挂载 devtmpfs；如果
-  内核没有开启 devtmpfs 自动挂载，可以给 `s6-linux-init-maker` 传 `-d /dev`，
-  让 `s6-linux-init` 自己挂载 devtmpfs。框架会选择一种默认方式（例如默认传
-  `-d /dev`），具体在实现时固定。
+- `/dev`：`s6-linux-init` 默认假设内核在启动时已经自动挂载 devtmpfs。框架
+  调用 `s6-linux-init-maker` 时固定传入 `-d /dev`，由 `s6-linux-init` 负责
+  挂载 devtmpfs，不依赖内核的自动挂载配置。
 - `/proc`、`/sys`、`/tmp`：不由 s6 或 s6-rc 挂载。框架生成的默认 `rc.init`
   在 stage 2 初始化中挂载 `/proc`、`/sys` 和 tmpfs 的 `/tmp`（已挂载则跳过，
   保持幂等），然后初始化 s6-rc 并启动 `default` bundle。
@@ -260,11 +261,11 @@ func (b *S6InitBundle) AddOneshot(name string) (*OneshotService, error)
 
 公共能力：
 
-- `DependOn(services ...string)`：声明 s6-rc 依赖；
-- `Environment(name, value string)`：配置服务环境目录中的变量。
+- `DependOn(services ...string)`：声明 s6-rc 依赖。
 
 `LongrunService`：
 
+- `Environment(name, value string)`：配置服务 `env/` 目录中的变量；
 - `Command(argv ...string)`：配置 `run` 命令；
 - `Script(script string)`：直接提供 `run` 脚本内容；
 - `NotificationFD(fd int)`：配置就绪通知 fd；
@@ -298,8 +299,8 @@ func (b *S6InitBundle) AddOneshot(name string) (*OneshotService, error)
 - `/etc/s6-rc/source/<name>/notification-fd` 等可选文件；
 - `/etc/s6-rc/source/default/contents.d/<name>`。
 
-最终由 `s6-rc-compile` 编译为 `/etc/s6-rc/compiled`；只有开启 `InstallSources`
-时才把 source 目录保留到输出中。
+最终由 `s6-rc-compile` 编译为 `/etc/s6-rc/compiled/current`；只有开启
+`InstallSources` 时才把 source 目录保留到输出中。
 
 ## 8. 与镜像和板级 bundle 的集成
 

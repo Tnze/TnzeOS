@@ -39,10 +39,12 @@ func FromSource(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManager
 	}
 	bootImage.PkgName = "rpi-zero-w-boot"
 
-	// TODO: include the target userland packages (libc, s6, ...) in the rootfs
-	// once the target userland toolchain is finalized. For now the rootfs
-	// contains the kernel modules from TargetPkgs.
-	rootfsImage, err := images.NewEroFSImage(hostPkgs, targetPkgs.KernelModules)
+	rootfsImage, err := images.NewEroFSImage(
+		hostPkgs,
+		targetPkgs.KernelModules,
+		targetPkgs.LibC,
+		targetPkgs.S6Init,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("rpi: create rootfs image: %w", err)
 	}

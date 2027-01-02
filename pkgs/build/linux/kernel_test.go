@@ -477,14 +477,14 @@ func TestKernelModulesPkg(t *testing.T) {
 	install := ctx.run("make-install")
 	wantInstall := []string{
 		"make", "-C", "/build/source", "O=/build/linux", "ARCH=x86",
-		"LLVM=1", "LLVM_IAS=1", "INSTALL_MOD_PATH=/output", "modules_install",
+		"LLVM=1", "LLVM_IAS=1", "INSTALL_MOD_PATH=/output/usr", "modules_install",
 	}
 	if install == nil || !slices.Equal(install.argv, wantInstall) {
 		t.Fatalf("make-install argv = %+v", install)
 	}
 	clean := ctx.run("clean-module-links")
 	wantClean := []string{
-		"find", "/output/lib/modules", "-type", "l", "(", "-name", "build", "-o", "-name", "source", ")", "-delete",
+		"find", "/output/usr/lib/modules", "-type", "l", "(", "-name", "build", "-o", "-name", "source", ")", "-delete",
 	}
 	if clean == nil || !slices.Equal(clean.argv, wantClean) {
 		t.Fatalf("clean-module-links argv = %+v", clean)
@@ -534,7 +534,7 @@ func TestKernelOutOfTreeModulesPkg(t *testing.T) {
 	install := ctx.run("make-install")
 	wantInstall := []string{
 		"make", "-C", "/build/source", "O=/build/linux", "ARCH=x86",
-		"LLVM=1", "LLVM_IAS=1", "M=/build/module", "INSTALL_MOD_PATH=/output",
+		"LLVM=1", "LLVM_IAS=1", "M=/build/module", "INSTALL_MOD_PATH=/output/usr",
 		"INSTALL_MOD_DIR=extra", "modules_install",
 	}
 	if install == nil || !slices.Equal(install.argv, wantInstall) {

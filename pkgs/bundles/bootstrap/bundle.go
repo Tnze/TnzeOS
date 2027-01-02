@@ -70,9 +70,11 @@ type Bundle struct {
 	XZ    build.Pkg
 	BZip2 build.Pkg
 
-	GCC  build.Pkg
-	Make build.Pkg
-	M4   build.Pkg
+	GCC       build.Pkg
+	LibGCC    build.Pkg
+	LibStdCXX build.Pkg
+	Make      build.Pkg
+	M4        build.Pkg
 }
 
 // AllPkgs implements [build.PkgProvider].
@@ -245,6 +247,8 @@ func FromSource(prebuilts *Bundle, sourceManager *source.SourceManager, options 
 		return nil, fmt.Errorf("failedto create gcc pkg: %w", err)
 	}
 	bundle.GCC = gccPkg
+	bundle.LibGCC = gccPkg.TargetLibGCC()
+	bundle.LibStdCXX = gccPkg.TargetLibStdCXX()
 
 	// grep
 	grepPkg, err := grep.FromSource(hostPkgs, &bundle, sourceManager, triplets)
@@ -369,6 +373,11 @@ func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
 		*dst = p
 		return nil
 	}
+	assignOptional := func(dst *build.Pkg, pattern string) {
+		if p, err := findPrebuilt(pattern); err == nil {
+			*dst = p
+		}
+	}
 	if err := errors.Join(
 		assign(&bundle.LinuxHeaders, "linux-headers"),
 		assign(&bundle.LibC, "glibc|musl"),
@@ -395,6 +404,11 @@ func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
 	); err != nil {
 		return nil, err
 	}
+
+	// Older prebuilt bundles predate the split target runtime packages, so
+	// libgcc and libstdcxx are optional when loading prebuilts.
+	assignOptional(&bundle.LibGCC, "libgcc")
+	assignOptional(&bundle.LibStdCXX, "libstdcxx")
 
 	// Fix dependency relations
 	bundle.LibC.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LinuxHeaders}
@@ -426,20 +440,25 @@ func FromPrebuilts(prebuiltsDir string) (*Bundle, error) {
 	}
 	bundle.Make.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	bundle.M4.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
-
-	// The prebuilt GCC ships libgcc_s.so.1. Expose it as a separate runtime
-	// package so programs built with the prebuilt toolchain can depend on it
-	// without pulling in the compiler.
-	prebuiltLibGCC, err := gcc.NewLibGCC(bundle.GCC, bundle.LibC, &bundle)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create prebuilt libgcc pkg: %w", err)
+	if bundle.LibGCC != nil {
+		bundle.LibGCC.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
+	}
+	if bundle.LibStdCXX != nil {
+		bundle.LibStdCXX.(*prebuilt.PrebuiltPkg).RuntimeDeps = []build.Pkg{bundle.LibC}
 	}
 
 	// Wrap the prebuilt GCC and binutils as their tool package views now that
 	// dependency relations are fixed and the *prebuilt.PrebuiltPkg assertions
 	// are done.
 	hostTriplet := gnu.TargetTriplet(runtime.GOARCH)
-	bundle.GCC = NewNativeToolchain(bundle.GCC, hostTriplet, bundle.LibC, prebuiltLibGCC)
+	gccRuntimeDeps := []build.Pkg{bundle.LibC}
+	if bundle.LibGCC != nil {
+		gccRuntimeDeps = append(gccRuntimeDeps, bundle.LibGCC)
+	}
+	if bundle.LibStdCXX != nil {
+		gccRuntimeDeps = append(gccRuntimeDeps, bundle.LibStdCXX)
+	}
+	bundle.GCC = NewNativeToolchain(bundle.GCC, hostTriplet, gccRuntimeDeps...)
 	bundle.BinUtils = NewNativeBinUtils(bundle.BinUtils, hostTriplet)
 
 	return &bundle, nil

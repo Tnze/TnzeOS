@@ -48,6 +48,7 @@ func (n *nativeToolchain) LookupToolchain(triplet string) (build.Toolchain, bool
 		CPP:             "cpp",
 		AR:              prefix + "gcc-ar",
 		AS:              "as",
+		RANLIB:          prefix + "gcc-ranlib",
 		RuntimeDeps:     n.runtimeDeps,
 	}, true
 }

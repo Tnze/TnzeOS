@@ -9,6 +9,7 @@ import (
 	"github.com/Tnze/TnzeOS/build/source"
 	"github.com/Tnze/TnzeOS/pkgs/build/gnu"
 	"github.com/Tnze/TnzeOS/pkgs/build/llvm"
+	"github.com/Tnze/TnzeOS/pkgs/build/rsync"
 	"github.com/Tnze/TnzeOS/pkgs/bundles/base"
 	"github.com/Tnze/TnzeOS/pkgs/bundles/bootstrap"
 )
@@ -20,6 +21,7 @@ type HostPkgs struct {
 	*base.HostToolsBundle
 
 	Clang build.Pkg
+	Rsync build.Pkg
 }
 
 // NewHostPkgs resolves the Raspberry Pi Zero W host packages from source on
@@ -38,6 +40,11 @@ func NewHostPkgs(prebuilts *bootstrap.Bundle, sourceManager *source.SourceManage
 	if err != nil {
 		return nil, fmt.Errorf("rpi: resolve clang: %w", err)
 	}
+	hostTriplets := gnu.PlatformTriplets{Build: host, Host: host, Target: host}
+	hostPkgs.Rsync, err = rsync.FromSource(hostTools.HostPkgs(), hostTools.HostPkgs(), sourceManager, hostTriplets)
+	if err != nil {
+		return nil, fmt.Errorf("rpi: resolve rsync: %w", err)
+	}
 	return hostPkgs, nil
 }
 
@@ -52,8 +59,11 @@ func (h *HostPkgs) AllPkgs() iter.Seq[build.Pkg] {
 				return
 			}
 		}
-		if h.Clang != nil {
-			yield(h.Clang)
+		if h.Clang != nil && !yield(h.Clang) {
+			return
+		}
+		if h.Rsync != nil {
+			yield(h.Rsync)
 		}
 	}
 }
